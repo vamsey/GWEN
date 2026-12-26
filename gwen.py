@@ -24,6 +24,41 @@ class GlassPanel(QWidget):
         super().__init__(parent)
         self.art=QPixmap(str(ASSETS/"city.png"))
 
+        self.frost=QPixmap()
+        self.wall_key=None
+        self.refresh_wallpaper()
+        self.wall_timer=QTimer(self)
+        self.wall_timer.timeout.connect(self.refresh_wallpaper)
+        self.wall_timer.start(15000)
+
+    def refresh_wallpaper(self):
+        # Read only the wallpaper. Never capture open windows or save the image.
+        path=ctypes.create_unicode_buffer(32768)
+        screen=QApplication.primaryScreen().size()
+        try:
+            if not ctypes.windll.user32.SystemParametersInfoW(115,len(path),path,0):
+                raise OSError
+            key=(path.value,os.stat(path.value).st_mtime_ns,screen)
+        except OSError:
+            key=None
+        if key==self.wall_key:
+            return
+        self.wall_key=key
+        self.frost=QPixmap()
+        if key:
+            wall=QPixmap(path.value)
+            if not wall.isNull():
+                # Map the screen's top center to the corresponding Windows Fill crop.
+                scale=max(screen.width()/wall.width(),screen.height()/wall.height())
+                crop=QRectF((wall.width()-150/scale)/2,
+                            (wall.height()-screen.height()/scale)/2,150/scale,38/scale)
+                self.frost=QPixmap(16,4)
+                painter=QPainter(self.frost)
+                painter.setRenderHint(QPainter.SmoothPixmapTransform)
+                painter.drawPixmap(QRectF(0,0,16,4),wall,crop)
+                painter.end()
+        self.update()
+
     def paintEvent(self,event):
         w,h=self.width(),self.height()
         painter=QPainter(self)
@@ -31,23 +66,37 @@ class GlassPanel(QWidget):
         shape=QPainterPath()
         shape.addRoundedRect(QRectF(.5,-22,w-1,h+21.5),20,20)
         painter.setClipPath(shape)
-        painter.fillRect(self.rect(),QColor("#100d28"))
-        if not self.art.isNull():
-            height=w*self.art.height()/self.art.width()
-            painter.drawPixmap(QRectF(0,(h-height)*.29,w,height),self.art,QRectF(self.art.rect()))
-        shade=QLinearGradient(0,0,w,0)
-        for x,color in [(0,"#c5111028"),(.54,"#b5181231"),(.73,"#6a180e33"),(1,"#36180534")]:
-            shade.setColorAt(x,QColor(color))
-        painter.fillRect(self.rect(),shade)
-        sheen=QLinearGradient(0,0,0,h)
-        for x,color in [(0,"#93140c28"),(.36,"#262b2045"),(.7,"#00120d24"),(1,"#63160a29")]:
-            sheen.setColorAt(x,QColor(color))
-        painter.fillRect(self.rect(),sheen)
+        progress=max(0.,min(1.,(h-38)/163))
+        if progress<1:
+            if not self.frost.isNull():
+                painter.setOpacity(.85)
+                painter.drawPixmap(self.rect(),self.frost)
+            painter.setOpacity(1.)
+            glass=QLinearGradient(0,0,0,h)
+            glass.setColorAt(0,QColor(62,66,86,115))
+            glass.setColorAt(1,QColor(12,13,26,166))
+            painter.fillRect(self.rect(),glass)
+        if progress>0:
+            painter.setOpacity(progress)
+            painter.fillRect(self.rect(),QColor("#100d28"))
+            if not self.art.isNull():
+                height=w*self.art.height()/self.art.width()
+                painter.drawPixmap(QRectF(0,(h-height)*.29,w,height),self.art,QRectF(self.art.rect()))
+            shade=QLinearGradient(0,0,w,0)
+            for x,color in [(0,"#c5111028"),(.54,"#b5181231"),(.73,"#6a180e33"),(1,"#36180534")]:
+                shade.setColorAt(x,QColor(color))
+            painter.fillRect(self.rect(),shade)
+            sheen=QLinearGradient(0,0,0,h)
+            for x,color in [(0,"#93140c28"),(.36,"#262b2045"),(.7,"#00120d24"),(1,"#63160a29")]:
+                sheen.setColorAt(x,QColor(color))
+            painter.fillRect(self.rect(),sheen)
+            painter.setOpacity(1.)
         rim=QLinearGradient(0,0,w,h)
         rim.setColorAt(0,QColor("#65e7f7"))
         rim.setColorAt(.55,QColor("#9676ca"))
         rim.setColorAt(1,QColor("#ff73ac"))
         painter.setClipping(False)
+        painter.setOpacity(.45+.55*progress)
         painter.setPen(QPen(rim,1))
         painter.drawPath(shape)
         painter.end()
