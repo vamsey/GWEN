@@ -16,6 +16,42 @@ if sys.stdout is None:
 if sys.stderr is None:
     sys.stderr = open(os.devnull,"w")
 
+from PySide6.QtGui import QPainter, QPainterPath, QPixmap, QColor, QPen, QLinearGradient
+from PySide6.QtCore import QRectF
+
+class GlassPanel(QWidget):
+    def __init__(self,parent):
+        super().__init__(parent)
+        self.art=QPixmap(str(ASSETS/"city.png"))
+
+    def paintEvent(self,event):
+        w,h=self.width(),self.height()
+        painter=QPainter(self)
+        painter.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform)
+        shape=QPainterPath()
+        shape.addRoundedRect(QRectF(.5,-22,w-1,h+21.5),20,20)
+        painter.setClipPath(shape)
+        painter.fillRect(self.rect(),QColor("#100d28"))
+        if not self.art.isNull():
+            height=w*self.art.height()/self.art.width()
+            painter.drawPixmap(QRectF(0,(h-height)*.29,w,height),self.art,QRectF(self.art.rect()))
+        shade=QLinearGradient(0,0,w,0)
+        for x,color in [(0,"#c5111028"),(.54,"#b5181231"),(.73,"#6a180e33"),(1,"#36180534")]:
+            shade.setColorAt(x,QColor(color))
+        painter.fillRect(self.rect(),shade)
+        sheen=QLinearGradient(0,0,0,h)
+        for x,color in [(0,"#93140c28"),(.36,"#262b2045"),(.7,"#00120d24"),(1,"#63160a29")]:
+            sheen.setColorAt(x,QColor(color))
+        painter.fillRect(self.rect(),sheen)
+        rim=QLinearGradient(0,0,w,h)
+        rim.setColorAt(0,QColor("#65e7f7"))
+        rim.setColorAt(.55,QColor("#9676ca"))
+        rim.setColorAt(1,QColor("#ff73ac"))
+        painter.setClipping(False)
+        painter.setPen(QPen(rim,1))
+        painter.drawPath(shape)
+        painter.end()
+
 class Notch(QWidget):
     status = Signal(str)
     heard = Signal(str)
@@ -23,24 +59,23 @@ class Notch(QWidget):
 
     def __init__(self, audio=True):
         super().__init__(None, Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint)
-        self.setWindowTitle("GWEN 0.3")
+        self.setWindowTitle("GWEN 0.3.1")
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setAttribute(Qt.WA_ShowWithoutActivating)
         self.setStyleSheet("""
             QWidget {color:#f6f5ff; font: 14px 'Segoe UI';}
-            #body {background:#130f20;border:1px solid #953863;border-top:0; border-bottom-left-radius:20px; border-bottom-right-radius:20px;}
             #logo {font: 700 12px 'Segoe UI'; letter-spacing:3px;}
             #wave {color:#65ebe6; font:15px 'Segoe UI Symbol';}
-            QPushButton {border:none; color:#bfbccb; font-size:12px; border-radius:10px;}
+            QPushButton {border:none; color:#f6f0ff; font-size:12px; border-radius:10px;}
             QPushButton:hover {background:#302d3d; color:white;}
-            #entry {background:#21212b; border:1px solid #393844; border-radius:14px;
+            #entry {background:rgba(36,29,60,178); border:1px solid rgba(235,231,255,83); border-radius:14px;
                     padding-left:13px; padding-right:50px; font-size:15px;}
             #entry:focus {border-color:#fa65ae;}
             #send {background:#ff72ac; color:#181223; font: bold 20px 'Segoe UI';}
             #send:hover {background:#ffb4d3;}
-            #reply {color:#c6c2d4; font-size:13px;}
+            #reply {color:#faf6ff; font-size:13px;}
         """)
-        self.body = QWidget(self,objectName="body")
+        self.body = GlassPanel(self)
         self.wave=QPushButton(self.body)
         self.wave.setIcon(QIcon(str(ASSETS/"gwen.ico")))
         self.wave.setIconSize(QSize(28,28))
@@ -54,26 +89,27 @@ class Notch(QWidget):
         self.dot=QLabel("●",self.body)
         self.dot.setStyleSheet("color:#ff559e;")
         self.mic = QPushButton("Starting mic…",self.body)
-        self.mic.setGeometry(130,7,244,26)
+        self.mic.setGeometry(132,7,172,26)
         self.mic.clicked.connect(self.toggle)
         self.mic.setToolTip("Turn local voice activation on or off")
         self.closeButton = QPushButton("✕",self.body)
         self.closeButton.setGeometry(389,6,30,28)
+        self.closeButton.setStyleSheet("background:rgba(14,10,34,150);border-radius:13px;")
         self.closeButton.setToolTip("Quit GWEN")
         self.closeButton.clicked.connect(self.close)
         self.entry = QLineEdit(self.body,objectName="entry")
-        self.entry.setGeometry(14,42,402,46)
+        self.entry.setGeometry(14,42,273,46)
         self.entry.setPlaceholderText("Type a command…")
         self.entry.returnPressed.connect(self.submit)
         self.send = QPushButton("↑",self.body,objectName="send")
-        self.send.setGeometry(375,49,32,32)
+        self.send.setGeometry(246,49,32,32)
         self.send.clicked.connect(self.submit)
         self.reply = QLabel("Try “open settings” or “what time is it?”",self.body,objectName="reply")
         self.transcript = QLabel("",self.body)
-        self.transcript.setGeometry(22,92,388,23)
+        self.transcript.setGeometry(22,92,246,23)
         self.transcript.setStyleSheet("color:#65ebe6;font-size:12px;")
         self.transcript.setTextFormat(Qt.PlainText)
-        self.reply.setGeometry(22,116,386,78)
+        self.reply.setGeometry(22,116,246,78)
         self.reply.setWordWrap(True)
         self.reply.setAlignment(Qt.AlignLeft | Qt.AlignTop)
         self.brain = Brain()
@@ -123,7 +159,7 @@ class Notch(QWidget):
         self.body.setGeometry(0,0,w,h)
         self.wave.setGeometry(13,3,32,32)
         self.logo.setGeometry(49,3,66,32)
-        self.dot.setGeometry(121,3,16,32)
+        self.dot.setGeometry(119,3,16,32)
         for widget in (self.mic,self.closeButton,self.entry,self.send,self.reply,self.transcript):
             widget.setVisible(self.expanded)
 
@@ -198,7 +234,7 @@ class Notch(QWidget):
         self.chat.add(text,True)
         self.display(True)
         self.transcript.setText(self.transcript.fontMetrics().elidedText(
-            ("Heard: " if spoken else "You: ")+text,Qt.ElideRight,384))
+            ("Heard: " if spoken else "You: ")+text,Qt.ElideRight,244))
         self.transcript.setToolTip(text)
         if re.fullmatch(r"(?:(?:open(?: up)?|launch|start|run|bring up|show me) )?(?:the |my )?(?:windows )?(?:calculator|calc)(?: app)?",normalize(text)):
             self.thinking=True
@@ -255,6 +291,9 @@ class Notch(QWidget):
             self.chat.input.setText(action)
             self.chat.input.selectAll()
         self.chat.add(message)
+        longer=self.reply.fontMetrics().boundingRect(0,0,246,1000,Qt.TextWordWrap,message).height()>76
+        self.reply.setGeometry(16,115,398 if longer else 256,80)
+        self.reply.setStyleSheet("background:rgba(15,11,35,207);border-radius:10px;padding:3px 6px;" if longer else "padding-left:6px;")
         self.reply.setText(message)
         self.reply.setToolTip(message)
         self.hold = time.monotonic()+max(5,len(message)/14)
@@ -293,4 +332,5 @@ if __name__ == "__main__":
         lock.unlock()
     else:
         (ROOT/".runtime/show").touch()
+
 
