@@ -562,7 +562,11 @@ if __name__ == "__main__":
     app.setWindowIcon(QIcon(str(ASSETS/"gwen.ico")))
     lock = QLockFile(str(ROOT/".runtime"/"gwen.lock"))
     if lock.tryLock(0):
+        import ai_settings
+        restored=ai_settings.restore()
         widget = Notch()
+        if not restored:
+            widget.tray.showMessage("GWEN is offline","Could not read your saved Groq key. Replace it in AI mode.")
         widget.show()
         if "--notch-only" not in sys.argv:
             widget.chat.reveal()

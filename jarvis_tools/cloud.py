@@ -7,6 +7,7 @@ import os
 from typing import Callable
 
 import requests
+from ai_settings import CHAT
 
 from .base import LLMProvider, ToolCall, ToolResult, Turn
 
@@ -105,7 +106,7 @@ class ChatAgent:
                  for name, description in (("current_time","Local time on this PC"),
                                            ("current_date","Local date on this PC"))]
         self.provider = OpenAICompatProvider(
-            base_url="https://api.groq.com/openai/v1", model="openai/gpt-oss-20b",
+            base_url="https://api.groq.com/openai/v1", model=CHAT,
             api_key_env="GROQ_API_KEY", tools=tools,
             system_prompt="You are Gwen. Answer briefly in plain English. You can check time and date. Never claim to have operated the desktop.")
         import planner

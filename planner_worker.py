@@ -6,6 +6,7 @@ import os
 import sys
 from urllib.parse import urlparse
 
+from ai_settings import PLAN
 from planner import COMMANDS, MODEL, ROOT, SOURCE, validate
 
 SYSTEM = """Make an ordered Windows plan. Return only JSON {"plan":["command",...]}.
@@ -37,7 +38,7 @@ def complete(messages):
     if provider == "groq":
         response = requests.post("https://api.groq.com/openai/v1/chat/completions",
             headers={"Authorization":"Bearer "+os.environ["GROQ_API_KEY"]},
-            json={"model":"openai/gpt-oss-120b", "messages":messages, "temperature":0,
+            json={"model":PLAN, "messages":messages, "temperature":0,
                   "max_completion_tokens":1024, "response_format":{"type":"json_object"}},
             timeout=(5,35), allow_redirects=False)
         response.raise_for_status()

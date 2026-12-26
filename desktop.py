@@ -5,6 +5,7 @@ from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLabel,
 from tools_gwen import ROOT
 from decimal import Decimal, DecimalException
 import os, ctypes
+import ai_settings
 
 ASSETS = ROOT / "assets"
 STYLE = """
@@ -84,6 +85,9 @@ class Chat(QWidget):
         logo.setStyleSheet("font:800 17px 'Segoe UI';letter-spacing:3px;")
         nav.addWidget(logo)
         nav.addStretch()
+        self.mode=button("Offline",self.choose_mode)
+        self.mode.setAccessibleName("AI mode and models")
+        nav.addWidget(self.mode)
         self.mic=button("Mic off",n.toggle)
         nav.addWidget(self.mic)
         self.new=button("+  New chat",self.reset)
@@ -96,7 +100,7 @@ class Chat(QWidget):
         self.stop_task=menu.addAction("Stop desktop task",n.desktop_stop.set)
         self.stop_task.setEnabled(False)
         menu.addAction("Hide chat",self.hide)
-        self.cloud=menu.addAction("Groq settings",self.configure_cloud)
+        menu.addAction("AI mode and models",self.choose_mode)
         menu.addAction("Show commands",lambda:self.submit("Help"))
         menu.addSeparator()
         menu.addAction("Quit GWEN",n.close)
@@ -210,26 +214,65 @@ class Chat(QWidget):
         self.hint.setText("Say “Hey Gwen” or type a message." if active else "Type a message or turn on the mic to talk.")
         self.mic_status=text
         cloud=os.getenv("GWEN_PROVIDER")=="groq"
-        self.cloud.setText("Use local AI" if cloud else "Connect Groq...")
-        self.status.setText(("Groq   ·   " if cloud else "On device   ·   ")+text)
+        provider=os.getenv("GWEN_PROVIDER","local")
+        label={"groq":"Online","local":"Offline","ollama":"Ollama","remote":"Remote"}.get(provider,"Offline")
+        self.mode.setText(label+"  ▾")
+        self.mode.setStyleSheet("background:#ffe2ef;color:#a71758;" if cloud else "")
+        models="Groq  ·  GPT-OSS 20B" if cloud else "Qwen 0.5B"
+        self.status.setText(models+"   ·   "+text)
 
-    def configure_cloud(self):
-        from PySide6.QtWidgets import QInputDialog
-        import planner
+    def choose_mode(self):
+        menu=QMenu(self)
+        provider=os.getenv("GWEN_PROVIDER","local")
+        for name,model,online in [
+            ("Offline","Qwen 0.5B chat  /  1.5B planning",False),
+            ("Online · Groq","GPT-OSS 20B chat  /  120B planning",True)]:
+            action=menu.addAction(name+"    "+model)
+            action.setCheckable(True)
+            action.setChecked(provider==("groq" if online else "local"))
+            action.triggered.connect(lambda checked=False,v=online:self.switch_mode(v))
+        menu.addSeparator()
+        exists=ai_settings.KEY.exists()
+        menu.addAction("Replace Groq key..." if exists else "Save Groq key...",
+                       lambda:self.switch_mode(True,True))
+        if exists:
+            menu.addAction("Forget Groq key...",self.forget_key)
+        menu.exec(self.mode.mapToGlobal(self.mode.rect().bottomLeft()))
+        menu.deleteLater()
+
+    def switch_mode(self,online,replace=False):
+        from PySide6.QtWidgets import QInputDialog,QMessageBox
+        if self.n.thinking:
+            QMessageBox.information(self,"GWEN","Wait for the current task to finish.")
+            return
+        try:
+            if online and (replace or not ai_settings.KEY.exists()):
+                key,ok=QInputDialog.getText(self,"Online · Groq",
+                    "Groq receives chat and planning text. Usage limits and charges may apply.\n"
+                    "Save your API key encrypted for this Windows account and go online.\n"
+                    "Get a key at console.groq.com/keys",QLineEdit.Password)
+                if not ok:return
+                ai_settings.save(key.strip())
+            ai_settings.activate(online)
+            self.n.brain.history.clear()
+            self.set_mic(self.mic_status)
+        except ValueError as exc:
+            QMessageBox.warning(self,"GWEN",str(exc))
+        except Exception:
+            QMessageBox.warning(self,"GWEN","Could not access the saved settings. Try replacing the key.")
+
+    def forget_key(self):
+        from PySide6.QtWidgets import QMessageBox
         if self.n.thinking:return
-        if os.getenv("GWEN_PROVIDER")=="groq":
-            os.environ["GWEN_PROVIDER"]="local"
-            planner.session_key=None
-        else:
-            key,ok=QInputDialog.getText(self,"Connect Groq",
-                "Groq receives chat and planning text. API usage limits and charges may apply.\nEnter a Groq key for this session only.",QLineEdit.Password)
-            if not ok or not key.strip():return
-            planner.session_key=key.strip()
-            os.environ["GWEN_PROVIDER"]="groq"
-        self.n.brain.history.clear()
-        with planner.worker.lock:
-            planner.worker.close()
-        self.set_mic(self.mic_status)
+        if QMessageBox.question(self,"GWEN","Remove the saved key and switch to Offline?",
+            QMessageBox.Yes|QMessageBox.Cancel,QMessageBox.Cancel)!=QMessageBox.Yes:return
+        try:
+            ai_settings.activate(False)
+            self.n.brain.history.clear()
+            self.set_mic(self.mic_status)
+            ai_settings.KEY.unlink(missing_ok=True)
+        except Exception:
+            QMessageBox.warning(self,"GWEN","Could not remove the saved key.")
 
     def stream(self,fragment):
         if self.partial is None:

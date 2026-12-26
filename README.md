@@ -102,8 +102,13 @@ Use "Plan: ..." to force model planning. Windows media queries and controls run 
 Try "What's playing?", "pause Spotify", "resume music" or "Spotify volume to 30".
 Windows must grant media session and audio mixer access. Song search is still search only.
 
-Choose Connect Groq in the chat menu to supply a session-only key from https://console.groq.com/keys.
-Use local AI switches back. Switching clears the model's conversation context.
+Choose Online in the header and enter a key from https://console.groq.com/keys.
+GWEN saves the key with Windows DPAPI for the current Windows user under .runtime/groq.dpapi.
+This ignored directory can sync through OneDrive as encrypted data. A key is required again
+if the file is deleted or your Windows account cannot decrypt it. The last selected mode
+is restored at startup. Offline keeps the key saved. Forget Groq key deletes the local copy.
+Switching clears the model's conversation context. Offline refers to model inference only.
+Use test_modes.py for a dummy-key persistence test.
 Groq receives conversational text with the preceding chat exchange and model-planned
 requests. API charges and rate limits may apply. Chat uses openai/gpt-oss-20b
 with streaming and read-only time/date tools. Planning uses openai/gpt-oss-120b
