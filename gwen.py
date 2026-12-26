@@ -5,6 +5,7 @@ from PySide6.QtWidgets import QApplication, QWidget, QLabel, QPushButton, QLineE
 from core import ROOT, listen, speak
 from tools_gwen import local
 from brain import Brain
+import windows_agent
 from PySide6.QtWidgets import QSystemTrayIcon, QMenu
 from desktop import Chat, Calculator, ASSETS
 from PySide6.QtCore import QVariantAnimation, QEasingCurve, QSize
@@ -192,6 +193,7 @@ class Notch(QWidget):
         self.reply.setGeometry(22,124,386,78)
         self.reply.setWordWrap(True)
         self.reply.setAlignment(Qt.AlignLeft | Qt.AlignTop)
+        self.desktop_stop = threading.Event()
         self.brain = Brain()
         self.suggestion = None
         self.thinking = False
@@ -210,6 +212,7 @@ class Notch(QWidget):
         self.tray=QSystemTrayIcon(QIcon(str(ASSETS/"gwen.ico")),self)
         self.menu=QMenu(self)
         self.menu.addAction("Open chat",self.chat.reveal)
+        self.menu.addAction("Stop desktop task",self.desktop_stop.set)
         self.menu.addAction("Show notch",self.restore_notch)
         self.tray_mic=self.menu.addAction("Microphone",self.toggle)
         self.menu.addSeparator()
@@ -391,6 +394,17 @@ class Notch(QWidget):
             except OSError:pass
             QTimer.singleShot(1250,lambda:self.verify_calc(spoken))
             return
+        task = windows_agent.parse(text)
+        if task:
+            self.thinking = True
+            self.desktop_stop.clear()
+            self.chat.stop_task.setEnabled(True)
+            self.chat.input.setPlaceholderText("Checking Windows...")
+            if not chat_only:self.reply.setText("Checking Windows...")
+            def check_windows():
+                self.answered.emit(windows_agent.execute(task,self.desktop_stop),"",spoken)
+            threading.Thread(target=check_windows,daemon=True).start()
+            return
         try:
             message = local(text)
         except OSError:
@@ -427,6 +441,7 @@ class Notch(QWidget):
 
     def finish(self,message,action,spoken):
         self.thinking = False
+        self.chat.stop_task.setEnabled(False)
         self.entry.setReadOnly(False)
         self.send.setEnabled(True)
         if action:
@@ -448,6 +463,7 @@ class Notch(QWidget):
             threading.Thread(target=speak,args=(message,self.busy,self.status.emit),daemon=True).start()
 
     def closeEvent(self,event):
+        self.desktop_stop.set()
         if self.worker:
             self.stop.set()
             self.worker.join(1)

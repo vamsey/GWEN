@@ -99,3 +99,31 @@ while n.thinking and time.monotonic()<until:
 assert not n.expanded and not n.entry.text() and n.chat.input.text()=="open calculator"
 n.close()
 print("AI and confirmation checks passed")
+
+import windows_agent as desktop
+import threading
+assert desktop.parse("Hey Gwen, switch to VS Code") == ("focus", "vs code")
+assert desktop.parse("is notepad open?") == ("check", "notepad")
+assert desktop.parse("delete files") is None
+assert desktop.parse("open calculator") is None
+if desktop.PYTHON.exists() and desktop.INSPECTOR.exists():
+    n = Notch(False)
+    n.show()
+    n.timer.stop()
+    n.chat.show()
+    n.chat.submit("what apps are open")
+    assert n.thinking and n.chat.stop_task.isEnabled()
+    until = time.monotonic()+15
+    while n.thinking and time.monotonic()<until:
+        app.processEvents()
+        time.sleep(.03)
+    from PySide6.QtWidgets import QLabel
+    answer=n.chat.feed.itemAt(4).widget().findChild(QLabel,"message").text()
+    assert answer.startswith(("Open apps I recognize", "I don't see any supported")), answer
+    assert not n.expanded and not n.chat.stop_task.isEnabled()
+    stop=threading.Event()
+    stop.set()
+    assert desktop.execute(("list",""),stop).startswith("Stopped")
+    assert "timed out" in desktop.execute(("list",""),threading.Event(),timeout=.01)
+    n.close()
+    print("UFO desktop checks passed")

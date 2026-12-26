@@ -93,6 +93,8 @@ class Chat(QWidget):
         more.setCursor(Qt.PointingHandCursor)
         menu=QMenu(more)
         self.notch_button=menu.addAction("Close notch",self.toggle_notch)
+        self.stop_task=menu.addAction("Stop desktop task",n.desktop_stop.set)
+        self.stop_task.setEnabled(False)
         menu.addAction("Hide chat",self.hide)
         menu.addAction("Show commands",lambda:self.submit("Help"))
         menu.addSeparator()
