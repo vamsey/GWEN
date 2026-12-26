@@ -96,6 +96,7 @@ class Chat(QWidget):
         self.stop_task=menu.addAction("Stop desktop task",n.desktop_stop.set)
         self.stop_task.setEnabled(False)
         menu.addAction("Hide chat",self.hide)
+        self.cloud=menu.addAction("Groq settings",self.configure_cloud)
         menu.addAction("Show commands",lambda:self.submit("Help"))
         menu.addSeparator()
         menu.addAction("Quit GWEN",n.close)
@@ -170,6 +171,7 @@ class Chat(QWidget):
         self.status=QLabel()
         self.status.setStyleSheet("color:#755e75;font:12px 'Segoe UI';")
         layout.addWidget(self.status,0,Qt.AlignCenter)
+        self.partial=None
         self.set_mic(n.mic.text())
         self.center=center
 
@@ -206,7 +208,37 @@ class Chat(QWidget):
         self.mic.setToolTip("Mute microphone" if active else "Enable microphone")
         self.mic.setStyleSheet("color:#147455;" if active else "color:#9d3061;")
         self.hint.setText("Say “Hey Gwen” or type a message." if active else "Type a message or turn on the mic to talk.")
-        self.status.setText("On device   ·   "+text)
+        self.mic_status=text
+        cloud=os.getenv("GWEN_PROVIDER")=="groq"
+        self.cloud.setText("Use local AI" if cloud else "Connect Groq...")
+        self.status.setText(("Groq   ·   " if cloud else "On device   ·   ")+text)
+
+    def configure_cloud(self):
+        from PySide6.QtWidgets import QInputDialog
+        import planner
+        if self.n.thinking:return
+        if os.getenv("GWEN_PROVIDER")=="groq":
+            os.environ["GWEN_PROVIDER"]="local"
+            planner.session_key=None
+        else:
+            key,ok=QInputDialog.getText(self,"Connect Groq",
+                "Groq receives chat and planning text. API usage limits and charges may apply.\nEnter a Groq key for this session only.",QLineEdit.Password)
+            if not ok or not key.strip():return
+            planner.session_key=key.strip()
+            os.environ["GWEN_PROVIDER"]="groq"
+        self.n.brain.history.clear()
+        with planner.worker.lock:
+            planner.worker.close()
+        self.set_mic(self.mic_status)
+
+    def stream(self,fragment):
+        if self.partial is None:
+            self.add("")
+            self.partial=self.feed.itemAt(self.feed.count()-1).widget().findChild(QLabel,"message")
+            self.send.setEnabled(False)
+            self.new.setEnabled(False)
+        self.partial.setText(self.partial.text()+fragment)
+        self.fit_bubbles()
 
     def set_notch_visible(self,visible):
         title="Close notch" if visible else "Activate notch"
@@ -242,6 +274,14 @@ class Chat(QWidget):
         self.hint.show()
 
     def add(self,text,user=False):
+        if self.partial is not None:
+            self.partial.setText(text)
+            self.partial=None
+            self.fit_bubbles()
+            self.send.setEnabled(True)
+            self.new.setEnabled(True)
+            self.input.setPlaceholderText("Message Gwen.")
+            return
         self.feed.setStretch(2,0)
         self.intro.hide()
         self.hint.hide()

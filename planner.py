@@ -10,6 +10,7 @@ import queue
 from tools_gwen import ROOT, normalize
 import windows_agent as desktop
 
+session_key = None
 HOST = desktop.ENGINE / "host/Scripts/python.exe"
 SOURCE = desktop.ENGINE / "ufo-src"
 MODEL = ROOT / ".runtime/qwen-1.5b.gguf"
@@ -26,6 +27,24 @@ def requested(text):
     return (cmd.startswith(("plan ", "agent ", "plan:", "agent:")) or
             bool(re.search(r"\b(open|launch|start|switch to|focus|check|list|show|bring up)\b", cmd)
                  and re.search(r"\b(and|then|afterwards|followed by)\b", cmd)))
+
+
+def direct_plan(text):
+    """Bypass model startup only when every clause maps to an exact tool."""
+    parts = re.split(r"\s+(?:and then|and|then|followed by)\s+", normalize(text))
+    if not 2 <= len(parts) <= 5:
+        return None
+    steps = []
+    for part in parts:
+        if part in ("list apps", "list open apps", "show open apps", "what apps are open"):
+            steps.append("list apps")
+            continue
+        part = re.sub(r"^(?:switch to|bring up) ", "focus ", part)
+        part = re.sub(r"^(?:start|launch) ", "open ", part)
+        if part not in COMMANDS:
+            return None
+        steps.append(part)
+    return steps
 
 
 def validate(steps):
@@ -71,7 +90,7 @@ class PlanningWorker:
                 self.child = subprocess.Popen([str(HOST), str(ROOT / "planner_worker.py")],
                     cwd=SOURCE, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                     stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW,
-                    env={**os.environ, "PYTHONUTF8":"1", "HF_HUB_OFFLINE":"1"})
+                    env={**os.environ, **({"GROQ_API_KEY":session_key} if session_key else {}), "PYTHONUTF8":"1", "HF_HUB_OFFLINE":"1"})
                 self.replies = queue.Queue()
                 threading.Thread(target=self.read,args=(self.child,self.replies),daemon=True).start()
             try:
@@ -102,6 +121,9 @@ worker = PlanningWorker()
 
 
 def propose(text, cancel, timeout=90):
+    direct = direct_plan(text)
+    if direct:
+        return direct
     if not HOST.exists():
         raise RuntimeError("Planner setup is missing. Run setup_planner.py.")
     if cancel.is_set():

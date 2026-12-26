@@ -1,6 +1,7 @@
 """Local dialogue and bounded tool suggestions. No model-generated code or paths."""
 from functools import lru_cache
 import re
+import os
 from tools_gwen import ROOT, normalize
 
 @lru_cache(maxsize=1)
@@ -17,7 +18,20 @@ class Brain:
     def __init__(self):
         self.history = []
 
-    def answer(self,text):
+    def answer(self,text,on_text=None):
+        if os.getenv("GWEN_PROVIDER") == "groq":
+            import planner
+            if not (planner.session_key or os.getenv("GROQ_API_KEY")):
+                return "Groq needs an API key. Use the chat menu to connect.",""
+            try:
+                from jarvis_tools.cloud import ChatAgent
+                reply=ChatAgent(self.history)._run(text, on_text).strip()
+                if not reply:
+                    return "Groq returned no answer.",""
+                self.history=[{"role":"user","content":text},{"role":"assistant","content":reply}]
+                return reply,""
+            except Exception:
+                return "Groq couldn't reply. Check the connection, key and rate limit.",""
         user = re.sub(r"<\|.*?\|>","",text)[:450]
         if re.search(r"\b(want|need|let's|let me|like to|help me|start|switch|change|launch|take me|show me|bring|go to|use)\b",user,re.I):
             from llama_cpp import LlamaGrammar

@@ -29,6 +29,10 @@ Commit changes to main. Publish releases only on request.
 
 ## 4. Application tools
 
+- [x] Adapt Jarvis media routing, Windows sessions, app mixer and streaming client. Test routing and simulated playback.
+- [x] Add Groq chat and planning options. Measure direct two-step request to review at 0.11 s in a live UI trial.
+- [ ] Verify Windows playback and mixer access outside the restricted session. Validate live Groq chat and planning.
+
 - [ ] Add Playwright and verified YouTube playback.
 - [ ] Add Spotify playback and check actual playback state.
 - [ ] Add IntelliJ, VS Code and GitHub workflows. Verify project identity and run results.

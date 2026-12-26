@@ -94,3 +94,23 @@ From the project root on Windows run the following tests.
     .\.runtime\phase1\host\Scripts\python.exe benchmark_planner.py
 
 The benchmark runs ten local planning requests twice without executing actions.
+
+## Fast commands and Groq
+
+Explicit chains such as "List apps and check File Explorer" now go straight to review.
+Use "Plan: ..." to force model planning. Windows media queries and controls run locally.
+Try "What's playing?", "pause Spotify", "resume music" or "Spotify volume to 30".
+Windows must grant media session and audio mixer access. Song search is still search only.
+
+Choose Connect Groq in the chat menu to supply a session-only key from https://console.groq.com/keys.
+Use local AI switches back. Switching clears the model's conversation context.
+Groq receives conversational text with the preceding chat exchange and model-planned
+requests. API charges and rate limits may apply. Chat uses openai/gpt-oss-20b
+with streaming and read-only time/date tools. Planning uses openai/gpt-oss-120b
+with the same local validation and confirmation as other providers. No keys in Git.
+
+### Attribution
+
+jarvis_tools adapts router.py, media.py, appvolume.py, agent.py and llm/base.py
+and llm/openai_compat.py from https://github.com/Theycallmeinsane/jarvis/tree/f23879c35472bfdbb8fc49ecb7333ee0539d8980
+by Muhammad (Theycallmeinsane). See jarvis_tools/LICENSE for the MIT notice.

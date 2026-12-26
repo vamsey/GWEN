@@ -132,6 +132,7 @@ class Notch(QWidget):
     status = Signal(str)
     review_requested = Signal(object, object)
     task_progress = Signal(str)
+    fragment = Signal(str)
     heard = Signal(object)
     answered = Signal(str,str,bool)
 
@@ -215,6 +216,7 @@ class Notch(QWidget):
         self.status.connect(self.update_mic)
         self.heard.connect(self.voice)
         self.chat=Chat(self)
+        self.fragment.connect(self.stream_reply)
         self.tray=QSystemTrayIcon(QIcon(str(ASSETS/"gwen.ico")),self)
         self.menu=QMenu(self)
         self.menu.addAction("Open chat",self.chat.reveal)
@@ -384,6 +386,11 @@ class Notch(QWidget):
         if self.transcript.text()=="Hey Gwen" and time.monotonic() >= self.hold-.5:
             self.reply.setText("Say Hey Gwen to start again.")
 
+    def stream_reply(self,fragment):
+        self.chat.stream(fragment)
+        if not self.chat_only:
+            self.reply.setText(self.chat.partial.text())
+
     def show_progress(self,text):
         if self.thinking:
             self.chat.input.setPlaceholderText(text)
@@ -446,6 +453,25 @@ class Notch(QWidget):
             except OSError:pass
             QTimer.singleShot(1250,lambda:self.verify_calc(spoken))
             return
+        from jarvis_tools.router import route
+        media_plan=route(normalize(text),{"media_control":True,"app_volume":True})
+        if media_plan and not planner.requested(text):
+            self.thinking=True
+            if not chat_only:self.reply.setText("Checking audio...")
+            def audio_command():
+                from jarvis_tools import media,appvolume
+                tool,params=media_plan[0]
+                try:
+                    handler=media.control if tool=="media_control" else appvolume.control
+                    _,reply=handler(**params)
+                except Exception as exc:
+                    if isinstance(exc,PermissionError) or getattr(exc,"hresult",0)==-2147024891:
+                        reply="Windows denied audio access. Quit GWEN from the tray, then try your desktop shortcut."
+                    else:
+                        reply="I couldn't access the Windows audio session."
+                self.answered.emit(reply,"",spoken)
+            threading.Thread(target=audio_command,daemon=True).start()
+            return
         task = windows_agent.parse(text)
         planning = planner.requested(text)
         if task or planning:
@@ -470,10 +496,10 @@ class Notch(QWidget):
         self.thinking = True
         self.entry.setReadOnly(True)
         self.send.setEnabled(False)
-        if not chat_only:self.reply.setText("Thinking locally...")
+        if not chat_only:self.reply.setText("Thinking...")
         def process():
             try:
-                answer,action = self.brain.answer(text)
+                answer,action = self.brain.answer(text,self.fragment.emit)
             except Exception:
                 logging.exception("Local model failure")
                 answer,action = "Local AI unavailable. Type help for offline shortcuts.",""

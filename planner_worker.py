@@ -34,6 +34,14 @@ def complete(messages):
                     max_tokens=48, grammar=grammar)
         return result["choices"][0]["message"]["content"]
     import requests
+    if provider == "groq":
+        response = requests.post("https://api.groq.com/openai/v1/chat/completions",
+            headers={"Authorization":"Bearer "+os.environ["GROQ_API_KEY"]},
+            json={"model":"openai/gpt-oss-120b", "messages":messages, "temperature":0,
+                  "max_completion_tokens":1024, "response_format":{"type":"json_object"}},
+            timeout=(5,35), allow_redirects=False)
+        response.raise_for_status()
+        return response.json()["choices"][0]["message"]["content"]
     model = os.environ["GWEN_MODEL"]
     if provider == "ollama":
         response = requests.post("http://127.0.0.1:11434/api/chat", timeout=(3,50),
@@ -56,6 +64,9 @@ def complete(messages):
 
 
 async def plan(request):
+    if os.getenv("GWEN_PROVIDER") == "groq":
+        messages = [{"role":"system","content":SYSTEM},{"role":"user","content":request}]
+        return json.loads(complete(messages))["plan"]
     sys.path.insert(0, str(SOURCE))
     # Reuse the app's llama.cpp bindings, with the host environment taking priority.
     sys.path.append(str(ROOT/".venv/Lib/site-packages"))
