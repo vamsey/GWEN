@@ -5,6 +5,11 @@ from PySide6.QtWidgets import QApplication, QWidget, QLabel, QPushButton, QLineE
 from core import ROOT, listen, speak
 from tools_gwen import local
 from brain import Brain
+from desktop import Chat, Calculator, ASSETS
+from PySide6.QtCore import QVariantAnimation, QEasingCurve, QSize
+from PySide6.QtGui import QIcon
+from tools_gwen import normalize
+import ctypes, re
 import os
 if sys.stdout is None:
     sys.stdout = open(os.devnull,"w")
@@ -18,26 +23,36 @@ class Notch(QWidget):
 
     def __init__(self, audio=True):
         super().__init__(None, Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint)
-        self.setWindowTitle("GWEN 0.2")
+        self.setWindowTitle("GWEN 0.3")
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setAttribute(Qt.WA_ShowWithoutActivating)
         self.setStyleSheet("""
             QWidget {color:#f6f5ff; font: 14px 'Segoe UI';}
-            #body {background:#0c0c11; border-bottom-left-radius:20px; border-bottom-right-radius:20px;}
+            #body {background:#130f20;border:1px solid #953863;border-top:0; border-bottom-left-radius:20px; border-bottom-right-radius:20px;}
             #logo {font: 700 12px 'Segoe UI'; letter-spacing:3px;}
-            #wave {color:#bda6ff; font:15px 'Segoe UI Symbol';}
+            #wave {color:#65ebe6; font:15px 'Segoe UI Symbol';}
             QPushButton {border:none; color:#bfbccb; font-size:12px; border-radius:10px;}
             QPushButton:hover {background:#302d3d; color:white;}
             #entry {background:#21212b; border:1px solid #393844; border-radius:14px;
                     padding-left:13px; padding-right:50px; font-size:15px;}
-            #entry:focus {border-color:#a88af9;}
-            #send {background:#c9b4ff; color:#181223; font: bold 20px 'Segoe UI';}
-            #send:hover {background:#eadfff;}
+            #entry:focus {border-color:#fa65ae;}
+            #send {background:#ff72ac; color:#181223; font: bold 20px 'Segoe UI';}
+            #send:hover {background:#ffb4d3;}
             #reply {color:#c6c2d4; font-size:13px;}
         """)
         self.body = QWidget(self,objectName="body")
-        self.wave = QLabel("▂▅█▃", self.body,objectName="wave")
-        self.logo = QLabel("GWEN",self.body,objectName="logo")
+        self.wave=QPushButton(self.body)
+        self.wave.setIcon(QIcon(str(ASSETS/"gwen.ico")))
+        self.wave.setIconSize(QSize(28,28))
+        self.wave.setToolTip("Open GWEN chat")
+        self.wave.clicked.connect(lambda:self.chat.reveal())
+        self.wave.setCursor(Qt.PointingHandCursor)
+        self.wave.setStyleSheet("border:0;")
+        self.logo = QPushButton("GWEN",self.body,objectName="logo")
+        self.logo.clicked.connect(lambda:self.chat.reveal())
+        self.logo.setCursor(Qt.PointingHandCursor)
+        self.dot=QLabel("●",self.body)
+        self.dot.setStyleSheet("color:#ff559e;")
         self.mic = QPushButton("Starting mic…",self.body)
         self.mic.setGeometry(130,7,244,26)
         self.mic.clicked.connect(self.toggle)
@@ -56,7 +71,7 @@ class Notch(QWidget):
         self.reply = QLabel("Try “open settings” or “what time is it?”",self.body,objectName="reply")
         self.transcript = QLabel("",self.body)
         self.transcript.setGeometry(22,92,388,23)
-        self.transcript.setStyleSheet("color:#bda6ff;font-size:12px;")
+        self.transcript.setStyleSheet("color:#65ebe6;font-size:12px;")
         self.transcript.setTextFormat(Qt.PlainText)
         self.reply.setGeometry(22,116,386,78)
         self.reply.setWordWrap(True)
@@ -75,7 +90,13 @@ class Notch(QWidget):
         self.ignore_hover = False
         self.status.connect(self.update_mic)
         self.heard.connect(self.voice)
-        self.display(False)
+        self.chat=Chat(self)
+        self.calc=Calculator()
+        self.motion=QVariantAnimation(self)
+        self.motion.setEasingCurve(QEasingCurve.OutCubic)
+        self.motion.valueChanged.connect(self.shape)
+        self.expanded=False
+        self.shape(0.)
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.check)
         self.timer.start(90)
@@ -84,18 +105,31 @@ class Notch(QWidget):
         if audio:
             self.toggle()
 
-    def display(self, expanded):
-        self.expanded = expanded
-        area = QApplication.primaryScreen().geometry()
-        w,h = (430,201) if expanded else (142,31)
+    def display(self,expanded):
+        if self.expanded==expanded:return
+        self.expanded=expanded
+        self.motion.stop()
+        self.motion.setStartValue(self.progress)
+        self.motion.setEndValue(float(expanded))
+        self.motion.setDuration(265 if expanded else 215)
+        self.motion.start()
+        self.shape(self.progress)
+
+    def shape(self,t):
+        self.progress=t
+        area=QApplication.primaryScreen().geometry()
+        w,h=round(150+280*t),round(38+163*t)
         self.setGeometry(area.x()+(area.width()-w)//2,area.y(),w,h)
         self.body.setGeometry(0,0,w,h)
-        self.logo.setGeometry(70,5 if expanded else 0,60,30)
-        self.wave.setGeometry(19,5 if expanded else 0,50,30)
+        self.wave.setGeometry(13,3,32,32)
+        self.logo.setGeometry(49,3,66,32)
+        self.dot.setGeometry(121,3,16,32)
         for widget in (self.mic,self.closeButton,self.entry,self.send,self.reply,self.transcript):
-            widget.setVisible(expanded)
+            widget.setVisible(self.expanded)
 
     def hide_panel(self):
+        if self.chat.input.text()==self.suggestion:
+            self.chat.input.clear()
         if self.entry.text() == self.suggestion:
             self.entry.clear()
         self.suggestion = None
@@ -117,7 +151,8 @@ class Notch(QWidget):
     def update_mic(self, text):
         logging.info("Voice status %s",text)
         self.mic.setText(text)
-        self.wave.setStyleSheet("color:" + ("#bda6ff" if text.startswith("Listening") else "#85838e"))
+        self.chat.set_mic(text)
+        self.dot.setStyleSheet("color:" + ("#65ebe6" if text.startswith("Listening") else "#85838e"))
 
     def toggle(self):
         if self.worker and self.worker.is_alive():
@@ -155,13 +190,23 @@ class Notch(QWidget):
     def run_command(self,text,spoken):
         if self.thinking:
             return
+        if self.chat.input.text()==self.suggestion:
+            self.chat.input.clear()
         if self.entry.text() == self.suggestion:
             self.entry.clear()
         self.suggestion = None
+        self.chat.add(text,True)
         self.display(True)
         self.transcript.setText(self.transcript.fontMetrics().elidedText(
             ("Heard: " if spoken else "You: ")+text,Qt.ElideRight,384))
         self.transcript.setToolTip(text)
+        if re.fullmatch(r"(?:(?:open(?: up)?|launch|start|run|bring up|show me) )?(?:the |my )?(?:windows )?(?:calculator|calc)(?: app)?",normalize(text)):
+            self.thinking=True
+            self.reply.setText("Checking Calculator...")
+            try:os.startfile("calc.exe")
+            except OSError:pass
+            QTimer.singleShot(1250,lambda:self.verify_calc(spoken))
+            return
         try:
             message = local(text)
         except OSError:
@@ -182,6 +227,20 @@ class Notch(QWidget):
             self.answered.emit(answer,action,spoken)
         threading.Thread(target=process,daemon=True).start()
 
+    def verify_calc(self,spoken):
+        u=ctypes.windll.user32
+        h=u.FindWindowW(None,"Calculator")
+        if h and u.IsWindowVisible(h):
+            u.ShowWindow(h,9)
+            u.SetForegroundWindow(h)
+            message="Calculator is open."
+        else:
+            self.calc.showNormal()
+            self.calc.raise_()
+            self.calc.activateWindow()
+            message="GWEN Calculator is open." if self.calc.isVisible() else "Calculator couldn't open."
+        self.finish(message,"",spoken)
+
     def finish(self,message,action,spoken):
         self.thinking = False
         self.entry.setReadOnly(False)
@@ -192,6 +251,10 @@ class Notch(QWidget):
             self.entry.selectAll()
         elif action:
             message = "Try typing " + action + "."
+        if action and not self.chat.input.text():
+            self.chat.input.setText(action)
+            self.chat.input.selectAll()
+        self.chat.add(message)
         self.reply.setText(message)
         self.reply.setToolTip(message)
         self.hold = time.monotonic()+max(5,len(message)/14)
@@ -203,15 +266,31 @@ class Notch(QWidget):
         if self.worker:
             self.stop.set()
             self.worker.join(1)
+        self.chat.hide()
+        self.calc.hide()
         super().closeEvent(event)
+        QApplication.quit()
 
 if __name__ == "__main__":
     logging.basicConfig(filename=str(ROOT/".runtime"/"gwen.log"), level=logging.INFO)
+    ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("GWEN.Desktop")
     app = QApplication(sys.argv)
+    app.setWindowIcon(QIcon(str(ASSETS/"gwen.ico")))
     lock = QLockFile(str(ROOT/".runtime"/"gwen.lock"))
     if lock.tryLock(0):
         widget = Notch()
         widget.show()
+        widget.chat.reveal()
+        request=ROOT/".runtime/show"
+        def restore():
+            if request.exists():
+                request.unlink(missing_ok=True)
+                widget.chat.reveal()
+        timer=QTimer()
+        timer.timeout.connect(restore)
+        timer.start(400)
         app.exec()
         lock.unlock()
+    else:
+        (ROOT/".runtime/show").touch()
 

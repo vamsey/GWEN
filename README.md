@@ -1,4 +1,4 @@
-# GWEN 0.2 for Windows 11
+# GWEN 0.3 for Windows 11
 
 Double-click Start-GWEN.cmd on the configured laptop. Hover at the top center,
 click to type, use Enter to submit, Escape to fold and X to quit. The microphone
@@ -18,6 +18,8 @@ go to the selected service. Qwen2.5 0.5B Instruct Q4_K_M runs locally and
 remembers the previous Q&A in memory. Answers may be inaccurate. AI shortcuts
 come from a fixed menu. AI text is never treated as a shell command.
 
+Click the notch mask to restore chat. Closing chat keeps the notch running. Use Quit GWEN to exit. A built-in calculator opens when Windows Calculator is unavailable.
+
 ## Reinstall from source in PowerShell with Python 3.12 x64
 
     py -3.12 -m venv .venv
@@ -34,3 +36,4 @@ come from a fixed menu. AI text is never treated as a shell command.
 For troubleshooting run .\.venv\Scripts\python.exe gwen.py and inspect
 .runtime\gwen.log. Source archive excludes dependencies, generated audio
 fixtures and models. Speech tests skip absent fixtures.
+
