@@ -22,7 +22,7 @@ from PySide6.QtCore import QRectF
 class GlassPanel(QWidget):
     def __init__(self,parent):
         super().__init__(parent)
-        self.art=QPixmap(str(ASSETS/"city.png"))
+
 
         self.frost=QPixmap()
         self.wall_key=None
@@ -66,50 +66,42 @@ class GlassPanel(QWidget):
         shape=QPainterPath()
         shape.addRoundedRect(QRectF(.5,-22,w-1,h+21.5),20,20)
         painter.setClipPath(shape)
-        progress=max(0.,min(1.,(h-38)/163))
-        if progress<1:
-            if not self.frost.isNull():
-                painter.setOpacity(.34)
-                painter.drawPixmap(self.rect(),self.frost)
-            painter.setOpacity(1.)
-            glass=QLinearGradient(0,0,0,h)
-            glass.setColorAt(0,QColor(125,138,163,89))
-            glass.setColorAt(.16,QColor(53,62,79,105))
-            glass.setColorAt(.72,QColor(17,21,35,128))
-            glass.setColorAt(1,QColor(66,71,95,111))
-            painter.fillRect(self.rect(),glass)
-        if progress>0:
-            painter.setOpacity(progress)
-            painter.fillRect(self.rect(),QColor("#100d28"))
-            if not self.art.isNull():
-                height=w*self.art.height()/self.art.width()
-                painter.drawPixmap(QRectF(0,(h-height)*.29,w,height),self.art,QRectF(self.art.rect()))
-            shade=QLinearGradient(0,0,w,0)
-            for x,color in [(0,"#c5111028"),(.54,"#b5181231"),(.73,"#6a180e33"),(1,"#36180534")]:
-                shade.setColorAt(x,QColor(color))
-            painter.fillRect(self.rect(),shade)
-            sheen=QLinearGradient(0,0,0,h)
-            for x,color in [(0,"#93140c28"),(.36,"#262b2045"),(.7,"#00120d24"),(1,"#63160a29")]:
-                sheen.setColorAt(x,QColor(color))
-            painter.fillRect(self.rect(),sheen)
-            painter.setOpacity(1.)
-        rim=QLinearGradient(0,0,w,h)
-        rim.setColorAt(0,QColor("#65e7f7"))
-        rim.setColorAt(.55,QColor("#9676ca"))
-        rim.setColorAt(1,QColor("#ff73ac"))
-        if progress<1:
-            # A neutral specular edge for the compact glass, tinting as it expands.
-            edge=QLinearGradient(0,0,w,h)
-            for pos,alpha in [(0,220),(.22,85),(.53,48),(.85,125),(1,215)]:
-                edge.setColorAt(pos,QColor(239,248,255,alpha))
-            painter.setOpacity(1-progress)
-            painter.setPen(QPen(edge,1.6))
-            painter.drawPath(shape)
+        progress=max(0.,min(1.,(w-150)/280))
+        if not self.frost.isNull():
+            painter.setOpacity(.34)
+            painter.drawPixmap(self.rect(),self.frost)
+        painter.setOpacity(1.)
+        glass=QLinearGradient(0,0,0,h)
+        glass.setColorAt(0,QColor(94,110,134,125))
+        glass.setColorAt(.24,QColor(34,44,62,153))
+        glass.setColorAt(.83,QColor(16,23,38,168))
+        glass.setColorAt(1,QColor(42,54,72,161))
+        painter.fillRect(self.rect(),glass)
+        if progress:
+            painter.fillRect(self.rect(),QColor(8,15,28,int(116*progress)))
         painter.setClipping(False)
-        painter.setOpacity(.16+.84*progress)
+        rim=QLinearGradient(0,0,w,h)
+        for pos,alpha in [(0,176),(.32,53),(.75,66),(1,157)]:
+            rim.setColorAt(pos,QColor(220,241,255,alpha))
         painter.setPen(QPen(rim,1))
         painter.drawPath(shape)
         painter.end()
+
+def mic_icon(active):
+    icon=QPixmap(48,48)
+    icon.fill(Qt.transparent)
+    pen=QPainter(icon)
+    pen.setRenderHint(QPainter.Antialiasing)
+    pen.scale(2,2)
+    pen.setPen(QPen(QColor("#8df4e6" if active else "#ffadc7"),1.8,Qt.SolidLine,Qt.RoundCap))
+    pen.drawRoundedRect(QRectF(9,2,6,12),3,3)
+    pen.drawArc(QRectF(5,4,14,14),180*16,180*16)
+    pen.drawLine(12,18,12,22)
+    pen.drawLine(9,22,15,22)
+    if not active:
+        pen.drawLine(3,3,21,21)
+    pen.end()
+    return QIcon(icon)
 
 class Notch(QWidget):
     status = Signal(str)
@@ -124,15 +116,14 @@ class Notch(QWidget):
         self.setStyleSheet("""
             QWidget {color:#f6f5ff; font: 14px 'Segoe UI';}
             #logo {font: 700 12px 'Segoe UI'; letter-spacing:3px;}
-            #wave {color:#65ebe6; font:15px 'Segoe UI Symbol';}
-            QPushButton {border:none; color:#f6f0ff; font-size:12px; border-radius:10px;}
-            QPushButton:hover {background:rgba(255,255,255,34); color:white;}
-            #entry {background:rgba(90,89,120,81); border:1px solid rgba(245,247,255,103); border-radius:14px;
-                    padding-left:13px; padding-right:50px; font-size:15px;}
-            #entry:focus {border-color:#fa65ae;}
-            #send {background:#ff72ac; color:#181223; font: bold 20px 'Segoe UI';}
-            #send:hover {background:#ffb4d3;}
-            #reply {color:#faf6ff; font-size:13px;}
+            QPushButton {border:none; color:#f6f8ff; font-size:12px; border-radius:12px;}
+            QPushButton:hover {background:rgba(255,255,255,30);}
+            #entry {background:rgba(5,12,24,95);border:1px solid rgba(237,245,255,57);
+                    border-radius:16px;padding-left:14px;padding-right:52px;font-size:15px;}
+            #entry:focus {border-color:rgba(164,228,242,170);}
+            #send {background:#e4f5ff;color:#182536;border-radius:16px;font:bold 19px 'Segoe UI';}
+            #send:hover {background:#a5f6ee;}
+            #reply {color:#f1f6fc;font-size:14px;}
         """)
         self.body = GlassPanel(self)
         self.wave=QPushButton(self.body)
@@ -148,30 +139,33 @@ class Notch(QWidget):
         self.logo = QPushButton("GWEN",self.body,objectName="logo")
         self.logo.clicked.connect(lambda:self.chat.reveal())
         self.logo.setCursor(Qt.PointingHandCursor)
-        self.dot=QLabel("●",self.body)
-        self.dot.setStyleSheet("color:#ff559e;")
+        self.symbol=QPushButton(self.body)
+        self.symbol.setIconSize(QSize(17,17))
+        self.symbol.setCursor(Qt.PointingHandCursor)
+        self.symbol.clicked.connect(self.toggle)
         self.mic = QPushButton("Starting mic…",self.body)
-        self.mic.setGeometry(132,7,172,26)
+        self.mic.setGeometry(181,9,169,28)
+        self.mic.setStyleSheet("text-align:right;padding-right:5px;color:#e0eaf4;")
         self.mic.clicked.connect(self.toggle)
         self.mic.setToolTip("Turn local voice activation on or off")
         self.closeButton = QPushButton("✕",self.body)
-        self.closeButton.setGeometry(389,6,30,28)
-        self.closeButton.setStyleSheet("background:rgba(14,10,34,150);border-radius:13px;")
+        self.closeButton.setGeometry(390,9,28,28)
+        self.closeButton.setStyleSheet("QPushButton{color:#dae5ed;} QPushButton:hover{background:rgba(255,255,255,28);}")
         self.closeButton.setToolTip("Quit GWEN")
         self.closeButton.clicked.connect(self.close)
         self.entry = QLineEdit(self.body,objectName="entry")
-        self.entry.setGeometry(14,42,273,46)
-        self.entry.setPlaceholderText("Type a command…")
+        self.entry.setGeometry(14,48,402,46)
+        self.entry.setPlaceholderText("Ask Gwen anything…")
         self.entry.returnPressed.connect(self.submit)
         self.send = QPushButton("↑",self.body,objectName="send")
-        self.send.setGeometry(246,49,32,32)
+        self.send.setGeometry(377,55,32,32)
         self.send.clicked.connect(self.submit)
         self.reply = QLabel("Try “open settings” or “what time is it?”",self.body,objectName="reply")
         self.transcript = QLabel("",self.body)
-        self.transcript.setGeometry(22,92,246,23)
-        self.transcript.setStyleSheet("color:#65ebe6;font-size:12px;")
+        self.transcript.setGeometry(22,100,386,21)
+        self.transcript.setStyleSheet("color:#a3e9ec;font-size:12px;")
         self.transcript.setTextFormat(Qt.PlainText)
-        self.reply.setGeometry(22,116,246,78)
+        self.reply.setGeometry(22,124,386,78)
         self.reply.setWordWrap(True)
         self.reply.setAlignment(Qt.AlignLeft | Qt.AlignTop)
         self.brain = Brain()
@@ -200,8 +194,11 @@ class Notch(QWidget):
         self.timer.start(90)
         self.esc = QShortcut(QKeySequence("Escape"),self)
         self.esc.activated.connect(self.hide_panel)
-        if audio:
+        self.mute_file=ROOT/".runtime/muted"
+        if audio and not self.mute_file.exists():
             self.toggle()
+        else:
+            self.update_mic("Mic off")
 
     def display(self,expanded):
         if self.expanded==expanded:return
@@ -216,12 +213,16 @@ class Notch(QWidget):
     def shape(self,t):
         self.progress=t
         area=QApplication.primaryScreen().geometry()
-        w,h=round(150+280*t),round(38+163*t)
+        lines=self.reply.fontMetrics().boundingRect(0,0,386,1000,Qt.TextWordWrap,self.reply.text()).height()
+        top=124 if self.transcript.text() else 109
+        self.reply.setGeometry(22,top,386,max(23,lines+3))
+        w,h=round(150+280*t),round(38+(top+max(23,lines+3)+15-38)*t)
         self.setGeometry(area.x()+(area.width()-w)//2,area.y(),w,h)
         self.body.setGeometry(0,0,w,h)
-        self.wave.setGeometry(13,3,32,32)
-        self.logo.setGeometry(49,3,66,32)
-        self.dot.setGeometry(119,3,16,32)
+        y=3+round(4*t)
+        self.wave.setGeometry(13,y,32,32)
+        self.logo.setGeometry(49,y,66,32)
+        self.symbol.setGeometry(113+round(239*t),y+2,28,28)
         for widget in (self.mic,self.closeButton,self.entry,self.send,self.reply,self.transcript):
             widget.setVisible(self.expanded)
 
@@ -248,20 +249,38 @@ class Notch(QWidget):
 
     def update_mic(self, text):
         logging.info("Voice status %s",text)
-        self.mic.setText(text)
+        active=text.startswith(("Listening","Transcribing"))
+        label="Mic off" if text.startswith("Mic off") else text
+        if "unavailable" in label:label="Mic unavailable"
+        self.mic.setText(label)
         self.chat.set_mic(text)
-        self.dot.setStyleSheet("color:" + ("#65ebe6" if text.startswith("Listening") else "#85838e"))
+        tip="Mute microphone" if active else "Enable microphone"
+        self.symbol.setIcon(mic_icon(active))
+        self.symbol.setToolTip(tip)
+        self.symbol.setAccessibleName(tip)
+        self.mic.setToolTip(tip)
 
     def toggle(self):
         if self.worker and self.worker.is_alive():
+            if self.stop.is_set():
+                QTimer.singleShot(180,self.retry_mic)
+                return
             self.stop.set()
-            self.update_mic("Mic off · Click to enable")
+            self.mute_file.touch()
+            self.update_mic("Mic off")
             return
-        self.update_mic("Starting mic…")
-        self.stop = threading.Event()
-        self.worker = threading.Thread(target=listen, args=(self.stop,self.busy,
-            self.status.emit,self.heard.emit),daemon=True)
+        self.mute_file.unlink(missing_ok=True)
+        self.update_mic("Starting mic...")
+        self.stop=threading.Event()
+        stop=self.stop
+        self.worker=threading.Thread(target=listen,args=(stop,self.busy,
+            lambda text: None if stop.is_set() else self.status.emit(text),
+            self.heard.emit),daemon=True)
         self.worker.start()
+
+    def retry_mic(self):
+        if self.stop.is_set():
+            self.toggle()
 
     def submit(self):
         text = self.entry.text().strip()
@@ -296,8 +315,9 @@ class Notch(QWidget):
         self.chat.add(text,True)
         self.display(True)
         self.transcript.setText(self.transcript.fontMetrics().elidedText(
-            ("Heard: " if spoken else "You: ")+text,Qt.ElideRight,244))
+            ("Heard: " if spoken else "You: ")+text,Qt.ElideRight,385))
         self.transcript.setToolTip(text)
+        self.shape(self.progress)
         if re.fullmatch(r"(?:(?:open(?: up)?|launch|start|run|bring up|show me) )?(?:the |my )?(?:windows )?(?:calculator|calc)(?: app)?",normalize(text)):
             self.thinking=True
             self.reply.setText("Checking Calculator...")
@@ -353,10 +373,8 @@ class Notch(QWidget):
             self.chat.input.setText(action)
             self.chat.input.selectAll()
         self.chat.add(message)
-        longer=self.reply.fontMetrics().boundingRect(0,0,246,1000,Qt.TextWordWrap,message).height()>76
-        self.reply.setGeometry(16,115,398 if longer else 256,80)
-        self.reply.setStyleSheet("background:rgba(15,11,35,207);border-radius:10px;padding:3px 6px;" if longer else "padding-left:6px;")
         self.reply.setText(message)
+        if self.expanded:self.shape(self.progress)
         self.reply.setToolTip(message)
         self.hold = time.monotonic()+max(5,len(message)/14)
         if spoken:
