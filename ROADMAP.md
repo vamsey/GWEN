@@ -9,13 +9,19 @@ Commit changes to main. Publish releases only on request.
 - [x] Route supported commands through GWEN. List recognized applications, check open windows, launch and switch using UI Automation and Win32.
 - [x] Verify first live results through GWEN on Windows 11. File Explorer detected, Notepad opened in 2.94 s and switched to in 1.72 s. Single trials on 2026-12-26.
 - [x] Exercise task cancellation and timeout. Stop ends the worker, without reversing completed actions.
-- [ ] Integrate the existing agent planner with a replaceable model. Check Ollama and compatible remote providers separately.
-- [ ] Measure peak RAM, CPU, accuracy and latency across repeated tasks. Verify failure recovery and approval enforcement before broader automation.
+- [x] Integrate UFO HostLLMInteractionStrategy with a local Qwen2.5 1.5B planning model, separate from chat.
+- [x] Add replaceable Ollama and HTTPS chat-completion adapters and test request/response formats using mocks.
+- [ ] Validate live Ollama and remote providers. No running Ollama server or remote credentials were available.
+- [x] Benchmark local planning with benchmark_planner.py. 20/20 exact matches on ten prompts repeated twice. First 22.92 s, warm median 3.84 s, peak working set 1021 MiB, total CPU time 241.58 s. These are planning measurements only.
+- [x] Test read-only recovery, rejection of unsupported steps, stopping, denial and no automatic retry of launches.
+- [x] Live chat smoke test listed apps then checked File Explorer. Four other plans cancelled at review. Deletion request blocked.
+- [ ] Evaluate varied end-to-end desktop workflows before allowing broader automation.
 
 ## 2. Agent bridge
 
 - [x] Run bounded desktop tasks off the UI thread and return results to the originating interface.
-- [ ] Add progress events, per-action approvals and cancellation across planning and execution.
+- [x] Add planning and step progress, whole-plan approval, timeout and cancellation.
+- [ ] Add separate per-action approvals before introducing sensitive actions. Currently unavailable actions are blocked.
 
 ## 3. Windows control
 

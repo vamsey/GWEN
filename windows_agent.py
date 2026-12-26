@@ -95,7 +95,19 @@ def parse(text):
         return ("open", name)
 
 
+def verified(task, report):
+    verb, name = task
+    title = NAMES.get(name, name.title())
+    if verb == "list":
+        return report.startswith(("Open apps I recognize:", "I don't see any supported"))
+    if verb in ("open", "check") and report == f"{title} is open.":
+        return True
+    return verb in ("open", "focus") and report == f"Switched to {title}."
+
+
 def execute(task, cancel, timeout=12):
+    if cancel.is_set():
+        return "Stopped."
     try:
         with subprocess.Popen([str(PYTHON), str(ROOT / "windows_agent.py"), *task],
                               stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,

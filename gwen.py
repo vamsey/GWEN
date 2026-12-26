@@ -6,6 +6,8 @@ from core import ROOT, listen, speak
 from tools_gwen import local
 from brain import Brain
 import windows_agent
+import planner
+from PySide6.QtWidgets import QMessageBox
 from PySide6.QtWidgets import QSystemTrayIcon, QMenu
 from desktop import Chat, Calculator, ASSETS
 from PySide6.QtCore import QVariantAnimation, QEasingCurve, QSize
@@ -128,6 +130,8 @@ class MicLight(QWidget):
 
 class Notch(QWidget):
     status = Signal(str)
+    review_requested = Signal(object, object)
+    task_progress = Signal(str)
     heard = Signal(object)
     answered = Signal(str,str,bool)
 
@@ -194,6 +198,8 @@ class Notch(QWidget):
         self.reply.setWordWrap(True)
         self.reply.setAlignment(Qt.AlignLeft | Qt.AlignTop)
         self.desktop_stop = threading.Event()
+        self.review_requested.connect(self.review)
+        self.task_progress.connect(self.show_progress)
         self.brain = Brain()
         self.suggestion = None
         self.thinking = False
@@ -378,6 +384,42 @@ class Notch(QWidget):
         if self.transcript.text()=="Hey Gwen" and time.monotonic() >= self.hold-.5:
             self.reply.setText("Say Hey Gwen to start again.")
 
+    def show_progress(self,text):
+        if self.thinking:
+            self.chat.input.setPlaceholderText(text)
+            if not self.chat_only:
+                self.reply.setText(text)
+
+    def review(self,steps,result):
+        if self.desktop_stop.is_set():
+            result["done"].set()
+            return
+        parent = self.chat if self.chat_only else self
+        box = QMessageBox(parent)
+        box.setWindowTitle("GWEN")
+        box.setText("Run these desktop steps?")
+        box.setInformativeText("\n".join(f"{i}. {step.capitalize()}" for i,step in enumerate(steps,1)))
+        box.setStandardButtons(QMessageBox.Yes | QMessageBox.Cancel)
+        box.setDefaultButton(QMessageBox.Cancel)
+        tick=QTimer(box)
+        tick.timeout.connect(lambda: box.reject() if self.desktop_stop.is_set() else None)
+        tick.start(150)
+        expiry=QTimer(box)
+        expiry.setSingleShot(True)
+        expiry.timeout.connect(box.reject)
+        expiry.start(60000)
+        result["approved"] = box.exec() == QMessageBox.Yes
+        result["done"].set()
+        box.deleteLater()
+
+    def approve_plan(self,steps):
+        answer={"done":threading.Event(),"approved":False}
+        self.review_requested.emit(steps,answer)
+        while not answer["done"].wait(.1):
+            if self.desktop_stop.is_set():
+                return False
+        return answer["approved"] and not self.desktop_stop.is_set()
+
     def run_command(self,text,spoken,*,chat_only=False):
         if self.thinking:
             return
@@ -405,14 +447,17 @@ class Notch(QWidget):
             QTimer.singleShot(1250,lambda:self.verify_calc(spoken))
             return
         task = windows_agent.parse(text)
-        if task:
+        planning = planner.requested(text)
+        if task or planning:
             self.thinking = True
             self.desktop_stop.clear()
             self.chat.stop_task.setEnabled(True)
             self.chat.input.setPlaceholderText("Checking Windows...")
             if not chat_only:self.reply.setText("Checking Windows...")
             def check_windows():
-                self.answered.emit(windows_agent.execute(task,self.desktop_stop),"",spoken)
+                message = (planner.run(text, self.desktop_stop, self.task_progress.emit, self.approve_plan)
+                           if planning else windows_agent.execute(task,self.desktop_stop))
+                self.answered.emit(message,"",spoken)
             threading.Thread(target=check_windows,daemon=True).start()
             return
         try:

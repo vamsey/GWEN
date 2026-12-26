@@ -1,0 +1,106 @@
+"""Headless UFO host planning only. No desktop or shell actions in this process."""
+import asyncio
+import contextlib
+import json
+import os
+import sys
+from urllib.parse import urlparse
+
+from planner import COMMANDS, MODEL, ROOT, SOURCE, validate
+
+SYSTEM = """Make an ordered Windows plan. Return only JSON {"plan":["command",...]}.
+Use 1-5 commands, exactly from the list. Never invent extra steps.
+Use open to launch, focus to switch, check to inspect, list apps to enumerate.
+If any part is unsupported return {"plan":[]}.
+Open A and B means launch BOTH. Focus only when explicitly asked to switch.
+Open Chrome and Paint -> {"plan":["open chrome","open paint"]}
+Switch to Notepad -> {"plan":["focus notepad"]}
+Open Paint and Notepad -> {"plan":["open paint","open notepad"]}
+Commands: """ + ", ".join(COMMANDS)
+
+
+def complete(messages):
+    provider = os.getenv("GWEN_PROVIDER", "local").lower()
+    if provider == "local":
+        from llama_cpp import Llama, LlamaGrammar
+        if not hasattr(complete, "model"):
+            complete.model = Llama(model_path=str(MODEL), n_ctx=2048, n_threads=3,
+                                   n_batch=192, verbose=False, chat_format="chatml")
+        choices = " | ".join(json.dumps(json.dumps(key)) for key in COMMANDS)
+        grammar = LlamaGrammar.from_string(
+            'root ::= "{\\"plan\\":[" (item ("," item)? ("," item)? ("," item)? ("," item)?)? "]}"\nitem ::= ' + choices,
+            verbose=False)
+        result = complete.model.create_chat_completion(messages=messages, temperature=0,
+                    max_tokens=48, grammar=grammar)
+        return result["choices"][0]["message"]["content"]
+    import requests
+    model = os.environ["GWEN_MODEL"]
+    if provider == "ollama":
+        response = requests.post("http://127.0.0.1:11434/api/chat", timeout=(3,50),
+            json={"model":model, "messages":messages, "stream":False,
+                  "format":"json", "options":{"temperature":0,"num_predict":128}},
+            allow_redirects=False)
+        response.raise_for_status()
+        return response.json()["message"]["content"]
+    if provider == "remote":
+        endpoint = os.environ["GWEN_BASE_URL"].rstrip("/")
+        if urlparse(endpoint).scheme != "https":
+            raise ValueError("HTTPS required")
+        response = requests.post(endpoint+"/chat/completions", timeout=(5,45),
+            headers={"Authorization":"Bearer "+os.environ["GWEN_API_KEY"]},
+            json={"model":model, "messages":messages, "temperature":0, "max_tokens":128},
+            allow_redirects=False)
+        response.raise_for_status()
+        return response.json()["choices"][0]["message"]["content"]
+    raise ValueError("Unknown provider")
+
+
+async def plan(request):
+    sys.path.insert(0, str(SOURCE))
+    # Reuse the app's llama.cpp bindings, with the host environment taking priority.
+    sys.path.append(str(ROOT/".venv/Lib/site-packages"))
+    from ufo.agents.processors.strategies.host_agent_processing_strategy import (
+        HostLLMInteractionStrategy, ProcessingContext, HostAgentProcessorContext, ufo_config)
+    from ufo.agents.memory.blackboard import Blackboard
+    from ufo.agents.memory.memory import Memory
+    from ufo.module.context import Context
+
+    class GwenHost:
+        memory = Memory()
+        blackboard = Blackboard()
+
+        def message_constructor(self, request, **context):
+            return [{"role":"system","content":SYSTEM}, {"role":"user","content":request}]
+
+        def get_response(self, messages, *args):
+            return complete(messages), 0
+
+        def response_to_dict(self, value):
+            steps = json.loads(value)["plan"]
+            if steps != []:
+                validate(steps)
+            return dict(plan=steps, observation="User request", thought="Plan review",
+                        status="CONFIRM" if steps else "ERROR")
+
+        def print_response(self, response):
+            pass
+
+    ufo_config.system.json_parsing_retry = 2 if os.getenv("GWEN_PROVIDER","local") == "local" else 1
+    context = ProcessingContext(global_context=Context(),
+                                local_context=HostAgentProcessorContext(request=request))
+    result = await HostLLMInteractionStrategy().execute(GwenHost(), context)
+    if not result.success:
+        raise RuntimeError("Planning failed")
+    return result.data["parsed_response"].plan
+
+
+if __name__ == "__main__":
+    for line in sys.stdin:
+        with contextlib.redirect_stdout(sys.stderr):
+            try:
+                output = {"steps": asyncio.run(plan(json.loads(line)["request"]))}
+            except Exception:
+                if os.getenv("GWEN_DEBUG_PLANNER"):
+                    raise
+                output = {"error":"Planning failed. Check the selected provider and model."}
+        print("GWEN_RESULT " + json.dumps(output), flush=True)

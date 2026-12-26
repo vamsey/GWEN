@@ -37,6 +37,7 @@ Click the notch mask to restore chat. Closing chat keeps the notch running. Use 
     New-Item -ItemType Directory -Force .runtime\whisper-base.en
     foreach($name in 'config.json','tokenizer.json','vocabulary.txt','model.bin'){curl.exe -fL "https://huggingface.co/Systran/faster-whisper-base.en/resolve/3d3d5dee26484f91867d81cb899cfcf72b96be6c/$name" -o ".runtime\whisper-base.en\$name"}
     .\.venv\Scripts\python.exe setup_ufo.py
+    .\.venv\Scripts\python.exe setup_planner.py
     curl.exe -fL https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf -o .runtime\qwen.gguf
     .\.venv\Scripts\python.exe checks.py
     .\Start-GWEN.cmd
@@ -45,3 +46,51 @@ For troubleshooting run .\.venv\Scripts\python.exe gwen.py and inspect
 .runtime\gwen.log. Source archive excludes dependencies, generated audio
 fixtures and models. Speech tests skip absent fixtures.
 
+
+## Desktop planning
+
+Type "Open Notepad and then list apps" or "Check Chrome then focus File Explorer".
+Use "Plan: ..." to request planning explicitly. Single app shortcuts stay direct.
+GWEN presents the exact ordered steps. Cancel is the default. The dialog expires
+after 60 seconds. The chat menu and tray can stop an active desktop task.
+Completed actions are not reversed. Check the proposed steps before accepting,
+especially if a spoken request was mistranscribed.
+
+The planner handles up to five open, focus, check and list operations. An unsupported
+action cannot execute through this interface. A failed verification stops the plan.
+Only a read-only check can be retried after a transient failure. A window's presence
+does not prove that an app has completed an internal operation such as playback.
+
+### Models and privacy
+
+The default planner runs Qwen2.5-1.5B-Instruct Q4_K_M with llama.cpp. Setup downloads
+about 1.12 GB of model weights from Qwen. The original lightweight chat model stays
+separate. Set environment variables before starting GWEN and fully quit via the tray
+before switching. The settings affect planning only.
+
+| GWEN_PROVIDER | Additional settings | Destination |
+| --- | --- | --- |
+| local (default) | None | Local GGUF |
+| ollama | GWEN_MODEL set to an installed model | 127.0.0.1 port 11434 |
+| remote | GWEN_MODEL, GWEN_BASE_URL ending in /v1, GWEN_API_KEY | HTTPS chat/completions |
+
+Remote mode sends the planning request and fixed tool list to your configured provider.
+The planner gets no screenshots, window titles, files or chat history. Never commit keys.
+No silent cloud fallback. The local model stays warm for two minutes after a plan.
+First use may take tens of seconds. Planning times out at 90 seconds.
+
+### Integration and tests
+
+The planner worker runs the pinned Microsoft UFO HostLLMInteractionStrategy with a
+GWEN model adapter and restricted JSON plan schema. It uses UFO context, response
+validation and retry handling. GWEN validates the whole plan before approval and
+executes only predefined Windows tools through the existing inspector worker.
+UFO's unrestricted desktop action loop is disabled.
+
+From the project root on Windows run the following tests.
+
+    .\.venv\Scripts\python.exe -m unittest test_planner
+    .\.venv\Scripts\python.exe checks.py
+    .\.runtime\phase1\host\Scripts\python.exe benchmark_planner.py
+
+The benchmark runs ten local planning requests twice without executing actions.
