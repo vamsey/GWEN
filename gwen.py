@@ -104,6 +104,27 @@ def mic_icon(active):
     pen.end()
     return QIcon(icon)
 
+class MicLight(QWidget):
+    active=False
+
+    def paintEvent(self,event):
+        from PySide6.QtGui import QRadialGradient
+        p=QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setPen(Qt.NoPen)
+        if self.active:
+            glow=QRadialGradient(10,10,10)
+            glow.setColorAt(0,QColor(58,255,159,145))
+            glow.setColorAt(1,QColor(58,255,159,0))
+            p.fillRect(self.rect(),glow)
+        lens=QRadialGradient(9,8.5,5)
+        colors=("#d5ffeb","#53f4ad","#11ae75") if self.active else ("#d3d8e1","#9da7b8","#677183")
+        for pos,color in zip((0,.42,1),colors):
+            lens.setColorAt(pos,QColor(color))
+        p.setBrush(lens)
+        p.drawEllipse(QRectF(6.5,6.5,7,7))
+        p.end()
+
 class Notch(QWidget):
     status = Signal(str)
     heard = Signal(str)
@@ -140,8 +161,8 @@ class Notch(QWidget):
         self.logo = QPushButton("GWEN",self.body,objectName="logo")
         self.logo.clicked.connect(lambda:self.chat.reveal())
         self.logo.setCursor(Qt.PointingHandCursor)
-        self.dot=QLabel(self.body)
-        self.dot.setGeometry(120,14,10,10)
+        self.dot=MicLight(self.body)
+        self.dot.setGeometry(115,9,20,20)
         self.symbol=QPushButton(self.body)
         self.symbol.setIconSize(QSize(17,17))
         self.symbol.setCursor(Qt.PointingHandCursor)
@@ -288,8 +309,8 @@ class Notch(QWidget):
         self.mic.setText(label)
         self.chat.set_mic(text)
         tip="Mute microphone" if active else "Enable microphone"
-        color="#42eb86" if active else "#9298a6"
-        self.dot.setStyleSheet("border-radius:5px;background:"+color+";border:1px solid rgba(255,255,255,65);")
+        self.dot.active=active
+        self.dot.update()
         self.dot.setToolTip(text)
         self.tray.setToolTip("GWEN - "+label)
         self.tray_mic.setText(tip)

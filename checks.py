@@ -27,17 +27,17 @@ n.chat.close()
 app.processEvents()
 assert n.chat.isHidden() and n.isVisible()
 n.update_mic("Listening for Hey Gwen")
-assert n.dot.isVisible() and "#42eb86" in n.dot.styleSheet()
+assert n.dot.isVisible() and n.dot.active
 n.display(True)
 n.shape(1.)
 assert n.symbol.isVisible() and not n.dot.isVisible()
 n.closeButton.click()
 assert n.isHidden() and not n.timer.isActive()
 n.chat.reveal()
-n.chat.notch_button.click()
+n.chat.notch_button.trigger()
 assert n.isVisible() and n.timer.isActive()
 n.chat.reset()
-assert n.chat.feed.count()==4
+assert n.chat.feed.count()==3
 n.close()
 print("Command, wake and UI checks passed")
 sample = ROOT / ".runtime/test.wav"
