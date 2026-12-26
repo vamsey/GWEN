@@ -25,6 +25,49 @@ APPS = {
 NAMES = {"vs code":"VS Code", "intellij":"IntelliJ", "file explorer":"File Explorer"}
 
 
+# Use known product labels only. Never speak document names or browser tab titles.
+PRODUCTS = {
+    "google chrome":"chrome", "microsoft edge":"microsoft edge",
+    "brave":"brave", "chatgpt":"chatgpt", "visual studio code":"vs code",
+    "intellij idea":"intellij", "spotify":"spotify", "discord":"discord",
+    "whatsapp":"whatsapp", "telegram":"telegram", "telegram desktop":"telegram",
+    "cursor":"cursor", "slack":"slack", "zoom":"zoom", "firefox":"firefox",
+    "mozilla firefox":"firefox", "calculator":"calculator", "settings":"settings",
+    "microsoft teams":"teams", "steam":"steam", "windows terminal":"terminal",
+    "microsoft word":"word", "excel":"excel", "paint":"paint", "notepad":"notepad",
+    "gwen":"gwen", "codex":"codex", "postman":"postman", "docker desktop":"docker",
+}
+NAMES.update({"chatgpt":"ChatGPT", "gwen":"GWEN", "whatsapp":"WhatsApp",
+              "docker":"Docker Desktop", "microsoft edge":"Microsoft Edge"})
+
+
+def identify(cls, exe, title):
+    if cls in ("CabinetWClass", "ExploreWClass"):
+        return "file explorer"
+    if cls in ("Progman", "WorkerW", "Shell_TrayWnd", "Windows.UI.Core.CoreWindow"):
+        return None
+    for key, process in APPS.items():
+        if key != "file explorer" and process == exe:
+            return key
+    known = {"Notepad":"notepad", "MSPaintApp":"paint", "SpotifyMainWindow":"spotify",
+             "CASCADIA_HOSTING_WINDOW_CLASS":"terminal", "MozillaWindowClass":"firefox"}
+    if cls in known:
+        return known[cls]
+    # Some Windows sessions allow UIA but deny process queries. Match the product
+    # suffix only, never arbitrary text inside a site title or document.
+    suffix = re.split(r"\s+[-|–—]\s+", title.casefold().strip())[-1]
+    suffix = re.sub(r"^\(\d+\)\s*", "", suffix)
+    if cls.startswith("Qt") and title.startswith("GWEN"):
+        return "gwen"
+    if suffix in PRODUCTS:
+        return PRODUCTS[suffix]
+    if exe and exe.endswith(".exe") and exe not in (
+            "explorer.exe","python.exe","pythonw.exe","applicationframehost.exe",
+            "shellexperiencehost.exe","searchhost.exe","textinputhost.exe"):
+        return exe[:-4]
+    return None
+
+
 def parse(text):
     cmd = normalize(text)
     if cmd in ("what apps are open", "what windows are open", "list open apps",
@@ -40,14 +83,15 @@ def parse(text):
             return None
         name = status[1]
     name = ALIASES.get(name, name)
-    if name not in APPS:
+    name = PRODUCTS.get(name, name)
+    if name not in APPS and name not in PRODUCTS.values():
         return None
     if verb == "is":
         return ("check", name)
     if verb in ("switch to", "focus", "bring up"):
         return ("focus", name)
     # Preserve GWEN's own Calculator fallback and normal launches without UFO.
-    if name != "calculator" and PYTHON.exists() and INSPECTOR.exists():
+    if name in APPS and name != "calculator" and PYTHON.exists() and INSPECTOR.exists():
         return ("open", name)
 
 
@@ -72,6 +116,7 @@ def execute(task, cancel, timeout=12):
 
 def desktop_task(verb, name):
     import psutil
+    from pywinauto.controls.hwndwrapper import InvalidWindowHandle
     import pywinauto  # Initializes the Windows COM bindings required by UFO.
     # Load only Microsoft's inspector, avoiding unrelated screenshot and ML imports.
     source = INSPECTOR.read_text(encoding="utf8")
@@ -87,22 +132,22 @@ def desktop_task(verb, name):
 
     def windows():
         found = {}
-        for window in inspector.get_desktop_windows():
+        try:
+            visible = inspector.get_desktop_windows()
+        except (OSError, COMError, RuntimeError, InvalidWindowHandle):
+            # A window can close while UFO converts desktop handles to UIA elements.
+            visible = module.BackendFactory.create_backend("win32").get_desktop_windows(True)
+        for window in visible:
             try:
                 cls = window.class_name()
-                if cls in ("CabinetWClass", "ExploreWClass"):
-                    found.setdefault("file explorer", window)
-                    continue
                 try:
                     exe = psutil.Process(window.process_id()).name().lower()
                 except (psutil.Error, OSError):
-                    # Sandboxed Windows sessions may only expose accessibility data.
-                    exe = {"Notepad":"notepad.exe", "MSPaintApp":"mspaint.exe",
-                           "SpotifyMainWindow":"spotify.exe"}.get(cls)
-                for key, process in APPS.items():
-                    if key != "file explorer" and process == exe:
-                        found.setdefault(key, window)
-            except (OSError, COMError):
+                    exe = None
+                key = identify(cls, exe, window.window_text())
+                if key:
+                    found.setdefault(key, window)
+            except (OSError, COMError, RuntimeError, InvalidWindowHandle):
                 continue
         return found
 

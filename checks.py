@@ -104,8 +104,14 @@ import windows_agent as desktop
 import threading
 assert desktop.parse("Hey Gwen, switch to VS Code") == ("focus", "vs code")
 assert desktop.parse("is notepad open?") == ("check", "notepad")
+assert desktop.identify("Chrome_WidgetWin_1", None, "Private tab - Google Chrome") == "chrome"
+assert desktop.identify("Chrome_WidgetWin_1", None, "ChatGPT") == "chatgpt"
+assert desktop.identify("Notepad", None, "Private file") == "notepad"
+assert desktop.identify("Progman", "explorer.exe", "Program Manager") is None
+assert desktop.identify("Chrome_WidgetWin_1", None, "Private title") is None
 assert desktop.parse("delete files") is None
 assert desktop.parse("open calculator") is None
+assert transcribe(bytes(32000),16000,True) == ""
 if desktop.PYTHON.exists() and desktop.INSPECTOR.exists():
     n = Notch(False)
     n.show()

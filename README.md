@@ -15,7 +15,8 @@ If a suggested command appears, click the text field and press Enter to run it.
 Direct commands launch immediately. Spotify opens search. Wallpaper and theme
 commands open Windows settings. They do not change preferences automatically.
 
-Vosk listens locally. Whisper tiny.en transcribes after wake detection.
+Vosk listens locally. Whisper base.en transcribes after wake detection, with tiny.en as an installation fallback.
+For unclear commands, repeat the command within seven seconds of the retry prompt.
 GWEN keeps up to 12 seconds of recent microphone input in memory for recognition.
 The app does not save recordings or transcript history to disk. Search requests
 go to the selected service. Qwen2.5 0.5B Instruct Q4_K_M runs locally and
@@ -33,6 +34,9 @@ Click the notch mask to restore chat. Closing chat keeps the notch running. Use 
     curl.exe -fL https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip -o .runtime\model.zip
     tar.exe -xf .runtime\model.zip -C .runtime
     foreach($name in 'config.json','tokenizer.json','vocabulary.txt','model.bin'){curl.exe -fL "https://huggingface.co/Systran/faster-whisper-tiny.en/resolve/main/$name" -o ".runtime\whisper\$name"}
+    New-Item -ItemType Directory -Force .runtime\whisper-base.en
+    foreach($name in 'config.json','tokenizer.json','vocabulary.txt','model.bin'){curl.exe -fL "https://huggingface.co/Systran/faster-whisper-base.en/resolve/3d3d5dee26484f91867d81cb899cfcf72b96be6c/$name" -o ".runtime\whisper-base.en\$name"}
+    .\.venv\Scripts\python.exe setup_ufo.py
     curl.exe -fL https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf -o .runtime\qwen.gguf
     .\.venv\Scripts\python.exe checks.py
     .\Start-GWEN.cmd

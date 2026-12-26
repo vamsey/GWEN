@@ -128,7 +128,7 @@ class MicLight(QWidget):
 
 class Notch(QWidget):
     status = Signal(str)
-    heard = Signal(str)
+    heard = Signal(object)
     answered = Signal(str,str,bool)
 
     def __init__(self, audio=True):
@@ -354,6 +354,16 @@ class Notch(QWidget):
         if self.stop.is_set() or self.busy.is_set() or self.thinking:
             return
         in_chat = self.chat.isActiveWindow() and not self.chat.isMinimized()
+        if text is None:
+            retry="I didn't catch that. Please repeat your command."
+            if in_chat:
+                self.chat.add(retry)
+            else:
+                self.display(True)
+                self.hold=time.monotonic()+7
+                self.transcript.setText("Listening again")
+                self.reply.setText(retry)
+            return
         if not text:
             if in_chat:return
             self.display(True)

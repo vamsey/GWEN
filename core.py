@@ -10,7 +10,7 @@ def recognizer(rate):
     model = Model(str(MODEL))
     grammar = ["hey gwen", "open settings notepad note pad calculator spotify chrome file explorer",
                "open wallpaper themes you tube visual studio code paint", "change my wallpaper",
-               "what time is it", "hello", "play after hours by the weekend", "[unk]"]
+               "what time is it", "what apps are open", "switch to chrome", "is file explorer open", "hello", "play after hours by the weekend", "[unk]"]
     rec = KaldiRecognizer(model,rate,json.dumps(grammar))
     rec.SetWords(True)
     return rec
@@ -33,20 +33,37 @@ class Wake:
 @lru_cache(maxsize=1)
 def whisper():
     from faster_whisper import WhisperModel
+    enhanced = ROOT / ".runtime/whisper-base.en"
+    if (enhanced/"model.bin").exists() and (enhanced/"model.bin").stat().st_size == 145216508:
+        try:
+            return WhisperModel(str(enhanced), device="cpu", compute_type="int8",
+                                cpu_threads=3, local_files_only=True)
+        except Exception:
+            logging.exception("Could not load Whisper base.en")
     return WhisperModel(str(ROOT/".runtime/whisper"), device="cpu", compute_type="int8",
                         cpu_threads=3, local_files_only=True)
+
 
 def transcribe(data,rate,has_wake):
     import numpy as np
     x = np.frombuffer(data,dtype="<i2").astype(np.float32)/32768
+    if x.size < .25*rate or np.max(np.abs(x)) < .003:
+        return ""
     if rate != 16000:
         x = np.interp(np.arange(0,len(x),rate/16000),np.arange(len(x)),x).astype(np.float32)
-    parts,_ = whisper().transcribe(x,language="en",beam_size=2,condition_on_previous_text=False,
-                                   initial_prompt="Hey Gwen, open Spotify. Hey Gwen, open VS Code.")
-    line = " ".join(s.text.strip() for s in parts).strip()
+    # Never seed the decoder with example commands. A weak recording must not
+    # turn into a confident-looking app launch copied from the prompt.
+    parts,_ = whisper().transcribe(x,language="en",beam_size=3,temperature=0,
+                                   condition_on_previous_text=False,without_timestamps=True)
+    segments = list(parts)
+    if not segments or any(s.avg_logprob < -1.0 or s.no_speech_prob > .75 for s in segments):
+        return ""
+    line = " ".join(s.text.strip() for s in segments).strip()
     if has_wake:
-        line = re.sub(r"^(?:(?:hey|hi|okay|take|a|he|hay)[, ]+)?(?:gwen|guen|when|gwyn|glenn|quinn|gwin|win|one|go in)\b[,.!? ]*", "",line,flags=re.I)
+        line = re.sub(r"^(?:(?:hey|hi|okay|take|a|he|hay|haig|hake)[, .-]+)?(?:gwen|guen|wen|when|gwyn|glenn|quinn|gwin|win|one|go in)\b[,.!? ]*", "",line,flags=re.I)
+    line = re.sub(r"\bspatifia\b", "Spotify", line, flags=re.I)
     return re.sub(r"^you (?=open |launch |start )", "", line.strip(), flags=re.I)
+
 
 def listen(stop,busy,status,heard):
     for attempt in range(3):
@@ -54,11 +71,17 @@ def listen(stop,busy,status,heard):
             return
         try:
             import sounddevice as sd
-            rate = int(sd.query_devices(kind="input")["default_samplerate"])
+            try:
+                sd.check_input_settings(samplerate=16000,channels=1,dtype="int16")
+                rate = 16000
+            except sd.PortAudioError:
+                rate = int(sd.query_devices(kind="input")["default_samplerate"])
             rec = recognizer(rate)
             wake = Wake()
             buf = queue.Queue(40)
             recent = deque(maxlen=120)
+            loading = threading.Thread(target=whisper, daemon=True)
+            loading.start()
             def feed(data, frames, timing, flags):
                 if not buf.full():
                     buf.put(None if busy.is_set() else bytes(data))
@@ -87,18 +110,23 @@ def listen(stop,busy,status,heard):
                         continue
                     if result:
                         status("Transcribing locally...")
+                        result = None
                         try:
                             # Restrict Whisper to the current speech segment, excluding idle audio.
                             duration = info["result"][-1]["end"]-info["result"][0]["start"]
                             audio = audio[-int(rate*(duration+1.5))*2:]
+                            loading.join()
                             phrase = transcribe(audio,rate,raw.startswith("hey gwen"))
-                            if phrase:
-                                result = phrase
+                            result = phrase or None
                         except Exception:
                             logging.exception("Whisper transcription")
                         status("Listening for Hey Gwen")
-                    if not stop.is_set():
-                        heard(result)
+                    if not stop.is_set() and not busy.is_set():
+                        if result is None:
+                            wake.until = time.monotonic()+7
+                            heard(None)
+                        else:
+                            heard(result)
             return
         except Exception:
             logging.exception("Voice input")
