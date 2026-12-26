@@ -1,8 +1,12 @@
 # GWEN 0.3 for Windows 11
 
 Double-click Start-GWEN.cmd on the configured laptop. Hover at the top center,
-click to type, use Enter to submit, Escape to fold and X to quit. The microphone
-status toggles voice activation. No automatic startup.
+click to type, use Enter to submit and Escape to fold. Closing chat leaves the
+notch running. The compact dot is green while listening and gray otherwise.
+Use the expanded microphone button to mute or unmute. Turn off notch hides
+only the overlay and leaves voice settings unchanged. Restore it from Show
+notch in chat or the GWEN tray menu. Quit GWEN stops the assistant completely.
+Run gwen.py with --notch-only to start without opening chat. No automatic startup.
 
 Say "Hey Gwen, could you open Discord for me?" or say "Hey Gwen" and finish
 a command within seven seconds. Try "open VS Code", "search YouTube for Java",

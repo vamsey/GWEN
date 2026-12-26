@@ -5,6 +5,7 @@ from PySide6.QtWidgets import QApplication, QWidget, QLabel, QPushButton, QLineE
 from core import ROOT, listen, speak
 from tools_gwen import local
 from brain import Brain
+from PySide6.QtWidgets import QSystemTrayIcon, QMenu
 from desktop import Chat, Calculator, ASSETS
 from PySide6.QtCore import QVariantAnimation, QEasingCurve, QSize
 from PySide6.QtGui import QIcon
@@ -121,8 +122,8 @@ class Notch(QWidget):
             #entry {background:rgba(5,12,24,95);border:1px solid rgba(237,245,255,57);
                     border-radius:16px;padding-left:14px;padding-right:52px;font-size:15px;}
             #entry:focus {border-color:rgba(164,228,242,170);}
-            #send {background:#e4f5ff;color:#182536;border-radius:16px;font:bold 19px 'Segoe UI';}
-            #send:hover {background:#a5f6ee;}
+            #send {background:#ffadd3;color:#182536;border-radius:16px;font:bold 19px 'Segoe UI';}
+            #send:hover {background:#ffd4e9;}
             #reply {color:#f1f6fc;font-size:14px;}
         """)
         self.body = GlassPanel(self)
@@ -139,20 +140,22 @@ class Notch(QWidget):
         self.logo = QPushButton("GWEN",self.body,objectName="logo")
         self.logo.clicked.connect(lambda:self.chat.reveal())
         self.logo.setCursor(Qt.PointingHandCursor)
+        self.dot=QLabel(self.body)
+        self.dot.setGeometry(120,14,10,10)
         self.symbol=QPushButton(self.body)
         self.symbol.setIconSize(QSize(17,17))
         self.symbol.setCursor(Qt.PointingHandCursor)
         self.symbol.clicked.connect(self.toggle)
         self.mic = QPushButton("Starting mic…",self.body)
-        self.mic.setGeometry(181,9,169,28)
+        self.mic.setGeometry(120,9,157,28)
         self.mic.setStyleSheet("text-align:right;padding-right:5px;color:#e0eaf4;")
         self.mic.clicked.connect(self.toggle)
         self.mic.setToolTip("Turn local voice activation on or off")
-        self.closeButton = QPushButton("✕",self.body)
-        self.closeButton.setGeometry(390,9,28,28)
-        self.closeButton.setStyleSheet("QPushButton{color:#dae5ed;} QPushButton:hover{background:rgba(255,255,255,28);}")
-        self.closeButton.setToolTip("Quit GWEN")
-        self.closeButton.clicked.connect(self.close)
+        self.closeButton=QPushButton("Turn off notch",self.body)
+        self.closeButton.setGeometry(318,9,101,28)
+        self.closeButton.setStyleSheet("QPushButton{background:rgba(255,255,255,20);color:#f5dbea;border-radius:14px;} QPushButton:hover{background:rgba(255,130,190,60);}")
+        self.closeButton.setToolTip("Hide only the notch. Voice settings stay unchanged.")
+        self.closeButton.clicked.connect(self.turn_off_notch)
         self.entry = QLineEdit(self.body,objectName="entry")
         self.entry.setGeometry(14,48,402,46)
         self.entry.setPlaceholderText("Ask Gwen anything…")
@@ -163,7 +166,7 @@ class Notch(QWidget):
         self.reply = QLabel("Try “open settings” or “what time is it?”",self.body,objectName="reply")
         self.transcript = QLabel("",self.body)
         self.transcript.setGeometry(22,100,386,21)
-        self.transcript.setStyleSheet("color:#a3e9ec;font-size:12px;")
+        self.transcript.setStyleSheet("color:#ffc0dc;font-size:12px;")
         self.transcript.setTextFormat(Qt.PlainText)
         self.reply.setGeometry(22,124,386,78)
         self.reply.setWordWrap(True)
@@ -183,6 +186,16 @@ class Notch(QWidget):
         self.status.connect(self.update_mic)
         self.heard.connect(self.voice)
         self.chat=Chat(self)
+        self.tray=QSystemTrayIcon(QIcon(str(ASSETS/"gwen.ico")),self)
+        self.menu=QMenu(self)
+        self.menu.addAction("Open chat",self.chat.reveal)
+        self.menu.addAction("Show notch",self.restore_notch)
+        self.tray_mic=self.menu.addAction("Microphone",self.toggle)
+        self.menu.addSeparator()
+        self.menu.addAction("Quit GWEN",self.close)
+        self.tray.setContextMenu(self.menu)
+        self.tray.activated.connect(self.tray_clicked)
+        if audio:self.tray.show()
         self.calc=Calculator()
         self.motion=QVariantAnimation(self)
         self.motion.setEasingCurve(QEasingCurve.OutCubic)
@@ -201,7 +214,7 @@ class Notch(QWidget):
             self.update_mic("Mic off")
 
     def display(self,expanded):
-        if self.expanded==expanded:return
+        if self.expanded==expanded or (expanded and self.isHidden()):return
         self.expanded=expanded
         self.motion.stop()
         self.motion.setStartValue(self.progress)
@@ -222,9 +235,29 @@ class Notch(QWidget):
         y=3+round(4*t)
         self.wave.setGeometry(13,y,32,32)
         self.logo.setGeometry(49,y,66,32)
-        self.symbol.setGeometry(113+round(239*t),y+2,28,28)
+        self.symbol.setGeometry(280,y+2,28,28)
+        self.symbol.setVisible(self.expanded)
+        self.dot.setVisible(not self.expanded)
         for widget in (self.mic,self.closeButton,self.entry,self.send,self.reply,self.transcript):
             widget.setVisible(self.expanded)
+
+    def tray_clicked(self,reason):
+        if reason==QSystemTrayIcon.Trigger:
+            self.chat.reveal()
+
+    def turn_off_notch(self):
+        self.timer.stop()
+        self.motion.stop()
+        self.expanded=False
+        self.shape(0.)
+        self.hide()
+        self.chat.notch_button.setText("Show notch")
+
+    def restore_notch(self):
+        self.show()
+        self.raise_()
+        self.timer.start()
+        self.chat.notch_button.setText("Hide chat")
 
     def hide_panel(self):
         if self.chat.input.text()==self.suggestion:
@@ -255,6 +288,11 @@ class Notch(QWidget):
         self.mic.setText(label)
         self.chat.set_mic(text)
         tip="Mute microphone" if active else "Enable microphone"
+        color="#42eb86" if active else "#9298a6"
+        self.dot.setStyleSheet("border-radius:5px;background:"+color+";border:1px solid rgba(255,255,255,65);")
+        self.dot.setToolTip(text)
+        self.tray.setToolTip("GWEN - "+label)
+        self.tray_mic.setText(tip)
         self.symbol.setIcon(mic_icon(active))
         self.symbol.setToolTip(tip)
         self.symbol.setAccessibleName(tip)
@@ -385,6 +423,7 @@ class Notch(QWidget):
         if self.worker:
             self.stop.set()
             self.worker.join(1)
+        self.tray.hide()
         self.chat.hide()
         self.calc.hide()
         super().closeEvent(event)
@@ -394,12 +433,14 @@ if __name__ == "__main__":
     logging.basicConfig(filename=str(ROOT/".runtime"/"gwen.log"), level=logging.INFO)
     ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("GWEN.Desktop")
     app = QApplication(sys.argv)
+    app.setQuitOnLastWindowClosed(False)
     app.setWindowIcon(QIcon(str(ASSETS/"gwen.ico")))
     lock = QLockFile(str(ROOT/".runtime"/"gwen.lock"))
     if lock.tryLock(0):
         widget = Notch()
         widget.show()
-        widget.chat.reveal()
+        if "--notch-only" not in sys.argv:
+            widget.chat.reveal()
         request=ROOT/".runtime/show"
         def restore():
             if request.exists():

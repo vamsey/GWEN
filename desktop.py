@@ -13,7 +13,7 @@ QPushButton {border:1px solid #50405d; background:#201a30; border-radius:14px; p
 QPushButton:hover {background:#49304e; border-color:#ff72ad;}
 QPushButton#go {background:#ff579d; color:#190f23; font-weight:700; border:0;}
 QPushButton#go:hover {background:#ff92c2;}
-QLineEdit {background:#191727; border:1px solid #51435b; padding:14px; border-radius:18px;}
+QLineEdit {background:rgba(48,23,49,239); border:1px solid #ae507c; padding:14px 19px; border-radius:25px; selection-background-color:#b9397b;}
 QLineEdit:focus {border-color:#ff67ab;}
 QScrollBar:vertical {width:5px;background:transparent;}
 QScrollBar::handle:vertical {background:#644f77;border-radius:2px;}
@@ -54,14 +54,15 @@ class Chat(QWidget):
         nav.addStretch()
         self.mic=button("Starting mic",n.toggle)
         nav.addWidget(self.mic)
-        nav.addWidget(button("Hide to notch",self.hide))
+        self.notch_button=button("Hide chat",self.toggle_panel)
+        nav.addWidget(self.notch_button)
         nav.addWidget(button("Quit GWEN",n.close))
         outer.addWidget(side)
         pane=QWidget()
         layout=QVBoxLayout(pane)
         layout.setContentsMargins(28,32,12,30)
         self.status=QLabel()
-        self.status.setStyleSheet("color:#69f1ec;font:600 12px 'Segoe UI';")
+        self.status.setStyleSheet("color:#ffadcf;font:600 12px 'Segoe UI';")
         layout.addWidget(self.status)
         self.scroll=QScrollArea()
         self.scroll.setWidgetResizable(True)
@@ -74,10 +75,10 @@ class Chat(QWidget):
         self.feed.setSpacing(12)
         self.feed.addStretch()
         self.intro=QLabel("Hey, I'm Gwen.")
-        self.intro.setStyleSheet("font:700 36px 'Segoe UI';")
+        self.intro.setStyleSheet("color:#ffe4ef;font:700 36px 'Segoe UI';")
         self.feed.addWidget(self.intro)
         self.hint=QLabel("Say “Hey Gwen” or type a message below.")
-        self.hint.setStyleSheet("color:#d8cde7;")
+        self.hint.setStyleSheet("color:#ffd4e5;")
         self.feed.addWidget(self.hint)
         self.feed.addSpacing(18)
         self.scroll.setWidget(content)
@@ -92,6 +93,8 @@ class Chat(QWidget):
         self.input.returnPressed.connect(self.submit)
         row.addWidget(self.input)
         self.send=button("Send",lambda:self.submit(),"go")
+        self.send.setFixedSize(80,50)
+        self.send.setStyleSheet("QPushButton#go{border-radius:25px;background:#ff91c4;} QPushButton#go:hover{background:#ffc1dc;}")
         row.addWidget(self.send)
         layout.addLayout(row)
         outer.addWidget(pane, 6)
@@ -116,6 +119,17 @@ class Chat(QWidget):
         self.status.setText("ON DEVICE    /    "+text)
         self.mic.setText("Mute microphone" if text.startswith(("Listening","Transcribing")) else "Enable mic")
 
+    def toggle_panel(self):
+        if self.n.isHidden():
+            self.n.restore_notch()
+        else:
+            self.hide()
+
+    def closeEvent(self,event):
+        # The notch owns the assistant's lifetime. Closing chat only hides chat.
+        event.ignore()
+        self.hide()
+
     def reveal(self):
         self.showNormal()
         self.raise_()
@@ -139,13 +153,36 @@ class Chat(QWidget):
         label.setTextFormat(Qt.PlainText)
         label.setWordWrap(True)
         label.setTextInteractionFlags(Qt.TextSelectableByMouse)
-        label.setStyleSheet("padding:12px;border-radius:15px;background:"+("#652144" if user else "#211d34")+";")
-        self.feed.addWidget(label)
-        label.setAlignment(Qt.AlignRight if user else Qt.AlignLeft)
+        bubble=QWidget()
+        row=QHBoxLayout(bubble)
+        row.setContentsMargins(0,0,0,0)
+        row.setSpacing(0)
+        if user:
+            style="background:#ff9ccb;color:#310e25;border-bottom-right-radius:6px;"
+        else:
+            style="background:#382038;color:#fff3f9;border:1px solid #754362;border-bottom-left-radius:6px;"
+        label.setStyleSheet("padding:11px 17px;border-radius:20px;"+style)
+        # Reserve a small gutter opposite the author and fit short messages to content.
+        if user:row.addStretch()
+        row.addWidget(label)
+        if not user:row.addStretch()
+        self.feed.addWidget(bubble)
+        self.fit_bubbles()
         self.send.setEnabled(not user)
         self.new.setEnabled(not user)
         self.input.setPlaceholderText("Thinking…" if user else "Message Gwen…")
         if self.feed.count()>104:self.feed.takeAt(4).widget().deleteLater()
+
+    def resizeEvent(self,event):
+        super().resizeEvent(event)
+        self.fit_bubbles()
+
+    def fit_bubbles(self):
+        width=max(160,int(self.scroll.viewport().width()*.86))
+        for i in range(4,self.feed.count()):
+            label=self.feed.itemAt(i).widget().findChild(QLabel)
+            natural=label.fontMetrics().horizontalAdvance(label.text())+40
+            label.setFixedWidth(min(width,natural))
 
     def submit(self,command=None):
         text=command or self.input.text().strip()
