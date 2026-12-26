@@ -92,9 +92,9 @@ class Chat(QWidget):
         more.setAccessibleName("More options")
         more.setCursor(Qt.PointingHandCursor)
         menu=QMenu(more)
-        menu.addAction("Calculator",lambda:self.submit("Open calculator"))
+        self.notch_button=menu.addAction("Close notch",self.toggle_notch)
+        menu.addAction("Hide chat",self.hide)
         menu.addAction("Show commands",lambda:self.submit("Help"))
-        self.notch_button=menu.addAction("Hide chat",self.toggle_panel)
         menu.addSeparator()
         menu.addAction("Quit GWEN",n.close)
         more.clicked.connect(lambda:menu.popup(more.mapToGlobal(more.rect().bottomLeft())))
@@ -134,8 +134,11 @@ class Chat(QWidget):
         hello.addSpacing(12)
         suggestions=QHBoxLayout()
         suggestions.setSpacing(10)
-        for title,command in [("Open calculator","Open calculator"),("What time is it?","What time is it?"),("Show commands","Help")]:
-            suggestions.addWidget(button(title,lambda _,cmd=command:self.submit(cmd)))
+        self.notch_control=button("Close notch",self.toggle_notch)
+        self.mic_control=button("Mute mic",n.toggle)
+        suggestions.addWidget(self.notch_control)
+        suggestions.addWidget(self.mic_control)
+        suggestions.addWidget(button("Show commands",lambda:self.submit("Help")))
         hello.addLayout(suggestions)
         self.feed.addWidget(self.intro,0,Qt.AlignCenter)
         self.feed.addStretch()
@@ -197,16 +200,22 @@ class Chat(QWidget):
     def set_mic(self,text):
         active=text.startswith(("Listening","Transcribing"))
         self.mic.setText("Mic on" if active else "Mic off")
+        self.mic_control.setText("Mute mic" if active else "Enable mic")
         self.mic.setToolTip("Mute microphone" if active else "Enable microphone")
         self.mic.setStyleSheet("color:#147455;" if active else "color:#9d3061;")
         self.hint.setText("Say “Hey Gwen” or type a message." if active else "Type a message or turn on the mic to talk.")
         self.status.setText("On device   ·   "+text)
 
-    def toggle_panel(self):
+    def set_notch_visible(self,visible):
+        title="Close notch" if visible else "Activate notch"
+        self.notch_button.setText(title)
+        self.notch_control.setText(title)
+
+    def toggle_notch(self):
         if self.n.isHidden():
             self.n.restore_notch()
         else:
-            self.hide()
+            self.n.turn_off_notch()
 
     def closeEvent(self,event):
         # The notch owns the assistant's lifetime. Closing chat only hides chat.
@@ -280,7 +289,7 @@ class Chat(QWidget):
         text=command or self.input.text().strip()
         if text and not self.n.thinking:
             if not command:self.input.clear()
-            self.n.run_command(text,False)
+            self.n.run_command(text,False,chat_only=True)
 
 class Calculator(QWidget):
     def __init__(self):

@@ -272,13 +272,13 @@ class Notch(QWidget):
         self.expanded=False
         self.shape(0.)
         self.hide()
-        self.chat.notch_button.setText("Show notch")
+        self.chat.set_notch_visible(False)
 
     def restore_notch(self):
         self.show()
         self.raise_()
         self.timer.start()
-        self.chat.notch_button.setText("Hide chat")
+        self.chat.set_notch_visible(True)
 
     def hide_panel(self):
         if self.chat.input.text()==self.suggestion:
@@ -350,20 +350,22 @@ class Notch(QWidget):
     def voice(self,text):
         if self.stop.is_set() or self.busy.is_set() or self.thinking:
             return
+        in_chat = self.chat.isActiveWindow() and not self.chat.isMinimized()
         if not text:
+            if in_chat:return
             self.display(True)
             self.hold = time.monotonic()+7
             self.transcript.setText('Hey Gwen')
             QTimer.singleShot(7100,self.timeout)
             self.reply.setText("Listening…")
         else:
-            self.run_command(text,True)
+            self.run_command(text,True,chat_only=in_chat or self.isHidden())
 
     def timeout(self):
         if self.transcript.text()=="Hey Gwen" and time.monotonic() >= self.hold-.5:
             self.reply.setText("Say Hey Gwen to start again.")
 
-    def run_command(self,text,spoken):
+    def run_command(self,text,spoken,*,chat_only=False):
         if self.thinking:
             return
         if self.chat.input.text()==self.suggestion:
@@ -372,14 +374,19 @@ class Notch(QWidget):
             self.entry.clear()
         self.suggestion = None
         self.chat.add(text,True)
-        self.display(True)
-        self.transcript.setText(self.transcript.fontMetrics().elidedText(
-            ("Heard: " if spoken else "You: ")+text,Qt.ElideRight,385))
-        self.transcript.setToolTip(text)
-        self.shape(self.progress)
+        # Only one command runs at a time. Keep its destination through async completion.
+        self.chat_only=chat_only
+        if chat_only:
+            self.display(False)
+        else:
+            self.display(True)
+            self.transcript.setText(self.transcript.fontMetrics().elidedText(
+                ("Heard: " if spoken else "You: ")+text,Qt.ElideRight,385))
+            self.transcript.setToolTip(text)
+            self.shape(self.progress)
         if re.fullmatch(r"(?:(?:open(?: up)?|launch|start|run|bring up|show me) )?(?:the |my )?(?:windows )?(?:calculator|calc)(?: app)?",normalize(text)):
             self.thinking=True
-            self.reply.setText("Checking Calculator...")
+            if not chat_only:self.reply.setText("Checking Calculator...")
             try:os.startfile("calc.exe")
             except OSError:pass
             QTimer.singleShot(1250,lambda:self.verify_calc(spoken))
@@ -394,7 +401,7 @@ class Notch(QWidget):
         self.thinking = True
         self.entry.setReadOnly(True)
         self.send.setEnabled(False)
-        self.reply.setText("Thinking locally...")
+        if not chat_only:self.reply.setText("Thinking locally...")
         def process():
             try:
                 answer,action = self.brain.answer(text)
@@ -422,20 +429,20 @@ class Notch(QWidget):
         self.thinking = False
         self.entry.setReadOnly(False)
         self.send.setEnabled(True)
-        if action and not self.entry.text():
-            self.suggestion = action
-            self.entry.setText(action)
-            self.entry.selectAll()
-        elif action:
-            message = "Try typing " + action + "."
-        if action and not self.chat.input.text():
-            self.chat.input.setText(action)
-            self.chat.input.selectAll()
+        if action:
+            field=self.chat.input if self.chat_only else self.entry
+            if not field.text():
+                self.suggestion=action
+                field.setText(action)
+                field.selectAll()
+            else:
+                message="Try typing " + action + "."
         self.chat.add(message)
-        self.reply.setText(message)
-        if self.expanded:self.shape(self.progress)
-        self.reply.setToolTip(message)
-        self.hold = time.monotonic()+max(5,len(message)/14)
+        if not self.chat_only:
+            self.reply.setText(message)
+            if self.expanded:self.shape(self.progress)
+            self.reply.setToolTip(message)
+            self.hold = time.monotonic()+max(5,len(message)/14)
         if spoken:
             self.busy.set()
             threading.Thread(target=speak,args=(message,self.busy,self.status.emit),daemon=True).start()

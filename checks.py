@@ -34,10 +34,20 @@ assert n.symbol.isVisible() and not n.dot.isVisible()
 n.closeButton.click()
 assert n.isHidden() and not n.timer.isActive()
 n.chat.reveal()
+assert n.chat.notch_control.text()=="Activate notch"
+n.chat.notch_control.click()
+assert n.isVisible() and n.chat.notch_control.text()=="Close notch"
+n.chat.notch_control.click()
+assert n.isHidden() and n.chat.isVisible()
 n.chat.notch_button.trigger()
 assert n.isVisible() and n.timer.isActive()
 n.chat.reset()
 assert n.chat.feed.count()==3
+before=n.reply.text(),n.transcript.text()
+n.chat.submit("what time is it")
+assert n.chat.feed.count()==5 and not n.expanded
+assert (n.reply.text(),n.transcript.text())==before
+n.chat.reset()
 n.close()
 print("Command, wake and UI checks passed")
 sample = ROOT / ".runtime/test.wav"
@@ -81,5 +91,11 @@ assert n.entry.text()=="open calculator"
 n.grab().save(str(ROOT/".runtime/upgrade.png"))
 n.hide_panel()
 assert not n.entry.text()
+n.chat.submit("I need something to do calculations")
+until=time.monotonic()+60
+while n.thinking and time.monotonic()<until:
+    app.processEvents()
+    time.sleep(.03)
+assert not n.expanded and not n.entry.text() and n.chat.input.text()=="open calculator"
 n.close()
 print("AI and confirmation checks passed")
