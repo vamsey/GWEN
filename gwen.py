@@ -2,15 +2,23 @@ import sys, logging, threading, time
 from PySide6.QtCore import Qt, QTimer, Signal, QLockFile
 from PySide6.QtGui import QCursor, QShortcut, QKeySequence
 from PySide6.QtWidgets import QApplication, QWidget, QLabel, QPushButton, QLineEdit
-from core import ROOT, execute, listen, speak
+from core import ROOT, listen, speak
+from tools_gwen import local
+from brain import Brain
+import os
+if sys.stdout is None:
+    sys.stdout = open(os.devnull,"w")
+if sys.stderr is None:
+    sys.stderr = open(os.devnull,"w")
 
 class Notch(QWidget):
     status = Signal(str)
     heard = Signal(str)
+    answered = Signal(str,str,bool)
 
     def __init__(self, audio=True):
         super().__init__(None, Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint)
-        self.setWindowTitle("GWEN")
+        self.setWindowTitle("GWEN 0.2")
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setAttribute(Qt.WA_ShowWithoutActivating)
         self.setStyleSheet("""
@@ -46,7 +54,18 @@ class Notch(QWidget):
         self.send.setGeometry(375,49,32,32)
         self.send.clicked.connect(self.submit)
         self.reply = QLabel("Try “open settings” or “what time is it?”",self.body,objectName="reply")
-        self.reply.setGeometry(23,92,388,30)
+        self.transcript = QLabel("",self.body)
+        self.transcript.setGeometry(22,92,388,23)
+        self.transcript.setStyleSheet("color:#bda6ff;font-size:12px;")
+        self.transcript.setTextFormat(Qt.PlainText)
+        self.reply.setGeometry(22,116,386,78)
+        self.reply.setWordWrap(True)
+        self.reply.setAlignment(Qt.AlignLeft | Qt.AlignTop)
+        self.brain = Brain()
+        self.suggestion = None
+        self.thinking = False
+        self.answered.connect(self.finish)
+        self.entry.setMaxLength(450)
         self.reply.setTextFormat(Qt.PlainText)
         for button in (self.mic,self.send,self.closeButton):
             button.setCursor(Qt.PointingHandCursor)
@@ -68,15 +87,18 @@ class Notch(QWidget):
     def display(self, expanded):
         self.expanded = expanded
         area = QApplication.primaryScreen().geometry()
-        w,h = (430,132) if expanded else (142,31)
+        w,h = (430,201) if expanded else (142,31)
         self.setGeometry(area.x()+(area.width()-w)//2,area.y(),w,h)
         self.body.setGeometry(0,0,w,h)
         self.logo.setGeometry(70,5 if expanded else 0,60,30)
         self.wave.setGeometry(19,5 if expanded else 0,50,30)
-        for widget in (self.mic,self.closeButton,self.entry,self.send,self.reply):
+        for widget in (self.mic,self.closeButton,self.entry,self.send,self.reply,self.transcript):
             widget.setVisible(expanded)
 
     def hide_panel(self):
+        if self.entry.text() == self.suggestion:
+            self.entry.clear()
+        self.suggestion = None
         self.ignore_hover = True
         self.entry.clearFocus()
         self.display(False)
@@ -88,7 +110,7 @@ class Notch(QWidget):
             self.hold = max(self.hold,time.monotonic()+.45)
         else:
             self.ignore_hover = False
-            if self.expanded and time.monotonic()>self.hold and not (
+            if self.expanded and not self.thinking and time.monotonic()>self.hold and not (
                 self.entry.hasFocus() and self.isActiveWindow()):
                 self.display(False)
 
@@ -110,28 +132,69 @@ class Notch(QWidget):
 
     def submit(self):
         text = self.entry.text().strip()
-        if text:
+        if text and not self.thinking:
             self.entry.clear()
             self.run_command(text,False)
 
     def voice(self,text):
-        if self.stop.is_set() or self.busy.is_set():
+        if self.stop.is_set() or self.busy.is_set() or self.thinking:
             return
         if not text:
             self.display(True)
             self.hold = time.monotonic()+7
+            self.transcript.setText('Hey Gwen')
+            QTimer.singleShot(7100,self.timeout)
             self.reply.setText("Listening…")
         else:
             self.run_command(text,True)
 
+    def timeout(self):
+        if self.transcript.text()=="Hey Gwen" and time.monotonic() >= self.hold-.5:
+            self.reply.setText("Say Hey Gwen to start again.")
+
     def run_command(self,text,spoken):
+        if self.thinking:
+            return
+        if self.entry.text() == self.suggestion:
+            self.entry.clear()
+        self.suggestion = None
+        self.display(True)
+        self.transcript.setText(self.transcript.fontMetrics().elidedText(
+            ("Heard: " if spoken else "You: ")+text,Qt.ElideRight,384))
+        self.transcript.setToolTip(text)
         try:
-            message = execute(text)
+            message = local(text)
         except OSError:
             message = "Couldn't open that app. Check that it's installed."
-        self.display(True)
+        if message:
+            self.finish(message,"",spoken)
+            return
+        self.thinking = True
+        self.entry.setReadOnly(True)
+        self.send.setEnabled(False)
+        self.reply.setText("Thinking locally...")
+        def process():
+            try:
+                answer,action = self.brain.answer(text)
+            except Exception:
+                logging.exception("Local model failure")
+                answer,action = "Local AI unavailable. Type help for offline shortcuts.",""
+            self.answered.emit(answer,action,spoken)
+        threading.Thread(target=process,daemon=True).start()
+
+    def finish(self,message,action,spoken):
+        self.thinking = False
+        self.entry.setReadOnly(False)
+        self.send.setEnabled(True)
+        if action and not self.entry.text():
+            self.suggestion = action
+            self.entry.setText(action)
+            self.entry.selectAll()
+        elif action:
+            message = "Try typing " + action + "."
         self.reply.setText(message)
-        self.hold = time.monotonic()+4
+        self.reply.setToolTip(message)
+        self.hold = time.monotonic()+max(5,len(message)/14)
         if spoken:
             self.busy.set()
             threading.Thread(target=speak,args=(message,self.busy,self.status.emit),daemon=True).start()

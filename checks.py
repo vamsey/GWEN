@@ -31,3 +31,39 @@ if sample.exists():
         r.AcceptWaveform(w.readframes(w.getnframes()))
         assert json.loads(r.FinalResult())["text"] == "hey gwen open settings"
     print("Audio check passed")
+
+from core import transcribe
+from tools_gwen import local,shortcuts
+from brain import Brain
+import time
+for i, expected in enumerate(["discord","spotify","time","notepad","capital"]):
+    sample = ROOT / (".runtime/voice%d.wav"%i)
+    if not sample.exists():
+        continue
+    with wave.open(str(sample)) as w:
+        data=w.readframes(w.getnframes())
+        text=transcribe(data,w.getframerate(),True)
+        print(text)
+        assert expected in text.lower()
+        if i<4:
+            assert local(text,calls.append)
+assert local("Could you please open VS Code for me?",calls.append)
+assert local("Hey Gwen, search YouTube for Java concurrency",calls.append)
+assert calls[-1].endswith("java%20concurrency")
+print("Speech and shortcut tests passed")
+n=Notch(False)
+n.show()
+for query, expected in [("What is the capital of France?", "Paris"),("I need something to do calculations", "calculator")]:
+    n.run_command(query,False)
+    until=time.monotonic()+60
+    while n.thinking and time.monotonic()<until:
+        app.processEvents()
+        time.sleep(.03)
+    print(n.reply.text())
+    assert expected in n.reply.text()
+assert n.entry.text()=="open calculator"
+n.grab().save(str(ROOT/".runtime/upgrade.png"))
+n.hide_panel()
+assert not n.entry.text()
+n.close()
+print("AI and confirmation checks passed")
