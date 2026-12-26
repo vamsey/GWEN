@@ -69,12 +69,14 @@ class GlassPanel(QWidget):
         progress=max(0.,min(1.,(h-38)/163))
         if progress<1:
             if not self.frost.isNull():
-                painter.setOpacity(.85)
+                painter.setOpacity(.34)
                 painter.drawPixmap(self.rect(),self.frost)
             painter.setOpacity(1.)
             glass=QLinearGradient(0,0,0,h)
-            glass.setColorAt(0,QColor(62,66,86,115))
-            glass.setColorAt(1,QColor(12,13,26,166))
+            glass.setColorAt(0,QColor(125,138,163,89))
+            glass.setColorAt(.16,QColor(53,62,79,105))
+            glass.setColorAt(.72,QColor(17,21,35,128))
+            glass.setColorAt(1,QColor(66,71,95,111))
             painter.fillRect(self.rect(),glass)
         if progress>0:
             painter.setOpacity(progress)
@@ -95,8 +97,16 @@ class GlassPanel(QWidget):
         rim.setColorAt(0,QColor("#65e7f7"))
         rim.setColorAt(.55,QColor("#9676ca"))
         rim.setColorAt(1,QColor("#ff73ac"))
+        if progress<1:
+            # A neutral specular edge for the compact glass, tinting as it expands.
+            edge=QLinearGradient(0,0,w,h)
+            for pos,alpha in [(0,220),(.22,85),(.53,48),(.85,125),(1,215)]:
+                edge.setColorAt(pos,QColor(239,248,255,alpha))
+            painter.setOpacity(1-progress)
+            painter.setPen(QPen(edge,1.6))
+            painter.drawPath(shape)
         painter.setClipping(False)
-        painter.setOpacity(.45+.55*progress)
+        painter.setOpacity(.16+.84*progress)
         painter.setPen(QPen(rim,1))
         painter.drawPath(shape)
         painter.end()
@@ -116,8 +126,8 @@ class Notch(QWidget):
             #logo {font: 700 12px 'Segoe UI'; letter-spacing:3px;}
             #wave {color:#65ebe6; font:15px 'Segoe UI Symbol';}
             QPushButton {border:none; color:#f6f0ff; font-size:12px; border-radius:10px;}
-            QPushButton:hover {background:#302d3d; color:white;}
-            #entry {background:rgba(36,29,60,178); border:1px solid rgba(235,231,255,83); border-radius:14px;
+            QPushButton:hover {background:rgba(255,255,255,34); color:white;}
+            #entry {background:rgba(90,89,120,81); border:1px solid rgba(245,247,255,103); border-radius:14px;
                     padding-left:13px; padding-right:50px; font-size:15px;}
             #entry:focus {border-color:#fa65ae;}
             #send {background:#ff72ac; color:#181223; font: bold 20px 'Segoe UI';}
@@ -127,11 +137,14 @@ class Notch(QWidget):
         self.body = GlassPanel(self)
         self.wave=QPushButton(self.body)
         self.wave.setIcon(QIcon(str(ASSETS/"gwen.ico")))
-        self.wave.setIconSize(QSize(28,28))
+        self.wave.setIconSize(QSize(30,30))
         self.wave.setToolTip("Open GWEN chat")
         self.wave.clicked.connect(lambda:self.chat.reveal())
         self.wave.setCursor(Qt.PointingHandCursor)
-        self.wave.setStyleSheet("border:0;")
+        self.wave.setStyleSheet("""
+            QPushButton {background:transparent; border:0; padding:0; border-radius:16px;}
+            QPushButton:hover {background:rgba(255,255,255,42);}
+        """)
         self.logo = QPushButton("GWEN",self.body,objectName="logo")
         self.logo.clicked.connect(lambda:self.chat.reveal())
         self.logo.setCursor(Qt.PointingHandCursor)
