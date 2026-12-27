@@ -193,10 +193,10 @@ Use Ctrl+N for a new chat. The microphone is beside Send. The welcome screen inc
 
 ## Codex checkpoint
 
-Screen vision remains experimental and off by default pending desktop acceptance. The current OpenRouter and direct DeepSeek modes do not send images. The full roadmap and synchronization procedure are in AGENTS.md.
+Screen vision remains experimental and off by default pending desktop acceptance. The active chat provider never receives window images through the chat route. The full roadmap and synchronization procedure are in AGENTS.md.
 
-### Groq Qwen vision setup
+### Qwen vision account
 
-Open the chat menu (...) and select **Groq Qwen 3.8 27B Vision setup...**. Use the saved Groq key or enter one in the masked dialog. Replacing it updates the same Windows-encrypted key used for Groq GPT-OSS 120B chat and planning. Saving selects Groq and leaves the screen vision toggle unchanged. Manage or forget the shared key under **AI mode and models > API keys**.
+Open **AI mode and models** and select **Groq Qwen 3.8 27B Vision**. The first selection prompts for your separate Groq vision account key in a masked field. GWEN encrypts it for this Windows account independently of the GPT-OSS key. Replace or forget it under **API keys** in the same menu.
 
-Screen vision is a separate opt-in. Each read-only request requires approval of the window, question and destination before capture. Offline and DeepSeek modes never switch to Groq vision automatically.
+Selecting vision preserves your chat model, history and screen vision toggle. In any online chat mode, approved window images go only to the configured Qwen vision account. Offline mode blocks cloud vision. Screen vision requires separate opt-in and approval of the window, question and destination for each capture.

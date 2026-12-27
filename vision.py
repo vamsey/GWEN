@@ -23,7 +23,6 @@ import requests
 
 import ai_settings
 from app_registry import APP_ALIASES, MANAGED_PROCESSES, PRODUCT_LABELS, ROOT, canonical_app
-import planner
 from tools_gwen import normalize
 
 OPT_IN = ROOT / ".runtime/vision.enabled"
@@ -337,13 +336,14 @@ def capture_window(hwnd: int, *, max_side: int = MAX_IMAGE_SIDE) -> bytes:
 
 
 def _groq_key():
-    key = planner.session_key or os.getenv("GROQ_API_KEY")
-    if key and os.getenv("GWEN_PROVIDER", "").lower() == "groq":
-        try:
-            ai_settings.validate_key(key, "groq")
+    try:
+        key = ai_settings.read(ai_settings.VISION_KEY)
+        if key:
+            ai_settings.validate_key(key, ai_settings.VISION_KEY)
             return key
-        except ValueError:
-            pass
+    except Exception:
+        # Missing or unreadable DPAPI data must never trigger a chat-key fallback.
+        return None
     return None
 
 
@@ -381,7 +381,7 @@ def ask_vision(
 
     key = _groq_key() if provider == "groq" else None
     if not key:
-        raise VisionError(f"{label} needs an API key. Connect it in the AI mode menu first.")
+        raise VisionError(f"{label} needs an API key. Replace its separate key under AI mode and models > API keys.")
 
     body = {
         "model": model,
@@ -433,12 +433,12 @@ def run(
     target_info = ai_settings.vision_target()
     if target_info is None:
         return (
-            "The current AI mode has no vision model configured. Switch to Groq "
+            "Select Groq Qwen Vision in AI mode and models while online "
             "(or set GWEN_VISION_MODEL for local Ollama) — GWEN never falls back to cloud silently."
         )
     provider, provider_label, model, _ = target_info
     if provider != "ollama" and not _groq_key():
-        return f"{provider_label} needs an API key. Connect it in the AI mode menu first."
+        return f"{provider_label} needs an API key. Replace its separate key under AI mode and models > API keys."
 
     try:
         progress("Locating target window...")

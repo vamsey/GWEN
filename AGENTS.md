@@ -21,7 +21,7 @@ Also consult [HANDOFF.md](HANDOFF.md), [ARCHITECTURE.md](ARCHITECTURE.md), and [
 | `chat_widgets.py` | Reusable Spider-Verse widgets: `ComicBubble` (Miles/Gwen suits, timestamps, hover Copy), `ComicAvatarSmall`, `ThinkingBubble`, `HistoryLineEdit`, `ReviewDialog` (numbered step cards + 60s animated countdown), and stylesheets. |
 | `vision.py` | **Phase 4 opt-in read-only window vision**: `.runtime/vision.enabled` gate, single-window capture in memory (never saved to disk), private/sensitive window blocker, clear provider/model disclosure in `ReviewDialog`, and cancellation. |
 | `agent_tasks.py` / `recovery.py` / `task_context.py` | 8-step cross-app compiler & validator, clause-aware `has_blocked_clause`/`has_blocked_request`, opaque-index bounded recovery (max 2 revisions), 10-min session target follow-ups, and saved Explorer project folder opening. |
-| `ai_settings.py` / `brain.py` / `planner.py` / `planner_worker.py` | Windows DPAPI per-provider key encryption (`groq`, `openrouter`, `deepseek`), local Qwen 0.5B chat & 1.5B planner worker, vision model mapping (`VISION_MODELS`). |
+| `ai_settings.py` / `brain.py` / `planner.py` / `planner_worker.py` | Windows DPAPI per-provider key encryption (`groq`, `groq_vision`, `openrouter`, `deepseek`), local Qwen 0.5B chat & 1.5B planner worker, vision model mapping (`VISION_MODELS`). |
 | `core.py` | Offline Vosk wake-word, CPU `faster-whisper` (`_whisper_model_ready` checks required files), Windows `System.Speech` female TTS. |
 | `windows_agent.py` / `tool_bridge.py` / `integrations.py` / `tools_gwen.py` | Isolated UFO/Win32 inspector (SHA-256 verified), guarded Jarvis tool bridge, DPAPI vault (`facts.dpapi`, `routines.dpapi`, `spotify.dpapi`), Chrome WebSocket bridge (port `47815`), safe Start Menu `.lnk` walker (`_walk_links`). |
 
@@ -46,7 +46,7 @@ Note: Inside sandboxed terminals (`Low` integrity), WinRT media sessions, `pycaw
 Append a short entry here whenever switching between Codex and Antigravity.
 
 ### Codex — Groq vision setup
-- Use Groq Qwen 3.8 27B for approved window images and GPT-OSS 120B for Groq chat. The setup menu shares the encrypted Groq key. The local 2B trial was stopped at user request. Leave Ollama stopped. Live vision acceptance is pending.
+- Use Groq Qwen 3.8 27B for approved window images and GPT-OSS 120B for Groq chat. Keep the two accounts separate. Qwen uses the groq_vision DPAPI slot exclusively. Prompt from the model menu only when missing. Never copy or reuse a chat key for vision. The local 2B trial was stopped at user request. Leave Ollama stopped. Live vision acceptance is pending.
 
 ### Codex — Phase 4 routing priority
 - Added the structured-control requirement and browser acceptance cases in PHASE_4_CHECKLIST.md. Keep Phase 3 acceptance open.

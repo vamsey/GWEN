@@ -47,7 +47,7 @@ For each borrowed capability, record its source revision and license, check for 
 | Job | First candidate | Decision rule |
 |---|---|---|
 | Direct commands | Local GWEN router, Jarvis and UFO | Use a verified structured result first. Skip model calls when sufficient. |
-| Cloud visual interpretation | Groq `qwen/qwen3.8-27b` (preview) | Test image comprehension, small text, control selection and abstention. Require explicit destination approval. |
+| Cloud visual interpretation | Groq `qwen/qwen3.8-27b` (preview) | Test image comprehension, small text, control selection and abstention. Use a separate Groq vision credential and require explicit destination approval. |
 | Offline visual interpretation | Ollama `qwen3-vl:2b` and `qwen3-vl:4b` | Local trial stopped by user. Leave Ollama stopped and skip further local benchmarks unless requested. Never route offline requests to cloud. |
 | Planning and recovery | Groq GPT-OSS 120B, OpenRouter DeepSeek V4.1 Flash or direct DeepSeek | Respect the selected text provider. Send only approved, minimal observations. Never forward a screenshot automatically. |
 | Offline text | Existing local Qwen chat and planner | Keep available independently of Ollama. Ask for clarification if the plan fails validation. |

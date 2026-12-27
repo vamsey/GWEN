@@ -20,16 +20,31 @@ class VisionTests(unittest.TestCase):
         self.enterContext(patch.object(vision, "OPT_IN", self.opt_in))
         self.enterContext(patch.object(planner, "session_key", "gsk_" + "x" * 30))
         self.enterContext(patch.dict(os.environ, {"GWEN_PROVIDER": "groq"}, clear=False))
+        self.enterContext(patch.object(ai_settings, "KEY", Path(self.tmp) / "groq.dpapi"))
+        self.vision_key = "gsk_" + "v" * 30
+        ai_settings.save(self.vision_key, ai_settings.VISION_KEY)
         self.stop = threading.Event()
         self.approve = Mock(return_value=True)
         self.progress = Mock()
 
     def test_wrong_provider_key_rejected_before_capture(self):
         vision.set_enabled(True)
-        with patch.object(planner, "session_key", "sk-or-" + "x" * 30), \
+        with patch.object(ai_settings, "read", return_value="sk-or-" + "x" * 30), \
              patch.object(vision, "capture_window") as capture, patch("requests.post") as post:
             reply = vision.run({}, self.approve, self.stop, self.progress)
         self.assertIn("needs an API key", reply)
+        self.approve.assert_not_called()
+        capture.assert_not_called()
+        post.assert_not_called()
+
+    def test_no_chat_key_fallback(self):
+        vision.set_enabled(True)
+        ai_settings.key_path(ai_settings.VISION_KEY).unlink()
+        with patch.dict(os.environ, {"GROQ_API_KEY": planner.session_key}), \
+             patch.object(vision, "capture_window") as capture, patch("requests.post") as post:
+            self.assertIsNone(ai_settings.vision_target())
+            vision.run({}, self.approve, self.stop, self.progress)
+            self.assertIsNone(vision._groq_key())
         self.approve.assert_not_called()
         capture.assert_not_called()
         post.assert_not_called()
@@ -40,7 +55,7 @@ class VisionTests(unittest.TestCase):
         for text in ("explain Java in IntelliJ", "explain Chrome"):
             self.assertIsNone(vision.route(text))
         with patch.dict(os.environ, {"GWEN_PROVIDER":"openrouter"}):
-            self.assertIsNone(ai_settings.vision_target())
+            self.assertEqual(ai_settings.vision_target()[0], "groq")
         with patch.object(vision, "_window_bounds", return_value=(0,0,300,300)), patch.object(vision, "_print_window_image", return_value=None):
             with self.assertRaises(vision.VisionError):
                 vision.capture_window(1)
@@ -212,7 +227,7 @@ class VisionTests(unittest.TestCase):
         self.assertEqual(req.kwargs["json"]["model"], "qwen/qwen3.8-27b")
         self.assertEqual(req.kwargs["json"]["reasoning_effort"], "none")
         self.assertEqual(req.kwargs["json"]["max_completion_tokens"], 512)
-        self.assertEqual(req.kwargs["headers"]["Authorization"], "Bearer " + planner.session_key)
+        self.assertEqual(req.kwargs["headers"]["Authorization"], "Bearer " + self.vision_key)
         user_content = req.kwargs["json"]["messages"][1]["content"]
         self.assertTrue(user_content[1]["image_url"]["url"].startswith("data:image/jpeg;base64,"))
 

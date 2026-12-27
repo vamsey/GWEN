@@ -85,4 +85,4 @@ Chat loads its local skyline once and uses a cropped source rectangle with a con
 
 ## Codex checkpoint
 
-Vision uses isolated PrintWindow only. Selection prioritizes exact registered processes and rejects ambiguous matches. Recheck target and destination around capture. Only Groq and explicitly selected local Ollama have vision routes.
+Vision uses isolated PrintWindow only. Selection prioritizes exact registered processes and rejects ambiguous matches. Recheck target and destination around capture. Online Qwen vision reads only the separately configured groq_vision DPAPI credential. It never uses a chat session key or GROQ_API_KEY. Selecting vision leaves the chat provider unchanged. Offline mode permits only explicitly selected local Ollama.

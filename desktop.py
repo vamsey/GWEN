@@ -135,7 +135,6 @@ class Chat(QWidget):
         self.stop_task.setEnabled(False)
         menu.addAction("Hide chat", self.hide)
         menu.addAction("AI mode and models", self.choose_mode)
-        menu.addAction(ai_settings.VISION_MODELS["groq"][0] + " setup...", self.setup_groq_vision)
         self.vision_action = menu.addAction("Screen vision (opt-in)")
         self.vision_action.setCheckable(True)
         import vision
@@ -356,24 +355,31 @@ class Chat(QWidget):
             (integrations.DATA / "chrome.enabled").touch()
             self.submit("chrome status")
 
-    def setup_groq_vision(self):
+    def select_vision(self, replace=False):
         if self.n.thinking:
             QMessageBox.information(self, "GWEN", "Wait for the current task to finish.")
             return
-        replace = False
-        if ai_settings.key_path("groq").exists():
-            choice = QMessageBox(self)
-            choice.setWindowTitle(ai_settings.VISION_MODELS["groq"][0])
-            choice.setText("Groq GPT-OSS chat and Qwen vision share one encrypted key. "
-                           "Select Groq for both. Screen vision still requires separate opt-in and approval.")
-            reuse = choice.addButton("Use saved key", QMessageBox.AcceptRole)
-            change = choice.addButton("Replace key...", QMessageBox.ActionRole)
-            choice.setDefaultButton(choice.addButton(QMessageBox.Cancel))
-            choice.exec()
-            if choice.clickedButton() not in (reuse, change):
+        slot = ai_settings.VISION_KEY
+        label = ai_settings.VISION_MODELS["groq"][0]
+        try:
+            if not replace and ai_settings.key_path(slot).exists():
+                ai_settings.validate_key(ai_settings.read(slot), slot)
+                QMessageBox.information(self, label, "Vision key saved. Use Screen vision (opt-in) in online mode.")
                 return
-            replace = choice.clickedButton() == change
-        self.switch_mode(True, replace, "groq")
+            key, accepted = QInputDialog.getText(
+                self, label,
+                "Enter a separate Groq API key for Qwen vision only.\n"
+                "GWEN encrypts it for this Windows account. Your chat model and key stay unchanged.\n"
+                "Approved images go to Groq in online mode. Charges may apply.\n"
+                "Get a key at console.groq.com/keys",
+                QLineEdit.Password,
+            )
+            if accepted and not self.n.thinking:
+                ai_settings.save(key.strip(), slot)
+        except ValueError as exc:
+            QMessageBox.warning(self, label, str(exc))
+        except Exception:
+            QMessageBox.warning(self, label, "Cannot access the vision key. Try replacing it under API keys.")
 
     def toggle_vision(self, enabled):
         import vision
@@ -411,7 +417,15 @@ class Chat(QWidget):
             action.setChecked(provider == key)
             action.triggered.connect(lambda checked=False, p=key: self.switch_mode(p != "local", provider=p))
         menu.addSeparator()
+        label = ai_settings.VISION_MODELS["groq"][0]
+        configured = ai_settings.key_path(ai_settings.VISION_KEY).exists()
+        menu.addAction(label + ("    (key saved)" if configured else ""), lambda: self.select_vision())
+        menu.addSeparator()
         keys = menu.addMenu("API keys")
+        if configured:
+            keys.addAction("Replace " + label + " key...", lambda: self.select_vision(True))
+            keys.addAction("Forget " + label + " key...", lambda: self.forget_key(ai_settings.VISION_KEY))
+            keys.addSeparator()
         for key, (label, _, _, _) in ai_settings.PROVIDERS.items():
             exists = ai_settings.key_path(key).exists()
             keys.addAction(
@@ -436,15 +450,9 @@ class Chat(QWidget):
                     "QInputDialog {background:#FFF9FC;} QLabel,QLineEdit,QPushButton {color:#20142E;} "
                     "QLineEdit,QPushButton {background:white;border:1.3px solid #20142E;border-radius:10px;padding:8px;}"
                 )
-                disclosure = ""
-                if provider == "groq":
-                    disclosure = (
-                        "This key also covers " + ai_settings.VISION_MODELS["groq"][0] + ".\n"
-                        "Screen vision requires separate opt-in and approval for each image.\n"
-                    )
                 dialog.setLabelText(
                     f"{label} receives up to four prior chat exchanges and planning text. Charges may apply.\n"
-                    f"{disclosure}Get a key at {site}\nSave encrypted for this Windows account and select this model."
+                    f"Get a key at {site}\nSave encrypted for this Windows account and select this model."
                 )
                 dialog.setTextEchoMode(QLineEdit.Password)
                 dialog.setTextValue("")
@@ -469,8 +477,10 @@ class Chat(QWidget):
     def forget_key(self, provider="groq"):
         if self.n.thinking:
             return
-        active = os.getenv("GWEN_PROVIDER") == provider
-        prompt = "Remove the saved " + ai_settings.PROVIDERS[provider][0] + " key"
+        vision_key = provider == ai_settings.VISION_KEY
+        active = not vision_key and os.getenv("GWEN_PROVIDER") == provider
+        label = ai_settings.VISION_MODELS["groq"][0] if vision_key else ai_settings.PROVIDERS[provider][0]
+        prompt = "Remove the saved " + label + " key"
         if (
             QMessageBox.question(
                 self,
