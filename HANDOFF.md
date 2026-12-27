@@ -74,3 +74,19 @@ Repeat incomplete cases in the interactive desktop. Keep Phase 4 gated.
 ## Pearl V2 checkpoint
 
 The local Projects installation passed migration and its desktop shortcut now targets local Python. Chrome still referenced the original unpacked extension at inspection. Before removing OneDrive, load the local extension, verify Chrome status and list tabs, and check for newer files in the source. Open the local project as the workspace. The V2 staging build passed all 50 tests including test_notch, test_modes.py and checks.py. Test live speech metering and compare the themes via the tray. The incomplete Phase 3 cases below remain open.
+
+## Local desktop pass, 2026-12-27 (supersedes staging notes)
+
+Local shortcut launched Pearl V2 against the relocated runtime. The source scan found 45,563 counterparts with no newer source files. Windows reported Folder In Use during recycling. Check again before retrying. The original screenshot is in ignored .runtime. The workspace protects the primary .git directory. The V2 files were verified against 37ad02d using a separate Git directory in .runtime/upstream.git. Reconcile the primary branch with origin before pulling over the working tree.
+
+Live OpenRouter DeepSeek results (case numbers above)
+
+- 1 passed. Chrome and Notepad came forward, Spotify showed the requested track, a fresh mixer query returned 25% and List timers showed only timer 1.
+- 2 follow-ups passed after case 5. Spotify read back 15%, paused and resumed the same track, muted and unmuted.
+- 4 passed. Denying launch stopped Chrome. Approving on retry opened Notepad and switched to Chrome.
+- 5 passed. The missing session prompted before reordering. Playback started and Windows mixer readback reported 20%.
+- 6 failed before patch. Jarvis returned an unrelated one-letter title for nonexistentxyz987. Added a title check before playback and a regression test. Repeat live after restart. Both test timers were cancelled and playback paused.
+- 11 asked which media app. Repeat with before and after mixer queries.
+- 12 OpenRouter 1 and 4 passed. Repeat 6 and offline 1 and 4. Retain the earlier status for 3, 7, 8, 9 and 10. Groq baseline and live speech meter remain pending.
+
+51 unit tests passed after the fix. Settings and checks.py passed on V2 before the fix. Keep Phase 4 gated.
