@@ -118,3 +118,39 @@ Phase 3 remains open. Preserve the three local Antigravity commits. Check real G
 - Case 4 substitute only. Unsaved Notepad work was preserved. Declining missing Paint stopped Chrome. Approving the retry launched Paint then switched to Chrome. Repeat the exact Notepad sequence once saved and closed.
 - Repeat outstanding provider runs, Spotify fallback, speech meter and remaining cases before closing Phase 3. Do not enable vision.
 - Primary .git is read-only in the Codex workspace. Local main ec9d8ee retains the three original Antigravity commits. Their combined changes reached GitHub through a single commit based on 3cdace1. Preserve the original branch before reconciling metadata in a writable checkout.
+
+## Reconciled build (`da84de0`) Phase 3 live acceptance, 2026-12-27 (Antigravity)
+
+Primary local `main` was safely reconciled with GitHub `cd2bd0c` via reviewed merge `da84de0` (backup branch `backup/antigravity-ec9d8ee-pre-reconcile` retained at `ec9d8ee`). Both Antigravity (`54705f8`, `f2e00cd`, `ec9d8ee`) and Codex (`37ad02d`..`cd2bd0c`) commit lineages are preserved. Working tree verified clean against `origin/main` before testing.
+
+### Environment facts (E2 / E3)
+- OS: Windows 11 (`10.0.26300-SP0`), 12 logical CPUs, 7.69 GiB RAM, 1 monitor `1536x864` logical (`System_DPI=96`, 100% scale).
+- Shell/app integrity: `Medium`; single GWEN instance (`gwen.lock`); Jarvis tools: `38`; Media sessions: `Available`; Audio mixer: `Available`.
+- Pinned engines: UFO `eae3c0a8d168c47cb10df0652e293e092eda1078` (inspector SHA-256 matches `windows_agent.DIGEST`), Jarvis `f23879c35472bfdbb8fc49ecb7333ee0539d8980` (clean checkout).
+- Chrome extension: connected to local bridge (`port 47815`, reconnected in `2.5s` on warm run, `26.1s` cold alarm).
+- Credentials (presence/distinctness only, never contents): `groq.dpapi` valid, `groq_vision.dpapi` valid, distinct keys; `openrouter.dpapi` active (`saved_ai_mode=openrouter`, restored after tests); offline mode returns `vision_target() == None`. `.runtime/vision.enabled` kept `False`. Ollama not running.
+- Store Spotify installed: `SpotifyAB.SpotifyMusic_zpdnekdrzrea0`.
+
+### 12-case live acceptance matrix (`da84de0` + `tool_bridge` restore fix)
+| # | Provider | Observed result & independent readback | Status |
+|---|---|---|---|
+| 1 | Groq GPT-OSS 120B | 5 steps reviewed; Chrome & Notepad switched; Spotify playing requested track; pycaw mixer `25%`; 1 timer added (`1799s`) & cancelled (`No active timers`). | Passed |
+| 2 | Groq GPT-OSS 120B | Follow-ups verified on Spotify: mixer `15%`, paused (`is_playing=False`), resumed (`is_playing=True`), muted (`15% (muted)`), unmuted (`15%`). | Passed |
+| 3 | Groq GPT-OSS 120B | Caught real Win32 bug: `SW_RESTORE` on Notepad minimized-from-maximized landed back zoomed (`Window change not confirmed`). Fixed `tool_bridge.window_tool` (+ regression test `test_restore_from_minimized_maximized`). Rerun live on same HWND starting both normal and maximized: minimize -> restore (`iconic=False, zoomed=False`) -> maximize (`zoomed=True`). Original maximized state restored. | Passed (after fix) |
+| 4 | Groq / OpenRouter / Offline | Open Notepad window had an unsaved-work marker (`*`/`•`). Preserved without closing. Exact closed-Notepad recovery remains pending user saving/closing Notepad. | Blocked (unsaved Notepad) |
+| 5 | Groq GPT-OSS 120B | Fully closed Spotify (8 processes, mixer confirmed absent). Missing-session prompt asked before reordering playback ahead of mixer. Approved; playback started and pycaw mixer read back `20%`. | Passed |
+| 6 | Groq GPT-OSS 120B | `nonexistentxyz987` playlist rejected (`No matching Spotify item.`). Separate skip review approved Notepad + 5-min timer (`300s`). 1 timer verified & cancelled. | Passed |
+| 7 | Local vault | Remembered `Java`, relaunched in separate Python process, recalled `Java`, removed temp fact (`facts count: 0`). | Passed |
+| 8 | Groq GPT-OSS 120B | Remembered local GWEN path, confirmed exact review, Explorer COM verified opening `GWEN`. Second project fact triggered ambiguity clarification. Both temp facts removed (`facts count: 0`). | Passed |
+| 9 | Local Chrome bridge | Opened temp YouTube Spring Boot search tab, clicked first video via Jarvis DOM (zero screenshots, zero vision calls), switched from original tab & paused (`paused=True`), resumed (`paused=False`), listed tabs, scrolled down, closed temp tab (tab count restored `12 -> 12`). With YouTube closed, negative test refused clearly and unrelated Spotify playback state stayed unchanged (`False -> False`). | Passed |
+| 10 | Groq GPT-OSS 120B | Cancel at review left Calculator closed (`I don't see an open Calculator window`). Mid-plan `Stop` with Paint closed switched Notepad, emitted `Stopped.`, and left Paint closed. | Passed |
+| 11 | Groq GPT-OSS 120B | Mixer read `15%` before `Targets.clear()` (`New chat`), prompt returned `clarify: Which media app do you mean?`, mixer stayed `15%`. | Passed |
+| 12 | OpenRouter & Offline | OpenRouter Case 1 (5 steps, mixer `25%`, 1 timer cancelled) and Case 6 (2 approvals, skip, Notepad, 1 timer cancelled) passed. Offline Case 1 (5 steps, mixer `25%`, 1 timer cancelled) passed. Case 4 repeats blocked on unsaved Notepad. | Partial (Case 4 blocked) |
+
+### Additional checks
+- **Windows Store Spotify fallback:** With Spotify closed, `recovery.alternative_launch` returned `(True, "Spotify is open.")` and Spotify registered as an active `Computer` device.
+- **Notch themes:** Classic (`transcript.y=121`, clears waveform) and Pearl V2 (`reply.bottom < entry.y: 94 < 105`) both rendered cleanly; Pearl V2 restored.
+- **Live speaker output meter:** `pearl_notch.OutputLevel` sampled real non-zero `pycaw` speaker peaks inside `Notch` speaking state (`0.344`, `0.400`) and outside Qt (`84` samples, max `1.0`, `50` non-zero during `core.speak`), and cleaned up cleanly on `idle`. Note: tight `QTest.qWait(50)` loops in tests can temporarily starve cold `comtypes`/`pycaw` background thread init.
+- **Cleanup:** Restored `openrouter`, paused Spotify, cancelled all test timers (`No active timers`), removed all temporary facts (`0` facts), closed temporary YouTube tab, kept `.runtime/vision.enabled` OFF and Ollama stopped.
+
+**Next action:** Save/close the unsaved Notepad window so **Case 4** (exact Notepad missing-window recovery on Groq, OpenRouter, and Offline) can run and satisfy Phase 3 exit gate `E1`, then begin Phase 4.1 (`V2–V8` accessibility-first inspection + local WinRT OCR).

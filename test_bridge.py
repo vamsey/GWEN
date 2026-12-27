@@ -49,6 +49,22 @@ class BridgeTests(unittest.TestCase):
             self.assertEqual(answer,"Timer created")
             execute.assert_called_once()
 
+    def test_restore_from_minimized_maximized(self):
+        from unittest.mock import Mock
+        import ctypes
+        from jarvis.tools import windows
+        user=Mock()
+        user.IsIconic.side_effect=[True,False,False]
+        user.IsZoomed.side_effect=[True,False]
+        with patch.object(windows,"find_window",return_value=(1234,"Untitled - Notepad")), \
+             patch.object(windows,"_visible_windows",return_value=[(1234,"Untitled - Notepad")]), \
+             patch("win32process.GetWindowThreadProcessId",return_value=(1,999999)), \
+             patch.object(ctypes.windll,"user32",user), \
+             patch.object(bridge.time,"sleep"):
+            result=bridge.window_tool("window_action",{"name":"notepad","action":"restore"},lambda _:True)
+        self.assertEqual(result,"Window updated.")
+        self.assertEqual(user.ShowWindow.call_count,2)
+
 
 if __name__ == "__main__":
     unittest.main()

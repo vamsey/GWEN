@@ -125,8 +125,12 @@ def window_tool(name,args,approve):
         time.sleep(.4)
         return "Window closed." if not user.IsWindow(hwnd) else "Close requested. The window is still open."
     if action in ("minimize","maximize","restore"):
+        was_iconic=bool(user.IsIconic(hwnd))
         user.ShowWindow(hwnd,{"minimize":6,"maximize":3,"restore":9}[action])
         time.sleep(.2)
+        if action=="restore" and was_iconic and user.IsZoomed(hwnd):
+            user.ShowWindow(hwnd,9)
+            time.sleep(.2)
         state="minimize" if user.IsIconic(hwnd) else "maximize" if user.IsZoomed(hwnd) else "restore"
         return "Window updated." if state==action else "Window change not confirmed."
     windows._focus(hwnd)

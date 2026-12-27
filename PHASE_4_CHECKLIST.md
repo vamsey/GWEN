@@ -6,9 +6,9 @@ Use this file as the shared task list for Codex and Antigravity. Work in order f
 
 ## Entry requirements
 
-- [ ] **E1** Record the 12 Phase 3 cases on the current build, including provider repeats, Windows Store fallback, both notch themes and speaker metering. Resolve open failures and restore user settings.
-- [ ] **E2** Verify normal desktop permissions, one running instance, the local Jarvis extension and pinned UFO checkout. Reconcile primary Git history with GitHub without overwriting either agent's work.
-- [ ] **E3** Run the regression commands in AGENTS.md. Record commit, OS, display layout, device resources and provider availability without keys, screen content or personal facts.
+- [ ] **E1** Record the 12 Phase 3 cases on the current build, including provider repeats, Windows Store fallback, both notch themes and speaker metering. Resolve open failures and restore user settings. *(Cases 1–3, 5–11, 12 OpenRouter 1 & 6, 12 Offline 1, Store Spotify fallback, both notch themes, and speaker metering passed live on `da84de0` + `tool_bridge` restore fix. **Blocked:** Case 4 exact Notepad closed recovery & Case 4 provider repeats because an open Notepad window has unsaved work.)*
+- [x] **E2** Verify normal desktop permissions, one running instance, the local Jarvis extension and pinned UFO checkout. Reconcile primary Git history with GitHub without overwriting either agent's work. *(Verified `Medium` integrity, `38` Jarvis tools, single instance, Chrome bridge connected, UFO `eae3c0a8...` SHA-256 clean, Jarvis `f23879c...` clean, primary Git reconciled via merge `da84de0` preserving both lineages and synced to `origin/main`.)*
+- [x] **E3** Run the regression commands in AGENTS.md. Record commit, OS, display layout, device resources and provider availability without keys, screen content or personal facts. *(Recorded in HANDOFF.md: Win11 `10.0.26300`, 12 logical CPUs, 7.69 GiB RAM, 1× `1536x864` @ 100%, distinct `groq` & `groq_vision` DPAPI keys verified, `vision.enabled=False`, Ollama stopped.)*
 
 ## Phase 4 recommended AI stack
 
@@ -127,5 +127,7 @@ Use one row per test run. Keep real window titles, screenshots, account identifi
 | ID | Date and build | Mode and model | Fixture and expected result | Observed result and independent check | Outcome and next action |
 |---|---|---|---|---|---|
 | V1 | 171cc47 | Mocked transport | Reject changed window and failed capture | Regression tests passed in the 70-test suite | Prototype only, live verification pending |
+| E2/E3 | da84de0 | Local reconciliation & read-only checks | Merge both lineages, verify distinct DPAPI slots, pinned UFO/Jarvis, OS/display facts | `HEAD == origin/main` (`da84de0`), 72 unit tests + `test_modes.py` + `checks.py` passed, `groq` & `groq_vision` distinct, `vision.enabled=False` | Pass |
+| Phase 3 live | da84de0 + restore fix | Groq, OpenRouter, Offline | Cases 1–12, Store Spotify fallback, notch themes, speaker meter | Cases 1–3 (after `SW_RESTORE` fix), 5–11, 12 (OR 1/6, Off 1), Store Spotify, themes, and speaker meter passed with independent readbacks; Case 4 blocked by unsaved Notepad | Partial — save/close Notepad for Case 4 (`E1`) |
 
 Allowed outcomes are pass, fail, blocked and untested. Record any user-approved scope changes explicitly.

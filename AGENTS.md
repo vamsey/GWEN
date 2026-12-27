@@ -84,6 +84,12 @@ Follow [PHASE_4_CHECKLIST.md](PHASE_4_CHECKLIST.md) for 4.1 through 4.6, model s
 ### Codex safety and synchronization pass
 - Removed the retired vision mapping. Groq and explicit local Ollama are the only configured vision routes. Fail closed on failed isolated capture, missing process identity, ambiguous windows or changed approval details. Keep vision off pending Phase 3 and separate consent.
 
+### Antigravity — Git reconciliation (`da84de0`) & Phase 3 live acceptance pass
+- Reconciled local Antigravity history (`ec9d8ee`, backed up at `backup/antigravity-ec9d8ee-pre-reconcile`) with GitHub `cd2bd0c` via reviewed merge `da84de0`; pushed and verified `HEAD == origin/main`.
+- Verified separate `groq.dpapi` and `groq_vision.dpapi` credentials (distinct, valid, zero secrets printed), offline `vision_target() == None`, `.runtime/vision.enabled == False`, Ollama stopped, and pinned UFO/Jarvis revisions clean.
+- Ran live Phase 3 acceptance on `Medium` integrity desktop: Cases 1, 2, 3 (caught and fixed Win32 `SW_RESTORE` on minimized-from-maximized Notepad in `tool_bridge.py` + `test_restore_from_minimized_maximized`), 5, 6, 7, 8, 9 (positive YouTube search/click/pause/resume/list/scroll with zero screenshots/vision + negative control leaving Spotify untouched), 10, 11, 12 (OpenRouter 1 & 6, Offline 1), Windows Store Spotify fallback, both notch themes, and live `pycaw` speaker output meter (`OutputLevel`).
+- **Open blocker for E1:** Case 4 (exact Notepad closed recovery & provider repeats) is blocked solely because an open Notepad window has unsaved user work; do not close it without user action.
+
 ## 6. Shared execution roadmap for Antigravity and Codex
 
 ### Working agreement for every phase
