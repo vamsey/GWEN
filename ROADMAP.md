@@ -55,6 +55,9 @@ Groq was faster in this sample. Direct model planning bypassed fast routing. Net
 
 ## Phase 4 · Vision and computer use
 
+Follow [PHASE_4_CHECKLIST.md](PHASE_4_CHECKLIST.md) for 4.1 through 4.6, model selection and live acceptance. Phase 3 remains the entry gate.
+
+
 - [x] Evaluate Jarvis vision and UFO capabilities against a vision-capable provider. Keep screen capture opt-in (`.runtime/vision.enabled` + per-capture `ReviewDialog`) and make the destination clear (`ai_settings.VISION_MODELS`, no silent cloud fallback).
 - [x] Begin with a selected window and read-only explanations (`vision.py`). Test missing permissions, private content handling and cancellation (`test_vision.py`).
 - [ ] Run live desktop read-only vision verification against a real visible window and evaluate visual fallback only where structured tools fall short, with verified effects and approval for sensitive actions.
@@ -83,3 +86,8 @@ Groq was faster in this sample. Direct model planning bypassed fast routing. Net
 ## Desktop appearance checkpoint
 
 Delivered the skyline chat, updated navigation and composer, and restored classic detailing inside the collapsed V2 pill. Phase 3 acceptance remains the next milestone.
+
+
+## Codex checkpoint
+
+GitHub synchronization and local project development are active priorities. Follow the detailed AGENTS.md sequence. Phase 3 acceptance still gates vision and computer use.

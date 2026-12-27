@@ -102,3 +102,19 @@ Consolidated shared app tables into `app_registry.py`, extracted centralized com
 ## UI/UX upgrade & Phase 4 read-only vision start
 
 Upgraded UI/UX (`f2e00cd`) with custom Spider-Verse `ReviewDialog`, `ThinkingBubble`, `HistoryLineEdit`, inline `Stop` button, tight per-line `ComicBubble` sizing + timestamps + hover Copy, notch multi-step progress bar, Classic listening waveform fix, and Spider-Verse `Calculator`. Created `AGENTS.md` for Codex/Antigravity continuity. Started Phase 4 with opt-in, read-only single-window vision (`vision.py`, `ai_settings.VISION_MODELS`, chat menu toggle, private-window blocking, explicit destination approval, and `test_vision.py` — 67 unit tests passing).
+
+
+## Codex checkpoint
+
+Phase 3 remains open. Preserve the three local Antigravity commits. Check real GitHub HEAD before syncing. Vision remains off. The retired OpenRouter vision route and desktop-region fallback were removed. Recheck the live matrix before any vision activation.
+
+### Interactive verification on 108e0ef
+- 70 unit tests, provider modes and checks.py passed. Vision stayed off. OpenRouter DeepSeek was selected for the following live checks.
+- Case 6 passed. The invalid playlist produced no match, a separate review for Notepad and timer, and one five-minute timer confirmed by List timers. Cancelled only that timer.
+- Case 8 opened the exact reviewed local GWEN directory. Explorer and GWEN agreed. Removed the single temporary project fact. Multiple-folder handling has unit coverage.
+- Case 9 negative path reported no YouTube tab. Positive playback, scrolling and unrelated-player readback still need verification.
+- Case 10 Escape cancelled before execution. Calculator was observed after a late Stop without a clean baseline. Repeated with Paint initially absent. Notepad came forward, Stop interrupted the sequence and Paint remained closed.
+- Case 11 passed. Mixer read 25% before New chat and again after clarification.
+- Case 4 substitute only. Unsaved Notepad work was preserved. Declining missing Paint stopped Chrome. Approving the retry launched Paint then switched to Chrome. Repeat the exact Notepad sequence once saved and closed.
+- Repeat outstanding provider runs, Spotify fallback, speech meter and remaining cases before closing Phase 3. Do not enable vision.
+- Primary .git is read-only in the Codex workspace. Local main ec9d8ee retains the three original Antigravity commits. Their combined changes reached GitHub through a single commit based on 3cdace1. Preserve the original branch before reconciling metadata in a writable checkout.

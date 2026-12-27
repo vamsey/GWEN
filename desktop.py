@@ -355,6 +355,32 @@ class Chat(QWidget):
             (integrations.DATA / "chrome.enabled").touch()
             self.submit("chrome status")
 
+    def select_vision(self, replace=False):
+        if self.n.thinking:
+            QMessageBox.information(self, "GWEN", "Wait for the current task to finish.")
+            return
+        slot = ai_settings.VISION_KEY
+        label = ai_settings.VISION_MODELS["groq"][0]
+        try:
+            if not replace and ai_settings.key_path(slot).exists():
+                ai_settings.validate_key(ai_settings.read(slot), slot)
+                QMessageBox.information(self, label, "Vision key saved. Use Screen vision (opt-in) in online mode.")
+                return
+            key, accepted = QInputDialog.getText(
+                self, label,
+                "Enter a separate Groq API key for Qwen vision only.\n"
+                "GWEN encrypts it for this Windows account. Your chat model and key stay unchanged.\n"
+                "Approved images go to Groq in online mode. Charges may apply.\n"
+                "Get a key at console.groq.com/keys",
+                QLineEdit.Password,
+            )
+            if accepted and not self.n.thinking:
+                ai_settings.save(key.strip(), slot)
+        except ValueError as exc:
+            QMessageBox.warning(self, label, str(exc))
+        except Exception:
+            QMessageBox.warning(self, label, "Cannot access the vision key. Try replacing it under API keys.")
+
     def toggle_vision(self, enabled):
         import vision
 
@@ -391,7 +417,15 @@ class Chat(QWidget):
             action.setChecked(provider == key)
             action.triggered.connect(lambda checked=False, p=key: self.switch_mode(p != "local", provider=p))
         menu.addSeparator()
+        label = ai_settings.VISION_MODELS["groq"][0]
+        configured = ai_settings.key_path(ai_settings.VISION_KEY).exists()
+        menu.addAction(label + ("    (key saved)" if configured else ""), lambda: self.select_vision())
+        menu.addSeparator()
         keys = menu.addMenu("API keys")
+        if configured:
+            keys.addAction("Replace " + label + " key...", lambda: self.select_vision(True))
+            keys.addAction("Forget " + label + " key...", lambda: self.forget_key(ai_settings.VISION_KEY))
+            keys.addSeparator()
         for key, (label, _, _, _) in ai_settings.PROVIDERS.items():
             exists = ai_settings.key_path(key).exists()
             keys.addAction(
@@ -443,8 +477,10 @@ class Chat(QWidget):
     def forget_key(self, provider="groq"):
         if self.n.thinking:
             return
-        active = os.getenv("GWEN_PROVIDER") == provider
-        prompt = "Remove the saved " + ai_settings.PROVIDERS[provider][0] + " key"
+        vision_key = provider == ai_settings.VISION_KEY
+        active = not vision_key and os.getenv("GWEN_PROVIDER") == provider
+        label = ai_settings.VISION_MODELS["groq"][0] if vision_key else ai_settings.PROVIDERS[provider][0]
+        prompt = "Remove the saved " + label + " key"
         if (
             QMessageBox.question(
                 self,

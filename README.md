@@ -189,3 +189,14 @@ Denying recovery stops the remaining work. Earlier effects stay in place.
 ## Desktop appearance
 
 Use Ctrl+N for a new chat. The microphone is beside Send. The welcome screen includes Memories, Commands and the notch toggle. For a personal background, place a landscape WebP in `.runtime/skyline.webp` and restart GWEN. Sideways portrait files rotate counterclockwise. The bundled city image is the fallback. Personal wallpaper stays out of Git.
+
+
+## Codex checkpoint
+
+Screen vision remains experimental and off by default pending desktop acceptance. The active chat provider never receives window images through the chat route. The full roadmap and synchronization procedure are in AGENTS.md.
+
+### Qwen vision account
+
+Open **AI mode and models** and select **Groq Qwen 3.8 27B Vision**. The first selection prompts for your separate Groq vision account key in a masked field. GWEN encrypts it for this Windows account independently of the GPT-OSS key. Replace or forget it under **API keys** in the same menu.
+
+Selecting vision preserves your chat model, history and screen vision toggle. In any online chat mode, approved window images go only to the configured Qwen vision account. Offline mode blocks cloud vision. Screen vision requires separate opt-in and approval of the window, question and destination for each capture.

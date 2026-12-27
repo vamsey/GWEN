@@ -23,7 +23,6 @@ import requests
 
 import ai_settings
 from app_registry import APP_ALIASES, MANAGED_PROCESSES, PRODUCT_LABELS, ROOT, canonical_app
-import planner
 from tools_gwen import normalize
 
 OPT_IN = ROOT / ".runtime/vision.enabled"
@@ -57,7 +56,7 @@ PRIVATE_TITLE_RE = re.compile(
     r"credential\s*manager|windows\s*security|"
     r"inprivate|incognito|private\s+browsing|tor\s+browser|"
     r"sign\s*in|log\s*in|two[- ]factor|2fa|authenticator|otp|"
-    r"netbanking|online\s+banking|bank\s+account|credit\s+card|checkout|payment|billing|"
+    r"bank|banking|passwords|passkeys?|netbanking|online\s+banking|bank\s+account|credit\s+card|checkout|payment|billing|"
     r"api\s*keys?|secret\s*key|recovery\s+codes?|seed\s+phrase|private\s+key|password"
     r")\b|(?:^|[\s\\/])\.env(?:\b|$)",
     re.I,
@@ -133,6 +132,8 @@ def route(text: str) -> dict | None:
     )
     if m:
         phrase = m[1].strip()
+        if cmd.startswith("explain ") and not re.search(r"\b(window|screen|error|visible|shown|displayed)\b", cmd):
+            return None
         if phrase in ("this window", "active window", "current window", "my screen", "this screen", "the screen", "screen"):
             return {"target": None, "question": text.strip()}
         target = _clean_target(phrase)
@@ -231,16 +232,18 @@ def select_window(target: str | None) -> tuple[int, str, str]:
     else:
         wanted = canonical_app(target)
         expected_exe = MANAGED_PROCESSES.get(wanted, "").removesuffix(".exe")
-        for hwnd, title, proc in windows:
-            title_l = title.lower()
-            if (expected_exe and proc == expected_exe) or wanted in title_l or (proc and wanted.replace(" ", "") in proc):
-                chosen = (hwnd, title, proc)
-                break
+        if expected_exe:
+            matches = [w for w in windows if w[2].casefold() == expected_exe.casefold()]
+        else:
+            matches = [w for w in windows if wanted.casefold() in (w[1].casefold(), w[2].casefold())]
+        if len(matches) > 1:
+            raise VisionError("Multiple windows match. Bring the intended one forward and ask about the active window.")
+        chosen = matches[0] if matches else None
         if chosen is None:
             raise VisionError(f"I couldn't find an open {target} window to inspect.")
 
     hwnd, title, proc = chosen
-    if is_private_window(title, proc):
+    if not proc or is_private_window(title, proc):
         raise PrivateWindowError(
             "Screen capture blocked: that window appears to contain private or sensitive content."
         )
@@ -297,7 +300,7 @@ def _print_window_image(hwnd: int, width: int, height: int):
             0,
             1,
         ).copy()
-        # Reject blank/all-black hardware surfaces so ImageGrab fallback can run.
+        # Reject blank/all-black hardware surfaces without falling back to desktop capture.
         extrema = img.getextrema()
         if all(lo == 0 and hi == 0 for lo, hi in extrema):
             return None
@@ -316,7 +319,6 @@ def _print_window_image(hwnd: int, width: int, height: int):
 
 def capture_window(hwnd: int, *, max_side: int = MAX_IMAGE_SIDE) -> bytes:
     """Capture a single window strictly to in-memory JPEG bytes (never saved to disk)."""
-    from PIL import ImageGrab
 
     left, top, right, bottom = _window_bounds(hwnd)
     width, height = right - left, bottom - top
@@ -325,12 +327,24 @@ def capture_window(hwnd: int, *, max_side: int = MAX_IMAGE_SIDE) -> bytes:
 
     img = _print_window_image(hwnd, width, height)
     if img is None:
-        img = ImageGrab.grab(bbox=(left, top, right, bottom)).convert("RGB")
+        raise VisionError("Isolated capture failed. No desktop pixels were used.")
 
     img.thumbnail((max_side, max_side))
     buf = io.BytesIO()
     img.save(buf, format="JPEG", quality=82)
     return buf.getvalue()
+
+
+def _groq_key():
+    try:
+        key = ai_settings.read(ai_settings.VISION_KEY)
+        if key:
+            ai_settings.validate_key(key, ai_settings.VISION_KEY)
+            return key
+    except Exception:
+        # Missing or unreadable DPAPI data must never trigger a chat-key fallback.
+        return None
+    return None
 
 
 def ask_vision(
@@ -365,14 +379,15 @@ def ask_vision(
             return "Stopped."
         return (response.json().get("message", {}).get("content") or "").strip()
 
-    key = planner.session_key or os.getenv(provider.upper() + "_API_KEY")
+    key = _groq_key() if provider == "groq" else None
     if not key:
-        raise VisionError(f"{label} needs an API key. Connect it in the AI mode menu first.")
+        raise VisionError(f"{label} needs an API key. Replace its separate key under AI mode and models > API keys.")
 
     body = {
         "model": model,
         "temperature": 0.2,
-        "max_tokens": 512,
+        "max_completion_tokens": 512,
+        "reasoning_effort": "none",
         "messages": [
             {"role": "system", "content": SYSTEM_PROMPT},
             {
@@ -418,16 +433,22 @@ def run(
     target_info = ai_settings.vision_target()
     if target_info is None:
         return (
-            "The current AI mode has no vision model configured. Switch to Groq or OpenRouter "
+            "Select Groq Qwen Vision in AI mode and models while online "
             "(or set GWEN_VISION_MODEL for local Ollama) — GWEN never falls back to cloud silently."
         )
     provider, provider_label, model, _ = target_info
-    if provider != "ollama" and not (planner.session_key or os.getenv(provider.upper() + "_API_KEY")):
-        return f"{provider_label} needs an API key. Connect it in the AI mode menu first."
+    if provider != "ollama" and not _groq_key():
+        return f"{provider_label} needs an API key. Replace its separate key under AI mode and models > API keys."
 
     try:
         progress("Locating target window...")
-        hwnd, title, _ = select_window(request.get("target"))
+        selected = select_window(request.get("target"))
+        hwnd, title, process = selected
+
+        def verify():
+            if (not is_enabled() or ai_settings.vision_target() != target_info
+                    or select_window(request.get("target")) != selected):
+                raise VisionError("Window or settings changed. Please review a new request.")
         if cancel.is_set():
             return "Stopped."
 
@@ -441,11 +462,14 @@ def run(
             return "Cancelled. No screenshot was taken."
 
         progress("Capturing window...")
+        verify()
+        if cancel.is_set():return "Stopped."
         image_bytes = capture_window(hwnd)
         if cancel.is_set():
             return "Stopped before sending image."
 
         progress(f"Inspecting with {provider_label}...")
+        verify()
         answer = ask_vision(image_bytes, question, target_info, cancel)
         return answer or f"{provider_label} returned no description."
     except VisionError as exc:

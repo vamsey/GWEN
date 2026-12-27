@@ -18,11 +18,65 @@ class VisionTests(unittest.TestCase):
         self.tmp = self.enterContext(tempfile.TemporaryDirectory())
         self.opt_in = Path(self.tmp) / "vision.enabled"
         self.enterContext(patch.object(vision, "OPT_IN", self.opt_in))
-        self.enterContext(patch.object(planner, "session_key", "sk-or-v1-" + "x" * 30))
-        self.enterContext(patch.dict(os.environ, {"GWEN_PROVIDER": "openrouter"}, clear=False))
+        self.enterContext(patch.object(planner, "session_key", "gsk_" + "x" * 30))
+        self.enterContext(patch.dict(os.environ, {"GWEN_PROVIDER": "groq"}, clear=False))
+        self.enterContext(patch.object(ai_settings, "KEY", Path(self.tmp) / "groq.dpapi"))
+        self.vision_key = "gsk_" + "v" * 30
+        ai_settings.save(self.vision_key, ai_settings.VISION_KEY)
         self.stop = threading.Event()
         self.approve = Mock(return_value=True)
         self.progress = Mock()
+
+    def test_wrong_provider_key_rejected_before_capture(self):
+        vision.set_enabled(True)
+        with patch.object(ai_settings, "read", return_value="sk-or-" + "x" * 30), \
+             patch.object(vision, "capture_window") as capture, patch("requests.post") as post:
+            reply = vision.run({}, self.approve, self.stop, self.progress)
+        self.assertIn("needs an API key", reply)
+        self.approve.assert_not_called()
+        capture.assert_not_called()
+        post.assert_not_called()
+
+    def test_no_chat_key_fallback(self):
+        vision.set_enabled(True)
+        ai_settings.key_path(ai_settings.VISION_KEY).unlink()
+        with patch.dict(os.environ, {"GROQ_API_KEY": planner.session_key}), \
+             patch.object(vision, "capture_window") as capture, patch("requests.post") as post:
+            self.assertIsNone(ai_settings.vision_target())
+            vision.run({}, self.approve, self.stop, self.progress)
+            self.assertIsNone(vision._groq_key())
+        self.approve.assert_not_called()
+        capture.assert_not_called()
+        post.assert_not_called()
+
+    def test_guardrails(self):
+        for title in ("HDFC Bank", "Personal Banking", "Passwords - Chrome"):
+            self.assertTrue(vision.is_private_window(title, "chrome"))
+        for text in ("explain Java in IntelliJ", "explain Chrome"):
+            self.assertIsNone(vision.route(text))
+        with patch.dict(os.environ, {"GWEN_PROVIDER":"openrouter"}):
+            self.assertEqual(ai_settings.vision_target()[0], "groq")
+        with patch.object(vision, "_window_bounds", return_value=(0,0,300,300)), patch.object(vision, "_print_window_image", return_value=None):
+            with self.assertRaises(vision.VisionError):
+                vision.capture_window(1)
+
+    def test_exact_window(self):
+        windows=[(1,"Notepad tutorial","chrome"),(2,"Untitled","notepad")]
+        with patch.object(vision,"enumerate_windows",return_value=windows), patch("ctypes.windll.user32.IsIconic",return_value=0):
+            self.assertEqual(vision.select_window("notepad"),windows[1])
+            windows.append((3,"Other","notepad"))
+            with self.assertRaises(vision.VisionError):
+                vision.select_window("notepad")
+
+    def test_revalidate_before_capture_and_send(self):
+        vision.set_enabled(True)
+        for count in (1,2):
+            sequence=[(1,"Test","notepad")]*count+[(1,"Changed","notepad")]
+            with patch.object(vision,"select_window",side_effect=sequence), patch.object(vision,"capture_window",return_value=b"test") as capture, patch.object(vision,"ask_vision") as send:
+                reply=vision.run({"target":"notepad"},self.approve,self.stop,self.progress)
+                self.assertIn("changed",reply)
+                self.assertEqual(capture.call_count,count-1)
+                send.assert_not_called()
 
     def test_route_matching_and_non_collision(self):
         hits = [
@@ -124,8 +178,8 @@ class VisionTests(unittest.TestCase):
             steps = self.approve.call_args.args[0]
             joined = "\n".join(steps)
             self.assertIn("README.md - Visual Studio Code", joined)
-            self.assertIn("OpenRouter Gemini 2.5 Flash Vision", joined)
-            self.assertIn("google/gemini-2.5-flash", joined)
+            self.assertIn("Groq Qwen 3.8 27B Vision", joined)
+            self.assertIn("qwen/qwen3.8-27b", joined)
             cap.assert_not_called()
             post.assert_not_called()
 
@@ -168,9 +222,12 @@ class VisionTests(unittest.TestCase):
         self.assertEqual(reply, "Notepad shows a short todo list.")
         post.assert_called_once()
         req = post.call_args
-        self.assertEqual(req.args[0], "https://openrouter.ai/api/v1/chat/completions")
+        self.assertEqual(req.args[0], "https://api.groq.com/openai/v1/chat/completions")
         self.assertFalse(req.kwargs["allow_redirects"])
-        self.assertEqual(req.kwargs["json"]["model"], "google/gemini-2.5-flash")
+        self.assertEqual(req.kwargs["json"]["model"], "qwen/qwen3.8-27b")
+        self.assertEqual(req.kwargs["json"]["reasoning_effort"], "none")
+        self.assertEqual(req.kwargs["json"]["max_completion_tokens"], 512)
+        self.assertEqual(req.kwargs["headers"]["Authorization"], "Bearer " + self.vision_key)
         user_content = req.kwargs["json"]["messages"][1]["content"]
         self.assertTrue(user_content[1]["image_url"]["url"].startswith("data:image/jpeg;base64,"))
 

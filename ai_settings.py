@@ -15,10 +15,10 @@ PROVIDERS = {
     "deepseek": ("DeepSeek V4.1 Flash", "deepseek-flash", "https://api.deepseek.com", "platform.deepseek.com/api_keys"),
 }
 
-# Vision-capable endpoints paired with existing encrypted keys. No silent cloud fallback.
+# Separate credential slot, never eligible for chat activation.
+VISION_KEY = "groq_vision"
 VISION_MODELS = {
-    "groq": ("Groq Llama 4 Scout Vision", "meta-llama/llama-4-scout-17b-16e-instruct", "https://api.groq.com/openai/v1"),
-    "openrouter": ("OpenRouter Gemini 2.5 Flash Vision", "google/gemini-2.5-flash", "https://openrouter.ai/api/v1"),
+    "groq": ("Groq Qwen 3.8 27B Vision", "qwen/qwen3.8-27b", "https://api.groq.com/openai/v1"),
 }
 
 
@@ -26,16 +26,16 @@ def vision_target():
     """Return (provider_id, label, model_id, base_url) for the active vision-capable provider, or None."""
     provider = os.getenv("GWEN_PROVIDER", "local").lower()
     override = os.getenv("GWEN_VISION_MODEL", "").strip()
-    if provider in VISION_MODELS:
-        label, default_model, url = VISION_MODELS[provider]
-        return provider, label, override or default_model, url
-    if provider == "local" and override:
+    if provider in PROVIDERS and key_path(VISION_KEY).is_file():
+        label, model, url = VISION_MODELS["groq"]
+        return "groq", label, model, url
+    if provider == "local" and override and "gemini" not in override.casefold():
         return "ollama", f"Local Ollama ({override})", override, "http://127.0.0.1:11434"
     return None
 
 
 def key_path(provider):
-    if provider not in PROVIDERS:
+    if provider not in PROVIDERS and provider != VISION_KEY:
         raise ValueError("Unknown provider.")
     return KEY if provider=="groq" else KEY.with_name(provider+".dpapi")
 
@@ -61,7 +61,7 @@ def validate_key(key, provider):
         raise ValueError("Enter an OpenRouter API key starting with sk-or-.")
     if len(key)<20 or not key.isascii() or not key.isprintable() or " " in key:
         raise ValueError("Check your API key.")
-    if (provider=="groq") != key.startswith("gsk_") or (provider in ("deepseek","openrouter")) != key.startswith("sk-"):
+    if (provider in ("groq", VISION_KEY)) != key.startswith("gsk_") or (provider in ("deepseek","openrouter")) != key.startswith("sk-"):
         raise ValueError("Check that your API key matches the selected provider.")
 
 
@@ -80,6 +80,8 @@ def read(provider="groq"):
 
 def activate(online, remember=True, provider="groq"):
     import planner
+    if online and provider not in PROVIDERS:
+        raise ValueError("Choose a chat provider.")
     key=read(provider) if online else None
     if online and not key:
         raise ValueError("Save a key for this provider first.")

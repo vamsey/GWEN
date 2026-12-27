@@ -81,3 +81,8 @@ pearl_notch.py paints the floating pill and lays out existing controls. The tray
 ## Desktop artwork
 
 Chat loads its local skyline once and uses a cropped source rectangle with a contrast gradient at paint time. ComicBubble still owns message styling. At zero expansion the Pearl shell uses the Antigravity panel painter with rounded bounds, the original wordmark and the miniature crest. Expanded Pearl rendering and the classic tray option remain separate.
+
+
+## Codex checkpoint
+
+Vision uses isolated PrintWindow only. Selection prioritizes exact registered processes and rejects ambiguous matches. Recheck target and destination around capture. Online Qwen vision reads only the separately configured groq_vision DPAPI credential. It never uses a chat session key or GROQ_API_KEY. Selecting vision leaves the chat provider unchanged. Offline mode permits only explicitly selected local Ollama.
