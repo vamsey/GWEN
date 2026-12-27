@@ -1,10 +1,19 @@
-"""GWEN desktop chat window and built-in fallback calculator."""
+"""GWEN desktop chat window and Spider-Verse built-in fallback calculator."""
 from decimal import Decimal, DecimalException
 import os
 import re
 
-from PySide6.QtCore import QPoint, QRectF, QSize, Qt, QTimer
-from PySide6.QtGui import QColor, QIcon, QLinearGradient, QPainter, QPalette, QPixmap, QTransform
+from PySide6.QtCore import QPoint, QPointF, QRectF, QSize, Qt, QTimer
+from PySide6.QtGui import (
+    QColor,
+    QIcon,
+    QLinearGradient,
+    QPainter,
+    QPalette,
+    QPixmap,
+    QRadialGradient,
+    QTransform,
+)
 from PySide6.QtWidgets import (
     QApplication,
     QFrame,
@@ -26,9 +35,15 @@ from app_registry import ROOT
 from chat_widgets import (
     CALC_STYLE as STYLE,
     CHAT_STYLE,
+    SV_CYAN,
+    SV_PINK,
     ComicAvatarSmall,
     ComicBubble,
+    HistoryLineEdit,
+    ThinkingBubble,
+    _sv_alpha,
     button,
+    draw_radial_web,
     lift,
     line_icon,
     send_chat_arrow_icon,
@@ -49,6 +64,8 @@ class Chat(QWidget):
         self.setStyleSheet(CHAT_STYLE)
         self.sky = self._load_skyline()
         self.gwen_icon = QIcon(str(ASSETS / "gwen.ico"))
+        self._thinking_row = None
+        self._thinking_bubble = None
 
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
@@ -93,7 +110,7 @@ class Chat(QWidget):
         nav.addWidget(mark)
 
         logo = QLabel("G W E N")
-        logo.setStyleSheet("font: 800 16px 'Segoe UI';")
+        logo.setStyleSheet("font: 800 16px 'Segoe UI'; letter-spacing: 2px;")
         nav.addWidget(logo)
         nav.addStretch()
 
@@ -153,13 +170,15 @@ class Chat(QWidget):
         hello.setContentsMargins(0, 0, 0, 0)
         hello.setSpacing(8)
         welcome = QLabel("Hey, I’m Gwen.")
-        welcome.setStyleSheet("font:600 32px 'Segoe UI';color:white;")
+        welcome.setStyleSheet("font:700 34px 'Segoe UI';color:white;")
+        lift(welcome, 16, 3, QColor(10, 6, 22, 185))
         hello.addWidget(welcome)
 
         self.hint = QLabel()
-        self.hint.setStyleSheet("color:#EBE4F2; font:14px 'Segoe UI';")
+        self.hint.setStyleSheet("color:#F1EAF8; font:14.5px 'Segoe UI';")
+        lift(self.hint, 10, 2, QColor(10, 6, 22, 160))
         hello.addWidget(self.hint)
-        hello.addSpacing(8)
+        hello.addSpacing(10)
 
         suggestions = QHBoxLayout()
         suggestions.setSpacing(8)
@@ -167,11 +186,15 @@ class Chat(QWidget):
         self.notch_control.setIcon(line_icon("M7 8h10a4 4 0 0 1 0 8H7a4 4 0 0 1 0-8Z"))
         memories = button("Memories", lambda: self.submit("list memories"))
         memories.setIcon(line_icon("M6 4h12v16l-6-4-6 4Z"))
+        routines_btn = button("Routines", lambda: self.submit("list routines"))
+        routines_btn.setIcon(line_icon("M4 7h16M4 12h10M4 17h13"))
         cmd_btn = button("Commands", lambda: self.submit("Help"))
         cmd_btn.setIcon(line_icon("M4 6l6 6-6 6M12 18h8"))
         suggestions.addWidget(self.notch_control)
         suggestions.addWidget(memories)
+        suggestions.addWidget(routines_btn)
         suggestions.addWidget(cmd_btn)
+        suggestions.addStretch()
         hello.addLayout(suggestions)
 
         self.feed.addWidget(self.intro, 0, Qt.AlignLeft)
@@ -186,11 +209,12 @@ class Chat(QWidget):
     def _build_composer(self, layout):
         composer = QFrame(objectName="composer")
         composer.setFixedHeight(62)
-        lift(composer, 18, 5, QColor(0, 0, 0, 95))
+        lift(composer, 20, 6, QColor(0, 0, 0, 110))
         row = QHBoxLayout(composer)
         row.setContentsMargins(22, 0, 9, 0)
+        row.setSpacing(8)
 
-        self.input = QLineEdit()
+        self.input = HistoryLineEdit()
         self.input.setPlaceholderText("Message Gwen…")
         palette = self.input.palette()
         palette.setColor(QPalette.PlaceholderText, QColor("#BDB6CD"))
@@ -198,6 +222,13 @@ class Chat(QWidget):
         self.input.setMaxLength(450)
         self.input.returnPressed.connect(self.submit)
         row.addWidget(self.input, 1)
+
+        self.stop_btn = button("Stop", self.n.desktop_stop.set, "stopbtn")
+        self.stop_btn.setIcon(line_icon("M7 7h10v10H7Z", "#FF94A4"))
+        self.stop_btn.setToolTip("Stop current desktop task")
+        self.stop_btn.hide()
+        row.addWidget(self.stop_btn)
+
         row.addWidget(self.mic)
 
         self.send = button("", lambda: self.submit(), "go")
@@ -223,6 +254,38 @@ class Chat(QWidget):
             shade.setColorAt(y, QColor(12, 10, 27, alpha))
         p.fillRect(self.rect(), shade)
         p.end()
+
+    def set_task_active(self, active, cancellable=False):
+        self.stop_task.setEnabled(active and cancellable)
+        self.stop_btn.setVisible(active and cancellable)
+
+    def show_thinking(self, text="Thinking…"):
+        if self.partial is not None:
+            return
+        if self._thinking_row is None:
+            row_widget = QWidget()
+            row = QHBoxLayout(row_widget)
+            row.setContentsMargins(0, 0, 0, 0)
+            row.setSpacing(6)
+            avatar = ComicAvatarSmall(self.gwen_icon)
+            bubble = ThinkingBubble(text)
+            row.addWidget(avatar, 0, Qt.AlignBottom)
+            row.addWidget(bubble)
+            row.addStretch()
+            self.feed.addWidget(row_widget)
+            self._thinking_row = row_widget
+            self._thinking_bubble = bubble
+        else:
+            self._thinking_bubble.set_status(text)
+
+    def clear_thinking(self):
+        if self._thinking_row is not None:
+            if self._thinking_bubble is not None:
+                self._thinking_bubble.anim.stop()
+            self.feed.removeWidget(self._thinking_row)
+            self._thinking_row.deleteLater()
+            self._thinking_row = None
+            self._thinking_bubble = None
 
     def set_mic(self, text):
         active = text.startswith(("Listening", "Transcribing"))
@@ -375,6 +438,7 @@ class Chat(QWidget):
             QMessageBox.warning(self, "GWEN", "Could not remove the saved key.")
 
     def stream(self, fragment):
+        self.clear_thinking()
         if self.partial is None:
             self.add("")
             self.partial = self.feed.itemAt(self.feed.count() - 1).widget().findChild(QLabel, "message")
@@ -408,6 +472,7 @@ class Chat(QWidget):
     def reset(self):
         if self.n.thinking:
             return
+        self.clear_thinking()
         while self.feed.count() > 3:
             self.feed.takeAt(3).widget().deleteLater()
         self.n.brain.targets.clear()
@@ -418,7 +483,9 @@ class Chat(QWidget):
         self.hint.show()
 
     def add(self, text, user=False):
-        if self.partial is not None:
+        if not user:
+            self.clear_thinking()
+        if self.partial is not None and not user:
             self.partial.setText(text)
             self.partial = None
             self.fit_bubbles()
@@ -465,8 +532,10 @@ class Chat(QWidget):
             label = item_widget.findChild(QLabel, "message")
             if not label:
                 continue
-            natural = label.fontMetrics().horizontalAdvance(label.text()) + 26
-            label.setFixedWidth(min(max_label_w, max(110, natural)))
+            fm = label.fontMetrics()
+            lines = label.text().splitlines() or [""]
+            natural = max(fm.horizontalAdvance(line) for line in lines) + 34
+            label.setFixedWidth(min(max_label_w, max(128, natural)))
             bubble = item_widget.findChild(ComicBubble)
             if bubble:
                 bubble.updateGeometry()
@@ -476,27 +545,75 @@ class Chat(QWidget):
         text = command or self.input.text().strip()
         if text and not self.n.thinking:
             if not command:
+                self.input.record(text)
                 self.input.clear()
             self.n.run_command(text, False, chat_only=True)
 
 
 class Calculator(QWidget):
-    """Built-in decimal calculator fallback when Windows Calculator is unavailable."""
+    """Spider-Verse themed built-in decimal calculator fallback."""
 
     def __init__(self):
         super().__init__()
         self.setWindowTitle("GWEN Calculator")
-        self.setStyleSheet(STYLE + " Calculator{background:#100e20;}")
-        grid = QGridLayout(self)
-        self.out = QLineEdit("0")
+        self.setMinimumSize(316, 444)
+        self.setStyleSheet(STYLE)
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(16, 14, 16, 16)
+        layout.setSpacing(10)
+
+        self.expr = QLabel("", objectName="calc_expr")
+        self.expr.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        self.expr.setFixedHeight(20)
+        layout.addWidget(self.expr)
+
+        self.out = QLineEdit("0", objectName="calc_out")
         self.out.setReadOnly(True)
         self.out.setAlignment(Qt.AlignRight)
-        self.out.setStyleSheet("font-size:25px;")
-        grid.addWidget(self.out, 0, 0, 1, 4)
+        layout.addWidget(self.out)
+
+        grid = QGridLayout()
+        grid.setSpacing(8)
         for i, k in enumerate("C±%÷789×456−123+0.⌫="):
-            b = button(k, lambda _, x=k: self.key(x), "go" if k == "=" else "")
-            grid.addWidget(b, 1 + i // 4, i % 4)
+            role = (
+                "go"
+                if k == "="
+                else "op"
+                if k in "÷×−+"
+                else "util"
+                if k in "C±%⌫"
+                else ""
+            )
+            b = button(k, lambda _, x=k: self.key(x), role)
+            grid.addWidget(b, i // 4, i % 4)
+        layout.addLayout(grid)
         self.key("C")
+
+    def paintEvent(self, event):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        w, h = self.width(), self.height()
+        bg = QLinearGradient(0, 0, w, h)
+        bg.setColorAt(0.0, QColor("#120E22"))
+        bg.setColorAt(0.55, QColor("#1B132B"))
+        bg.setColorAt(1.0, QColor("#251226"))
+        p.fillRect(self.rect(), bg)
+
+        pink_glow = QRadialGradient(QPointF(w * 0.92, h * 0.95), max(w, h) * 0.6)
+        pink_glow.setColorAt(0.0, _sv_alpha(SV_PINK, 0.22))
+        pink_glow.setColorAt(1.0, _sv_alpha(SV_PINK, 0.0))
+        p.fillRect(self.rect(), pink_glow)
+
+        cyan_glow = QRadialGradient(QPointF(w * 0.1, h * 0.08), max(w, h) * 0.45)
+        cyan_glow.setColorAt(0.0, _sv_alpha(SV_CYAN, 0.12))
+        cyan_glow.setColorAt(1.0, _sv_alpha(SV_CYAN, 0.0))
+        p.fillRect(self.rect(), cyan_glow)
+
+        draw_radial_web(
+            p, QPointF(w + 6, -6), 130, 96, 178, 5, (0.3, 0.6, 0.9), _sv_alpha(SV_PINK, 0.14), 0.95
+        )
+        p.end()
 
     def keyPressEvent(self, e):
         k = {
@@ -514,6 +631,7 @@ class Calculator(QWidget):
             self.acc = self.op = None
             self.fresh = True
             self.out.setText("0")
+            self.expr.setText("")
             if k == "C":
                 return
             t = "0"
@@ -537,15 +655,21 @@ class Calculator(QWidget):
                 x /= 100
             else:
                 if self.op and not self.fresh:
+                    lhs = self.acc
+                    op = self.op
                     x = {
                         "+": Decimal.__add__,
                         "−": Decimal.__sub__,
                         "×": Decimal.__mul__,
                         "÷": Decimal.__truediv__,
-                    }[self.op](self.acc, x)
+                    }[op](lhs, x)
+                    self.expr.setText(f"{lhs} {op} {t} =" if k == "=" else f"{x} {k}")
+                elif k != "=":
+                    self.expr.setText(f"{x} {k}")
                 self.acc = x
                 self.op = None if k == "=" else k
                 self.fresh = True
             self.out.setText(str(x))
         except DecimalException:
             self.out.setText("Error")
+            self.expr.setText("")

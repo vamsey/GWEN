@@ -2,6 +2,7 @@
 import ctypes
 import logging
 import os
+import re
 import sys
 import threading
 import time
@@ -15,16 +16,17 @@ from PySide6.QtCore import QEasingCurve, QLockFile, QRectF, QSize, Qt, QTimer, Q
 from PySide6.QtGui import QColor, QCursor, QIcon, QKeySequence, QPainter, QPainterPath, QShortcut
 from PySide6.QtWidgets import (
     QApplication,
+    QDialog,
     QLabel,
     QLineEdit,
     QMenu,
-    QMessageBox,
     QPushButton,
     QSystemTrayIcon,
     QWidget,
 )
 
 from brain import Brain
+from chat_widgets import HistoryLineEdit, ReviewDialog
 import command_router
 from core import ROOT, listen, speak
 from desktop import ASSETS, Calculator, Chat
@@ -136,7 +138,7 @@ class Notch(QWidget):
         self.closeButton.setAccessibleName("Hide notch")
         self.closeButton.clicked.connect(self.turn_off_notch)
 
-        self.entry = QLineEdit(self.body, objectName="entry")
+        self.entry = HistoryLineEdit(self.body, objectName="entry")
         self.entry.setPlaceholderText("Ask Gwen anything…")
         pal = self.entry.palette()
         pal.setColor(pal.ColorRole.PlaceholderText, QColor("#9C82A3"))
@@ -154,6 +156,7 @@ class Notch(QWidget):
         self.reply.setWordWrap(True)
         self.reply.setAlignment(Qt.AlignLeft | Qt.AlignTop)
         self.reply.setTextFormat(Qt.PlainText)
+        self.reply.setTextInteractionFlags(Qt.TextSelectableByMouse)
 
         self.transcript = QLabel("", self.body)
         self.transcript.setStyleSheet("color:#D81E6E; font:600 11.5px 'Segoe UI'; background:transparent;")
@@ -426,6 +429,7 @@ class Notch(QWidget):
     def submit(self):
         text = self.entry.text().strip()
         if text and not self.thinking:
+            self.entry.record(text)
             self.entry.clear()
             self.run_command(text, False)
 
@@ -472,8 +476,11 @@ class Notch(QWidget):
 
     def show_progress(self, text):
         if self.thinking:
+            match = re.match(r"^(\d+)/(\d+)\s+", text)
+            self.body.step_progress = (int(match[1]), int(match[2])) if match else None
             self.body.set_state("thinking")
             self.chat.input.setPlaceholderText(text)
+            self.chat.show_thinking(text)
             if not self.chat_only:
                 self.reply.setText(text)
                 self.shape(self.progress)
@@ -483,29 +490,16 @@ class Notch(QWidget):
             result["done"].set()
             return
         parent = self.chat if self.chat_only else self
-        box = QMessageBox(parent)
-        box.setWindowTitle("GWEN")
-        box.setTextFormat(Qt.PlainText)
-        box.setText("Approve these actions?")
-        box.setStyleSheet(
-            "QMessageBox {background:#FFF9FC;} QLabel {color:#20142E;} "
-            "QPushButton {background:#FFE4F0;color:#20142E;border:1px solid #FFC4DE;"
-            "padding:7px 18px;border-radius:12px;font-weight:600;} "
-            "QPushButton:hover {background:#FFD0E5;border-color:#FF287F;}"
+        dialog = ReviewDialog(
+            steps,
+            icon=self.chat.gwen_icon,
+            parent=parent,
+            timeout_sec=60,
+            stop_event=self.desktop_stop,
         )
-        box.setInformativeText("\n".join(f"{i}. {step}" for i, step in enumerate(steps, 1)))
-        box.setStandardButtons(QMessageBox.Yes | QMessageBox.Cancel)
-        box.setDefaultButton(QMessageBox.Cancel)
-        tick = QTimer(box)
-        tick.timeout.connect(lambda: box.reject() if self.desktop_stop.is_set() else None)
-        tick.start(150)
-        expiry = QTimer(box)
-        expiry.setSingleShot(True)
-        expiry.timeout.connect(box.reject)
-        expiry.start(60000)
-        result["approved"] = box.exec() == QMessageBox.Yes
+        result["approved"] = dialog.exec() == QDialog.Accepted
         result["done"].set()
-        box.deleteLater()
+        dialog.deleteLater()
 
     def approve_plan(self, steps):
         answer = {"done": threading.Event(), "approved": False}
@@ -571,10 +565,12 @@ class Notch(QWidget):
             )
 
         self.thinking = True
-        self.chat.stop_task.setEnabled(route.cancellable)
+        self.body.step_progress = None
+        self.chat.set_task_active(True, route.cancellable)
         if route.kind == "brain":
             self.entry.setReadOnly(True)
             self.send.setEnabled(False)
+            self.chat.show_thinking(route.status_text)
             if not chat_only:
                 self.body.set_state("thinking")
                 self.reply.setText(route.status_text)
@@ -584,6 +580,7 @@ class Notch(QWidget):
         else:
             if route.kind == "desktop":
                 self.chat.input.setPlaceholderText(route.status_text)
+            self.chat.show_thinking(route.status_text)
             if not chat_only:
                 self.reply.setText(route.status_text)
 
@@ -618,7 +615,8 @@ class Notch(QWidget):
 
     def finish(self, message, action, spoken):
         self.thinking = False
-        self.chat.stop_task.setEnabled(False)
+        self.body.step_progress = None
+        self.chat.set_task_active(False)
         self.entry.setReadOnly(False)
         self.send.setEnabled(True)
         if action:

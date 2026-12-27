@@ -213,6 +213,7 @@ class GlassPanel(QWidget):
         self.bubble_rect = QRectF()
         self.show_tail = False
         self.wall_key = None
+        self.step_progress = None
 
         self.anim = QTimer(self)
         self.anim.setInterval(40)
@@ -231,7 +232,7 @@ class GlassPanel(QWidget):
         self.update()
 
         pearl.sync_meter(self)
-        if self.parent().pearl and hasattr(self.parent(), "progress"):
+        if hasattr(self.parent(), "progress"):
             self.parent().shape(self.parent().progress)
 
     def hideEvent(self, event):
@@ -515,4 +516,15 @@ class GlassPanel(QWidget):
                 dot_c = [GWEN_PINK, GWEN_CYAN, GWEN_INK][i]
                 painter.setBrush(_alpha(dot_c, 0.78))
                 painter.drawEllipse(QPointF(r.right() - 28 + i * 8, r.center().y() + dy), 2.4, 2.4)
+        if self.step_progress and self.step_progress[1] > 0:
+            ratio = max(0.05, min(1.0, self.step_progress[0] / self.step_progress[1]))
+            track = QRectF(r.left() + 14, r.bottom() - 4.5, max(20.0, r.width() - 28), 2.6)
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(_alpha(GWEN_SOFT_PINK, 0.9))
+            painter.drawRoundedRect(track, 1.3, 1.3)
+            grad = QLinearGradient(track.topLeft(), track.topRight())
+            grad.setColorAt(0.0, GWEN_PINK)
+            grad.setColorAt(1.0, GWEN_CYAN)
+            painter.setBrush(grad)
+            painter.drawRoundedRect(QRectF(track.left(), track.top(), track.width() * ratio, track.height()), 1.3, 1.3)
         painter.restore()

@@ -1,9 +1,11 @@
-"""Custom Spider-Verse chat widgets, icons, and stylesheets for GWEN's desktop UI."""
+"""Custom Spider-Verse chat widgets, ReviewDialog, icons, and stylesheets for GWEN."""
 import math
+import time
 
-from PySide6.QtCore import QPointF, QRectF, Qt
+from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer
 from PySide6.QtGui import (
     QColor,
+    QFont,
     QIcon,
     QLinearGradient,
     QPainter,
@@ -14,10 +16,17 @@ from PySide6.QtGui import (
 )
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (
+    QApplication,
+    QDialog,
+    QFrame,
     QGraphicsDropShadowEffect,
     QHBoxLayout,
     QLabel,
+    QLineEdit,
     QPushButton,
+    QScrollArea,
+    QSizePolicy,
+    QVBoxLayout,
     QWidget,
 )
 
@@ -26,6 +35,8 @@ SV_BG = QColor("#FFF8FC")
 SV_PINK = QColor("#FF287F")
 SV_SOFT_PINK = QColor("#FFD6E8")
 SV_CYAN = QColor("#37DDE5")
+SV_MINT = QColor("#24DFA1")
+SV_CORAL = QColor("#FF5C6C")
 SV_INK = QColor("#20142E")
 SV_MILES_BLACK = QColor("#15121D")
 SV_MILES_PLUM = QColor("#241729")
@@ -33,21 +44,35 @@ SV_MILES_RED = QColor("#E81C3E")
 SV_MILES_DARK_RED = QColor("#9C0D2A")
 
 CALC_STYLE = """
-QWidget {color:#faf8ff; font:15px 'Segoe UI';}
-QPushButton {border:1px solid #50405d; background:#201a30; border-radius:14px; padding:9px 14px;}
-QPushButton:hover {background:#49304e; border-color:#ff72ad;}
-QPushButton#go {background:#ff579d; color:#190f23; font-weight:700; border:0;}
-QPushButton#go:hover {background:#ff92c2;}
-QLineEdit {background:rgba(48,23,49,239); border:1px solid #ae507c; padding:14px 19px; border-radius:25px; selection-background-color:#b9397b;}
-QLineEdit:focus {border-color:#ff67ab;}
-QScrollBar:vertical {width:5px;background:transparent;}
-QScrollBar::handle:vertical {background:#644f77;border-radius:2px;}
-QScrollBar::add-line:vertical,QScrollBar::sub-line:vertical{height:0;}
+QWidget {color:#FAF8FF; font:600 16px 'Segoe UI';}
+QLabel#calc_expr {color:#B9AACB; font:500 12.5px 'Segoe UI'; background:transparent; padding-right:6px;}
+QLineEdit#calc_out {
+    background:rgba(28,22,45,215); border:1.3px solid rgba(255,140,192,95);
+    border-radius:18px; padding:12px 16px; color:#FFFFFF;
+    font:700 28px 'Segoe UI'; selection-background-color:#B9397B;
+}
+QPushButton {
+    border:1px solid rgba(255,255,255,34); background:rgba(32,27,52,215);
+    border-radius:15px; min-height:48px; min-width:56px; font:600 17px 'Segoe UI';
+}
+QPushButton:hover {background:rgba(68,48,88,235); border-color:#FF85BA;}
+QPushButton:pressed {background:rgba(92,56,105,245);}
+QPushButton#util {background:rgba(46,35,66,220); color:#E4D7F5; border-color:rgba(195,168,230,45);}
+QPushButton#util:hover {background:rgba(76,52,96,240); border-color:#37DDE5; color:#FFFFFF;}
+QPushButton#op {background:rgba(68,26,56,225); color:#FF9EC9; border-color:rgba(255,40,127,95); font:700 19px 'Segoe UI';}
+QPushButton#op:hover {background:rgba(116,34,82,240); border-color:#FF287F; color:#FFFFFF;}
+QPushButton#go {
+    background:qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 #FF3D8E,stop:1 #D91367);
+    color:#FFFFFF; font:700 20px 'Segoe UI'; border:none;
+}
+QPushButton#go:hover {
+    background:qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 #FF5EA0,stop:1 #FF287F);
+}
 """
 
 CHAT_STYLE = """
 QWidget {color:#FAF8FF; font:15px 'Segoe UI';}
-QPushButton {background:rgba(24,22,41,186); border:1px solid rgba(255,255,255,48);
+QPushButton {background:rgba(24,22,41,196); border:1px solid rgba(255,255,255,52);
     border-radius:16px; padding:0 14px; min-height:34px; font:600 13px 'Segoe UI';}
 QPushButton:hover, QPushButton:focus {background:#40354E; border-color:#FFA6CB;}
 QPushButton:pressed {background:#563B55;}
@@ -55,21 +80,34 @@ QPushButton:disabled {color:#9C94A9;}
 QPushButton#new {background:#FFF3F8;color:#231729;border:none;}
 QPushButton#new:hover {background:#FFBED9;}
 QPushButton#more {padding:0; width:34px; border-radius:17px;}
-QMenu {background:#201E30; border:1px solid #49465A; padding:6px;}
+QPushButton#stopbtn {
+    background:rgba(255,70,96,38); color:#FF94A4;
+    border:1px solid rgba(255,92,108,160); border-radius:16px;
+    padding:0 12px; min-height:34px; font:700 12.5px 'Segoe UI';
+}
+QPushButton#stopbtn:hover {background:rgba(255,70,96,95); color:#FFFFFF; border-color:#FF5C6C;}
+QMenu {background:#201E30; border:1px solid #49465A; padding:6px; border-radius:12px;}
 QMenu::item {padding:8px 24px; border-radius:7px; font:500 13px 'Segoe UI';}
 QMenu::item:selected {background:#443449; color:#FFC3DD;}
 QMenu::item:disabled {color:#9892A9;}
 QMenu::separator {height:1px;background:#433C50;margin:5px 10px;}
 QDialog, QMessageBox, QInputDialog {background:#201E30;}
 QFrame#bar {background:transparent;}
-QFrame#composer {background:rgba(28,26,44,238); border:1px solid rgba(255,255,255,77); border-radius:29px;}
+QFrame#composer {background:rgba(24,22,40,240); border:1.2px solid rgba(255,255,255,82); border-radius:30px;}
+QFrame#composer[focused="true"] {border:1.5px solid rgba(255,80,152,210); background:rgba(28,24,46,248);}
 QLineEdit {background:transparent; border:none; color:white; selection-background-color:#AF376A;
     selection-color:white; font:15px 'Segoe UI';}
-QPushButton#go {background:#EA307D; border:none; border-radius:21px; padding:0;}
+QPushButton#go {
+    background:qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 #FF3D8E,stop:1 #DE156A);
+    border:none; border-radius:21px; padding:0;
+}
 QPushButton#go:disabled {background:#55415B;}
-QPushButton#go:hover {background:#FF5299;}
+QPushButton#go:hover {
+    background:qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 #FF5CA0,stop:1 #FF287F);
+}
 QScrollBar:vertical {width:5px; background:transparent;}
-QScrollBar::handle:vertical {background:rgba(255,255,255,110);border-radius:2px;min-height:22px;}
+QScrollBar::handle:vertical {background:rgba(255,255,255,115);border-radius:2px;min-height:22px;}
+QScrollBar::handle:vertical:hover {background:rgba(255,132,188,185);}
 QScrollBar::add-line:vertical,QScrollBar::sub-line:vertical{height:0;}
 QScrollBar::add-page:vertical,QScrollBar::sub-page:vertical{background:transparent;}
 """
@@ -122,6 +160,66 @@ def send_chat_arrow_icon():
     p.drawLine(QPointF(17.2, 11.2), QPointF(12, 5.8))
     p.end()
     return QIcon(icon)
+
+
+class HistoryLineEdit(QLineEdit):
+    """QLineEdit with in-memory Up/Down command history (never persisted to disk)."""
+
+    def __init__(self, parent=None, *, objectName="", limit=50):
+        super().__init__(parent)
+        if objectName:
+            self.setObjectName(objectName)
+        self._history: list[str] = []
+        self._limit = limit
+        self._cursor = 0
+        self._draft = ""
+
+    def record(self, text: str):
+        cleaned = text.strip()
+        if not cleaned:
+            return
+        if not self._history or self._history[-1] != cleaned:
+            self._history.append(cleaned)
+            if len(self._history) > self._limit:
+                self._history = self._history[-self._limit :]
+        self._cursor = len(self._history)
+        self._draft = ""
+
+    def keyPressEvent(self, event):
+        if event.key() == Qt.Key_Up and self._history:
+            if self._cursor == len(self._history):
+                self._draft = self.text()
+            if self._cursor > 0:
+                self._cursor -= 1
+                self.setText(self._history[self._cursor])
+                self.setCursorPosition(len(self.text()))
+            return
+        if event.key() == Qt.Key_Down and self._history:
+            if self._cursor < len(self._history):
+                self._cursor += 1
+                if self._cursor == len(self._history):
+                    self.setText(self._draft)
+                else:
+                    self.setText(self._history[self._cursor])
+                self.setCursorPosition(len(self.text()))
+            return
+        super().keyPressEvent(event)
+
+    def focusInEvent(self, event):
+        super().focusInEvent(event)
+        parent = self.parentWidget()
+        if parent and parent.objectName() == "composer":
+            parent.setProperty("focused", True)
+            parent.style().unpolish(parent)
+            parent.style().polish(parent)
+
+    def focusOutEvent(self, event):
+        super().focusOutEvent(event)
+        parent = self.parentWidget()
+        if parent and parent.objectName() == "composer":
+            parent.setProperty("focused", False)
+            parent.style().unpolish(parent)
+            parent.style().polish(parent)
 
 
 def draw_radial_web(p, origin, radius, start_deg, end_deg, spokes, rings, color, width=1.0):
@@ -274,19 +372,24 @@ class ComicAvatarSmall(QWidget):
 class ComicBubble(QWidget):
     """Themed speech bubble: Miles Morales suit (user) or Spider-Gwen suit (assistant)."""
 
-    def __init__(self, text, user=False, parent=None):
+    def __init__(self, text, user=False, parent=None, timestamp=None):
         super().__init__(parent)
         self.user = user
         self.pad_shadow_r = 4
         self.pad_shadow_b = 5
         self.tail_w = 8
+        self.timestamp = timestamp if timestamp is not None else time.strftime("%#I:%M %p")
+        self.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Preferred)
+        self._copied_timer = QTimer(self)
+        self._copied_timer.setSingleShot(True)
+        self._copied_timer.timeout.connect(self._reset_copy)
 
-        layout = QHBoxLayout(self)
+        layout = QVBoxLayout(self)
         if user:
-            layout.setContentsMargins(18, 12, 42 + self.tail_w + self.pad_shadow_r, 12 + self.pad_shadow_b)
+            layout.setContentsMargins(18, 11, 42 + self.tail_w + self.pad_shadow_r, 8 + self.pad_shadow_b)
         else:
-            layout.setContentsMargins(20 + self.tail_w, 12, 42 + self.pad_shadow_r, 12 + self.pad_shadow_b)
-        layout.setSpacing(0)
+            layout.setContentsMargins(20 + self.tail_w, 11, 42 + self.tail_w + self.pad_shadow_r, 8 + self.pad_shadow_b)
+        layout.setSpacing(4)
 
         self.label = QLabel(text)
         self.label.setObjectName("message")
@@ -298,6 +401,58 @@ class ComicBubble(QWidget):
         else:
             self.label.setStyleSheet("color:#20142E; font:500 14.5px 'Segoe UI'; background:transparent;")
         layout.addWidget(self.label)
+
+        meta = QHBoxLayout()
+        meta.setContentsMargins(0, 0, 0, 0)
+        meta.setSpacing(8)
+        self.time_label = QLabel(self.timestamp)
+        self.time_label.setStyleSheet(
+            "color:rgba(255,216,228,145); font:500 10.5px 'Segoe UI'; background:transparent;"
+            if user
+            else "color:rgba(92,70,112,155); font:500 10.5px 'Segoe UI'; background:transparent;"
+        )
+        meta.addWidget(self.time_label)
+        meta.addStretch()
+
+        self.copy_btn = QPushButton("Copy", self)
+        self.copy_btn.setObjectName("copy_msg")
+        self.copy_btn.setCursor(Qt.PointingHandCursor)
+        self.copy_btn.setFixedHeight(20)
+        self.copy_btn.setToolTip("Copy message")
+        self.copy_btn.setStyleSheet(
+            "QPushButton {background:rgba(255,255,255,24); color:#FFE3EC; border:1px solid rgba(255,140,165,90);"
+            "border-radius:9px; padding:0 8px; min-height:18px; font:600 10px 'Segoe UI';}"
+            "QPushButton:hover {background:rgba(232,28,62,150); color:#FFFFFF; border-color:#FF5873;}"
+            if user
+            else "QPushButton {background:rgba(255,40,127,16); color:#8B2A63; border:1px solid rgba(255,40,127,65);"
+            "border-radius:9px; padding:0 8px; min-height:18px; font:600 10px 'Segoe UI';}"
+            "QPushButton:hover {background:rgba(255,40,127,42); color:#20142E; border-color:#FF287F;}"
+        )
+        self.copy_btn.clicked.connect(self.copy_text)
+        self.copy_btn.hide()
+        meta.addWidget(self.copy_btn)
+        layout.addLayout(meta)
+
+    def copy_text(self):
+        QApplication.clipboard().setText(self.label.text())
+        self.copy_btn.setText("Copied ✓")
+        self.copy_btn.show()
+        self._copied_timer.start(1400)
+
+    def _reset_copy(self):
+        self.copy_btn.setText("Copy")
+        if not self.underMouse():
+            self.copy_btn.hide()
+
+    def enterEvent(self, event):
+        if self.label.text():
+            self.copy_btn.show()
+        super().enterEvent(event)
+
+    def leaveEvent(self, event):
+        if not self._copied_timer.isActive():
+            self.copy_btn.hide()
+        super().leaveEvent(event)
 
     def paintEvent(self, event):
         p = QPainter(self)
@@ -385,7 +540,7 @@ class ComicBubble(QWidget):
             p, rect.left() + 8, rect.bottom() - 6,
             6, 3, 7.5, 1, -1, SV_MILES_RED, 0.22, max_r=1.7,
         )
-        crest_size = min(35.0, max(24.0, rect.height() * 0.74))
+        crest_size = min(35.0, max(24.0, rect.height() * 0.62))
         draw_miles_crest(
             p, rect.right() - 22, rect.center().y() + 1,
             crest_size, _sv_alpha(SV_MILES_RED, 0.50),
@@ -430,7 +585,7 @@ class ComicBubble(QWidget):
             p, rect.right() - 8, rect.bottom() - 7,
             7, 3, 7.8, -1, -1, SV_PINK, 0.13, max_r=1.8, cyan_accent=True,
         )
-        crest_size = min(32.0, max(22.0, rect.height() * 0.70))
+        crest_size = min(32.0, max(22.0, rect.height() * 0.58))
         draw_gwen_crest(
             p, rect.right() - 23, rect.center().y() + 1,
             crest_size, _sv_alpha(SV_CYAN, 0.16),
@@ -448,3 +603,259 @@ class ComicBubble(QWidget):
         scrim.setColorAt(0.75, QColor(255, 255, 255, 85))
         scrim.setColorAt(1.0, QColor(255, 255, 255, 0))
         p.fillRect(rect, scrim)
+
+
+class ThinkingBubble(QWidget):
+    """Animated Spider-Gwen live thinking/progress bubble shown in chat while working."""
+
+    def __init__(self, status="Thinking…", parent=None):
+        super().__init__(parent)
+        self.phase = 0.0
+        self.setMinimumHeight(46)
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(24, 10, 56, 14)
+        layout.setSpacing(8)
+        self.label = QLabel(status)
+        self.label.setTextFormat(Qt.PlainText)
+        self.label.setStyleSheet("color:#3D2652; font:600 13.5px 'Segoe UI'; background:transparent;")
+        layout.addWidget(self.label)
+
+        self.anim = QTimer(self)
+        self.anim.setInterval(45)
+        self.anim.timeout.connect(self._tick)
+        self.anim.start()
+
+    def set_status(self, text: str):
+        self.label.setText(text)
+        self.adjustSize()
+        self.update()
+
+    def _tick(self):
+        self.phase = (self.phase + 0.22) % (math.tau * 20)
+        self.update()
+
+    def paintEvent(self, event):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        rect = QRectF(8.0, 1.0, self.width() - 14.0, self.height() - 7.0)
+        path = QPainterPath()
+        path.addRoundedRect(rect, 16, 16)
+
+        p.save()
+        p.setPen(Qt.NoPen)
+        p.translate(2.5, 3.0)
+        p.setBrush(_sv_alpha(SV_CYAN, 0.30))
+        p.drawPath(path)
+        p.restore()
+
+        bg = QLinearGradient(rect.topLeft(), rect.bottomRight())
+        bg.setColorAt(0.0, QColor("#FFFFFF"))
+        bg.setColorAt(1.0, QColor("#FFF0F7"))
+        p.setBrush(bg)
+        p.setPen(QPen(_sv_alpha(SV_PINK, 0.65), 1.3))
+        p.drawPath(path)
+
+        p.setPen(Qt.NoPen)
+        p.setBrush(_sv_alpha(SV_CYAN, 0.85))
+        p.drawRoundedRect(QRectF(rect.left() + 7, rect.top() + 9, 2.8, max(10, rect.height() - 18)), 1.4, 1.4)
+
+        # Animated 3-dot pulse on the right side
+        for i, col in enumerate((SV_PINK, SV_CYAN, SV_INK)):
+            dy = math.sin(self.phase - i * 0.85) * 3.0
+            p.setBrush(_sv_alpha(col, 0.85))
+            p.drawEllipse(QPointF(rect.right() - 34 + i * 10, rect.center().y() + dy), 3.0, 3.0)
+        p.end()
+
+
+class _CountdownBar(QWidget):
+    """Thin pink-to-cyan animated countdown strip for ReviewDialog."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.fraction = 1.0
+        self.setFixedHeight(4)
+
+    def set_fraction(self, value: float):
+        self.fraction = max(0.0, min(1.0, value))
+        self.update()
+
+    def paintEvent(self, event):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setPen(Qt.NoPen)
+        r = QRectF(0, 0, self.width(), self.height())
+        p.setBrush(QColor(255, 255, 255, 28))
+        p.drawRoundedRect(r, 2, 2)
+        if self.fraction > 0:
+            fw = r.width() * self.fraction
+            grad = QLinearGradient(0, 0, r.width(), 0)
+            grad.setColorAt(0.0, SV_PINK)
+            grad.setColorAt(1.0, SV_CYAN)
+            p.setBrush(grad)
+            p.drawRoundedRect(QRectF(0, 0, fw, r.height()), 2, 2)
+        p.end()
+
+
+class ReviewDialog(QDialog):
+    """Spider-Verse themed plan approval sheet with numbered step cards & 60s countdown."""
+
+    def __init__(self, steps, icon=None, parent=None, *, timeout_sec=60, stop_event=None):
+        super().__init__(parent, Qt.Dialog | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint)
+        self.setAttribute(Qt.WA_TranslucentBackground)
+        self.setWindowTitle("GWEN — Approve actions")
+        self.steps = list(steps)
+        self._timeout = max(1, timeout_sec)
+        self._deadline = time.monotonic() + self._timeout
+        self._stop_event = stop_event
+        self._drag_offset = None
+        self.setMinimumWidth(440)
+        self.setMaximumWidth(540)
+
+        root = QVBoxLayout(self)
+        root.setContentsMargins(16, 16, 16, 16)
+
+        card = QFrame(self)
+        card.setObjectName("review_card")
+        card.setStyleSheet("""
+            QFrame#review_card {
+                background:qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 #181326,stop:0.55 #201630,stop:1 #2A162B);
+                border:1.5px solid rgba(255,70,148,185);
+                border-radius:22px;
+            }
+            QLabel {background:transparent; color:#FAF8FF;}
+            QFrame#step_row {
+                background:rgba(255,255,255,14);
+                border:1px solid rgba(255,255,255,28);
+                border-radius:12px;
+            }
+            QLabel#step_num {
+                background:qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 #FF3D8E,stop:1 #D81468);
+                color:#FFFFFF; border-radius:11px; font:700 11.5px 'Segoe UI';
+            }
+            QLabel#step_text {color:#F6EEFF; font:500 13.5px 'Segoe UI';}
+            QPushButton#cancel_btn {
+                background:rgba(255,255,255,18); color:#EFE6FA;
+                border:1px solid rgba(255,255,255,55); border-radius:14px;
+                padding:8px 20px; font:600 13.5px 'Segoe UI'; min-height:36px;
+            }
+            QPushButton#cancel_btn:hover, QPushButton#cancel_btn:focus {
+                background:rgba(255,255,255,34); border-color:#37DDE5;
+            }
+            QPushButton#approve_btn {
+                background:qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 #FF3D8E,stop:1 #DB1468);
+                color:#FFFFFF; border:none; border-radius:14px;
+                padding:8px 22px; font:700 13.5px 'Segoe UI'; min-height:36px;
+            }
+            QPushButton#approve_btn:hover, QPushButton#approve_btn:focus {
+                background:qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 #FF5EA0,stop:1 #FF287F);
+            }
+        """)
+        lift(card, 28, 8, QColor(0, 0, 0, 150))
+        layout = QVBoxLayout(card)
+        layout.setContentsMargins(20, 18, 20, 18)
+        layout.setSpacing(12)
+
+        # Header row
+        header = QHBoxLayout()
+        header.setSpacing(10)
+        if icon is not None:
+            badge = QLabel()
+            badge.setPixmap(icon.pixmap(30, 30))
+            header.addWidget(badge)
+        title_col = QVBoxLayout()
+        title_col.setSpacing(1)
+        title = QLabel("Approve these actions?")
+        title.setStyleSheet("font:700 16px 'Segoe UI'; color:#FFFFFF;")
+        subtitle = QLabel(f"{len(self.steps)} step{'s' if len(self.steps) != 1 else ''} ready to run — Cancel is default")
+        subtitle.setStyleSheet("font:500 12px 'Segoe UI'; color:#C5B6DA;")
+        title_col.addWidget(title)
+        title_col.addWidget(subtitle)
+        header.addLayout(title_col, 1)
+
+        self.countdown_label = QLabel(f"{self._timeout}s")
+        self.countdown_label.setAlignment(Qt.AlignCenter)
+        self.countdown_label.setFixedSize(44, 24)
+        self.countdown_label.setStyleSheet(
+            "background:rgba(55,221,229,28); color:#82F2F7; border:1px solid rgba(55,221,229,95);"
+            "border-radius:12px; font:700 11.5px 'Segoe UI';"
+        )
+        header.addWidget(self.countdown_label, 0, Qt.AlignTop)
+        layout.addLayout(header)
+
+        # Step cards (scrollable if many steps)
+        steps_wrap = QScrollArea()
+        steps_wrap.setWidgetResizable(True)
+        steps_wrap.setFrameShape(QFrame.NoFrame)
+        steps_wrap.setMaximumHeight(260)
+        steps_wrap.setStyleSheet("QScrollArea, QScrollArea > QWidget > QWidget {background:transparent;}")
+        steps_host = QWidget()
+        steps_layout = QVBoxLayout(steps_host)
+        steps_layout.setContentsMargins(0, 2, 2, 2)
+        steps_layout.setSpacing(7)
+        for i, step in enumerate(self.steps, 1):
+            row_frame = QFrame(objectName="step_row")
+            row = QHBoxLayout(row_frame)
+            row.setContentsMargins(10, 8, 12, 8)
+            row.setSpacing(10)
+            num = QLabel(str(i), objectName="step_num")
+            num.setAlignment(Qt.AlignCenter)
+            num.setFixedSize(22, 22)
+            txt = QLabel(step, objectName="step_text")
+            txt.setTextFormat(Qt.PlainText)
+            txt.setWordWrap(True)
+            row.addWidget(num, 0, Qt.AlignTop)
+            row.addWidget(txt, 1)
+            steps_layout.addWidget(row_frame)
+        steps_wrap.setWidget(steps_host)
+        layout.addWidget(steps_wrap)
+
+        self.bar = _CountdownBar()
+        layout.addWidget(self.bar)
+
+        # Action buttons — Cancel is strictly default for safety
+        actions = QHBoxLayout()
+        actions.setSpacing(10)
+        actions.addStretch()
+        self.cancel_btn = button("Cancel", self.reject, "cancel_btn")
+        self.approve_btn = button("Approve && Run", self.accept, "approve_btn")
+        self.cancel_btn.setDefault(True)
+        self.cancel_btn.setAutoDefault(True)
+        self.approve_btn.setDefault(False)
+        self.approve_btn.setAutoDefault(False)
+        actions.addWidget(self.cancel_btn)
+        actions.addWidget(self.approve_btn)
+        layout.addLayout(actions)
+
+        root.addWidget(card)
+        self.cancel_btn.setFocus()
+
+        self._tick_timer = QTimer(self)
+        self._tick_timer.setInterval(120)
+        self._tick_timer.timeout.connect(self._tick)
+        self._tick_timer.start()
+
+    def _tick(self):
+        if self._stop_event is not None and self._stop_event.is_set():
+            self.reject()
+            return
+        remaining = self._deadline - time.monotonic()
+        if remaining <= 0:
+            self.bar.set_fraction(0.0)
+            self.reject()
+            return
+        self.countdown_label.setText(f"{max(1, int(math.ceil(remaining)))}s")
+        self.bar.set_fraction(remaining / self._timeout)
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton:
+            self._drag_offset = event.globalPosition().toPoint() - self.frameGeometry().topLeft()
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event):
+        if self._drag_offset is not None and event.buttons() & Qt.LeftButton:
+            self.move(event.globalPosition().toPoint() - self._drag_offset)
+        super().mouseMoveEvent(event)
+
+    def mouseReleaseEvent(self, event):
+        self._drag_offset = None
+        super().mouseReleaseEvent(event)
