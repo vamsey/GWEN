@@ -1,3 +1,4 @@
+import time
 import tempfile
 import threading
 import unittest
@@ -78,6 +79,10 @@ class Integrations(unittest.TestCase):
             connect(url,origin="https://example.org")
         self.assertEqual(error.exception.response.status_code,403)
         with connect(url,origin="chrome-extension://"+c.EXTENSION_ID),patch.object(c,"get",return_value=bridge):
+            deadline=time.monotonic()+2
+            while not bridge.connected and time.monotonic()<deadline:
+                time.sleep(.01)
+            self.assertTrue(bridge.connected)
             self.assertIn("connected",self.ask("chrome status"))
             self.assertEqual("Cancelled.",self.ask("close tab",False))
             with patch.object(bridge,"call",return_value=[{"title":"Example","url":"https://example.org"}]):

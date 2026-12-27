@@ -408,7 +408,8 @@ class Notch(QWidget):
         box = QMessageBox(parent)
         box.setWindowTitle("GWEN")
         box.setTextFormat(Qt.PlainText)
-        box.setText("Run these desktop steps?")
+        box.setText("Approve these actions?")
+        box.setStyleSheet("QMessageBox {background:#fff5fa;} QLabel {color:#241a30;} QPushButton {background:#ffe2ef;color:#241a30;padding:8px 18px;border-radius:12px;}")
         box.setInformativeText("\n".join(f"{i}. {step}" for i,step in enumerate(steps,1)))
         box.setStandardButtons(QMessageBox.Yes | QMessageBox.Cancel)
         box.setDefaultButton(QMessageBox.Cancel)
@@ -458,6 +459,17 @@ class Notch(QWidget):
             QTimer.singleShot(1250,lambda:self.verify_calc(spoken))
             return
         self.desktop_stop.clear()
+        import agent_tasks
+        if agent_tasks.requested(text):
+            self.thinking=True
+            self.chat.stop_task.setEnabled(True)
+            self.show_progress("Planning actions...")
+            def run_agent():
+                reply=agent_tasks.run(text,self.desktop_stop,self.task_progress.emit,
+                                      self.approve_plan,self.timer_notice.emit)
+                self.answered.emit(reply,"",spoken)
+            threading.Thread(target=run_agent,daemon=True).start()
+            return
         import integrations
         box=tool_bridge.registry()
         task=integrations.route(text,box) if box else None
@@ -525,10 +537,11 @@ class Notch(QWidget):
         self.thinking = True
         self.entry.setReadOnly(True)
         self.send.setEnabled(False)
+        self.chat.stop_task.setEnabled(True)
         if not chat_only:self.reply.setText("Thinking...")
         def process():
             try:
-                answer,action = self.brain.answer(text,self.fragment.emit,self.approve_plan,self.timer_notice.emit)
+                answer,action = self.brain.answer(text,self.fragment.emit,self.approve_plan,self.timer_notice.emit,self.desktop_stop,self.task_progress.emit)
             except Exception:
                 logging.exception("Local model failure")
                 answer,action = "Local AI unavailable. Type help for offline shortcuts.",""

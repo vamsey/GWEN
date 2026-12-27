@@ -100,7 +100,10 @@ class OpenAICompatProvider(LLMProvider):
 
 class ChatAgent:
     """Adapted Jarvis loop. Tool results stay local."""
-    def __init__(self, history, request="", approve=None, notify=None):
+    def __init__(self, history, request="", approve=None, notify=None, cancel=None, progress=None):
+        import threading, re
+        self.cancel=cancel or threading.Event()
+        self.progress=progress or (lambda _:None)
         import tool_bridge
         self.used_tool=False
         self.approve=approve or (lambda steps:False)
@@ -110,6 +113,11 @@ class ChatAgent:
                  for name, description in (("current_time","Local time on this PC"),
                                            ("current_date","Local date on this PC"))]
         tools.extend(tool_bridge.schemas(request))
+        if re.search(r"\b(?:spotify|timer|window|tabs?|chrome|notepad|volume|playlist|apps?)\b",request,re.I):
+            from planner_worker import CROSS_SYSTEM
+            tools.append({"name":"plan_actions","description":"Propose actions for explicit requests only. Use steps, not plan. "+CROSS_SYSTEM,
+                          "parameters":{"type":"object","properties":{"steps":{"type":"array","items":{"type":"string"},"minItems":1,"maxItems":8}},
+                                        "required":["steps"],"additionalProperties":False}})
         self.allowed={t["name"] for t in tools}
         self.provider = OpenAICompatProvider(
             base_url="https://api.groq.com/openai/v1", model=CHAT,
@@ -142,11 +150,17 @@ class ChatAgent:
         rounds = 2
         for _ in range(rounds):
             turn = p.step(on_text=on_text)
+            if self.cancel.is_set():return "Stopped."
             if not turn.tool_calls:
                 return turn.text.strip()
             if on_text and turn.text.strip():
                 on_text(" ")   # keep "Let me check." apart from the answer that follows
-            if len(turn.tool_calls)>1:return "Please ask for one Windows tool at a time."
+            if len(turn.tool_calls)>1 or turn.tool_calls[0].name=="plan_actions":
+                import agent_tasks
+                self.used_tool=True
+                if any(call.name not in self.allowed for call in turn.tool_calls):
+                    return "That plan includes an unavailable tool. No steps ran."
+                return agent_tasks.run(text,self.cancel,self.progress,self.approve,self.notify,calls=turn.tool_calls)
             results = [self._execute(call) for call in turn.tool_calls]
             p.add_tool_results(results)
             direct = self._direct_reply(results)

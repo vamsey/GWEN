@@ -154,3 +154,17 @@ Quit from the tray and launch the desktop shortcut. Use the chat menu (...) for 
 * **Connect Spotify** uses the public Client ID from https://developer.spotify.com/dashboard with redirect URI http://127.0.0.1:8888/callback and browser consent. Never paste a secret. Open Spotify on a playback device. Playback control requires Premium. Try "Play my workout playlist", "List my playlists", "Show my queue" and "Like this song". Without a login, ordinary song requests open search. Disconnect Spotify removes the local token. Revoke access separately in Spotify account settings.
 
 Windows DPAPI protects saved facts, routines and Spotify tokens in .runtime for your Windows account. The public client ID is stored separately. These integrations use direct commands and are excluded from Groq tool schemas.
+
+## Cross-app tasks
+
+Try "Open Chrome and Notepad, play After Hours by The Weeknd on Spotify, reduce Spotify volume to 25% and start a 30-minute timer."
+Use the desktop Spotify client for the Windows app mixer. Remote Spotify devices are separate.
+Use "then" between actions if speech recognition drops punctuation. Prefix an unusual request with "Agent" to request planning.
+
+GWEN translates common sequences locally. For unfamiliar phrasing, the selected planner can propose steps from the request.
+Online mode sends the request to Groq. The executor keeps the resulting desktop observations local.
+The plan is limited to eight steps. Check the proposed titles, targets, numbers and order before approving.
+Some actions such as settings changes ask again. Stop desktop task prevents later steps and does not reverse completed changes.
+A running external call may finish before cancellation takes effect. The two-minute execution budget is checked between steps.
+If verification fails, GWEN can recheck a window, wait for the mixer or Chrome, or ask before opening a missing focus target.
+Other failures stop the plan. Sensitive commands including sending, deleting and arbitrary scripts are unavailable in a plan.

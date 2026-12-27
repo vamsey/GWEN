@@ -163,7 +163,7 @@ def route(text,box):
     return None
 
 
-def playback(client,args):
+def playback(client,args,cancel=None):
     query=args.get("query","")
     kind=args.get("kind","auto")
     if kind=="liked":
@@ -175,9 +175,11 @@ def playback(client,args):
         if not item:return "No matching Spotify item."
         expected=item["uri"]
         body={"uris":[expected]} if kind=="track" else {"context_uri":expected}
+        if cancel is not None and cancel.is_set():return "Stopped."
         client._player("PUT","/me/player/play",body=body)
     for delay in (.5,1,1.5):
-        time.sleep(delay)
+        if cancel is None:time.sleep(delay)
+        elif cancel.wait(delay):return "Stopped."
         state=client.state() or {}
         actual=state.get("item" if kind=="track" else "context") or {}
         if state.get("is_playing") and expected and actual.get("uri")==expected:

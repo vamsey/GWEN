@@ -44,7 +44,19 @@ Commit changes to main. Publish releases only on request.
 
 - [ ] Add Playwright and verified YouTube playback.
 - [x] Add Spotify sign-in, encrypted tokens and playback state checks with simulated Spotify responses.
-- [ ] Verify OAuth, playlists and playback against a linked Spotify account.
+- [x] User confirmed Spotify sign-in, playlist and playback commands on their Premium account.
+- [x] User confirmed Chrome extension connection.
+ 
+## Phase 3 cross-app execution (optional Phase 2 integrations deferred)
+
+- [x] Route compound requests before individual commands from both interfaces.
+- [x] Adapt the Jarvis tool loop for ordered batches, dynamic planning and local result handling.
+- [x] Review up to eight steps together. Validate model suggestions locally and gate sensitive actions.
+- [x] Check desktop, media, mixer, timer, Chrome tab and video outcomes. Stop on unverified changes.
+- [x] Recover from delayed windows and audio sessions. Offer to launch a missing focus target with approval.
+- [x] Test cancellation, invalid proposals, offline model planning and simulated five-step workflow.
+- [ ] Verify combined playback and Windows mixer on the user's running desktop after relaunch.
+- [ ] Extend recovery beyond known cases and validate multi-tool proposals with live Groq.
 - [ ] Add IntelliJ, VS Code and GitHub workflows. Verify project identity and run results.
 
 ## 5. Personal memory and voice
