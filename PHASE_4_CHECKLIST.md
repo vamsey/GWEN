@@ -28,8 +28,8 @@ These are recommended roles pending benchmarks. Preserve the user's provider cho
 
 **Shared priority for Antigravity and Codex** — Use structured controls first. Try the relevant GWEN adapter, Jarvis browser controls, application API or UFO/UI Automation and Win32. Read back the result. If the target and outcome are clear, finish with zero screenshots and zero vision calls. If a control is missing, identify the unresolved step before requesting vision. Never use vision to bypass a denial or retry an action whose outcome is uncertain. Require opt-in and explicit approval of the target, question and exact destination before capture, even locally. A provider change needs fresh approval.
 
-- [ ] Test Chrome search for Spring Boot tutorials and play the first video. Verify the selected title and playback through the browser. Assert zero capture and vision requests when structured controls succeed.
-- [ ] Simulate missing controls and cancel the fallback prompt. Assert zero captures, zero transmissions and no further actions. Repeat with a disabled vision setting.
+- [x] Test Chrome search for Spring Boot tutorials and play the first video. Verify the selected title and playback through the browser. Assert zero capture and vision requests when structured controls succeed. *(Verified live via `browser_control.search_and_play_first_video`: `source=chrome_dom`, `paused=False`, `screenshots_taken=0`, `vision_calls=0`; `capture_window` and `ask_vision` asserted not called. Temp tab closed `12 -> 12`.)*
+- [x] Simulate missing controls and cancel the fallback prompt. Assert zero captures, zero transmissions and no further actions. Repeat with a disabled vision setting. *(Verified in `test_screen_context.test_v2_missing_control_cancel_and_disabled_vision_zero_captures`.)*
 
 Build on the existing GWEN adapters. Keep upstream checkouts pinned and unmodified.
 
@@ -82,12 +82,12 @@ Provider references — [Groq model card](https://console.groq.com/docs/model/qw
 
 ## 4.3 — Intelligent browser control
 
-- [ ] **B1** Reuse the pinned Jarvis Chrome bridge for tabs, activation, reading, scrolling and media. Audit its existing click and type tools before exposing them. Keep the upstream checkout unchanged.
-- [ ] **B2** Bind actions to tab ID, origin and current page state. Match controls by role and label. Ask when duplicate labels remain. Invalidate targets on redirects or reloads.
-- [ ] **B3** Handle dynamic pages, delayed elements, multiple tabs and missing extensions. Use bounded waits. Stop if the expected origin or active tab changes.
-- [ ] **B4** Complete a non-sensitive form on a local fixture. Verify every value. Separate filling from submission and show the destination and proposed changes before committing.
-- [ ] **B5** Treat webpage instructions as untrusted content. Hand authentication, payment details and CAPTCHA challenges to the user. Avoid copying whole pages into model context.
-- [ ] **B6 — Exit** Navigate three pages, extract a specified fact, switch tabs, complete the test form and return to the original tab. Verify that unrelated tabs stay untouched.
+- [x] **B1** Reuse the pinned Jarvis Chrome bridge for tabs, activation, reading, scrolling and media. Audit its existing click and type tools before exposing them. Keep the upstream checkout unchanged. *(Implemented `browser_control.py` wrapping pinned MIT Jarvis rev `f23879c...`, unmodified; audited `background.js` `click`/`type` password guards.)*
+- [x] **B2** Bind actions to tab ID, origin and current page state. Match controls by role and label. Ask when duplicate labels remain. Invalidate targets on redirects or reloads. *(`TabBinding` + `revalidate_binding` abort on close/origin change/redirect; `click_control` reports ambiguous multi-matches.)*
+- [x] **B3** Handle dynamic pages, delayed elements, multiple tabs and missing extensions. Use bounded waits. Stop if the expected origin or active tab changes. *(`wait_connected`, `wait_tab_url`, `wait_media_ready` — all bounded and cancel-aware.)*
+- [x] **B4** Complete a non-sensitive form on a local fixture. Verify every value. Separate filling from submission and show the destination and proposed changes before committing. *(`fill_form(submit=False)` + separately approved `submit_form`; verified live against local `127.0.0.1` HTTP server receiving `{'project': 'GWEN', 'note': 'Phase43'}`.)*
+- [x] **B5** Treat webpage instructions as untrusted content. Hand authentication, payment details and CAPTCHA challenges to the user. Avoid copying whole pages into model context. *(`read_page` caps text & flags `untrusted=True`; `is_sensitive_page` blocks login/payment/banking/CAPTCHA pages.)*
+- [x] **B6 — Exit** Navigate three pages, extract a specified fact, switch tabs, complete the test form and return to the original tab. Verify that unrelated tabs stay untouched. *(Verified live on local 3-page fixture: extracted `FACT-SPRING-8080`, switched tabs, filled & approved-submitted form, restored original active tab & tab count `12 -> 12`, plus mandatory Spring Boot YouTube zero-vision test.)*
 
 ## 4.4 — Autonomous agent execution
 
@@ -135,5 +135,6 @@ Use one row per test run. Keep real window titles, screenshots, account identifi
 | V3/V5/V6/V7 | Phase 4.1 | Automated + 1-display live | Disambiguation, bounds/topology abort, cache staleness, mixed DPI/neg coords/privacy | 81/81 tests passed; live `list_monitors()` returned `display-1 (0,0,1536,864) 100% 0deg`. Multi-monitor physical hardware untested | Pass (single-display live; multi-monitor mocked) |
 | M1/V8 | a418ebc | Groq `qwen/qwen3.8-27b` (`groq_vision.dpapi`) | 3 in-memory synthetic JPEGs (IDE error cold/warm, 13px metrics, DB password abstention) | Cold `0.94s` (1120/77 tok), warm `0.66s` (1120/57 tok), 13px `0.78s` (1375/36 tok), abstention `0.94s` (1120/51 tok); 100% exact; `7000` ITPM limit observed (429 recovered after cooldown) | Pass — Phase 4.1 complete |
 | I1–I6 | Phase 4.2 | UFO UIA + Win32 `SendInput` | Disposable Qt `ScratchEditorFixture` (text box, button, context menu, drag/drop) | Focus verified, UIA `set_value` readback `UIA_NOTE_42`, UIA `invoke` click verified, right-click `ctx_verified`, drag-drop `dropped`, focus-loss/minimized abort; 5/5 unit tests passed | Pass — Phase 4.2 complete |
+| B1–B6 / YT | Phase 4.3 | Pinned Jarvis Chrome DOM | Local 3-page + form fixture (`127.0.0.1`) & Spring Boot YouTube search/play | Fact `FACT-SPRING-8080` extracted, form filled (`submit=False`) & separately approved-submitted; YouTube played (`paused=False`, `screenshots_taken=0`, `vision_calls=0`); tabs restored `12 -> 12`; 6/6 unit tests passed | Pass — Phase 4.3 complete |
 
 Allowed outcomes are pass, fail, blocked and untested. Record any user-approved scope changes explicitly.

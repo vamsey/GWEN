@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from typing import Any, Callable
 
 import agent_tasks
+import browser_control
 import integrations
 import planner
 import tool_bridge
@@ -60,6 +61,18 @@ def classify(text: str, targets) -> Route:
         resolved = targets.resolve(text)
     except Clarify as exc:
         return Route(kind="clarify", text=text, payload=str(exc))
+
+    yt_first = browser_control.route_play_first_video(resolved)
+    if yt_first:
+        box = tool_bridge.registry()
+        if box:
+            return Route(
+                kind="browser",
+                text=resolved,
+                payload=(yt_first, box),
+                status_text="Searching YouTube...",
+                cancellable=True,
+            )
 
     if agent_tasks.requested(resolved):
         return Route(
@@ -149,6 +162,15 @@ def execute_async(
 ) -> tuple[str, str]:
     """Execute a background route and return (reply_text, suggested_command)."""
     kind = route.kind
+
+    if kind == "browser":
+        payload, box = route.payload
+        res = browser_control.search_and_play_first_video(
+            payload["query"], box, cancel=cancel, progress=progress
+        )
+        if res.get("ok"):
+            targets.record("youtube", True)
+        return res.get("message") or res.get("error") or "Browser action failed.", ""
 
     if kind == "agent":
         reply = agent_tasks.run(

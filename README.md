@@ -204,3 +204,7 @@ Selecting vision preserves your chat model, history and screen vision toggle. In
 ### Structured-first screen understanding (Phase 4.1)
 
 When you ask GWEN to inspect a window or read an error/controls, GWEN tries **Microsoft UFO UI Automation** first (zero screenshots, zero cloud calls, skipping password controls). If UI Automation is insufficient, GWEN can offer **local Windows WinRT OCR** in memory (zero cloud transmission, zero temp files) before ever falling back to opt-in **Groq Qwen Vision**. Full-display and multi-monitor captures have a separate opt-in gate (`.runtime/vision-display.enabled`, off by default) and block automatically if a private or sensitive window overlaps the selected display.
+
+### Desktop & browser control (Phases 4.2 & 4.3)
+
+`desktop_control.py` uses typed, allowlisted UI Automation actions (`invoke`, `select`, `set_value` with readback) before verified virtual-desktop coordinates, aborting on focus loss or moved windows and releasing held inputs on error/stop. `browser_control.py` extends the pinned Jarvis Chrome bridge with origin/redirect checks, CAPTCHA/login handoff, separate form-fill vs. approved submit, and structured YouTube search + playback (try *"open Chrome, search for Spring Boot tutorials and play the first video"* — zero screenshots, zero vision calls).
