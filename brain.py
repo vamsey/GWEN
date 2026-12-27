@@ -18,14 +18,16 @@ class Brain:
     def __init__(self):
         self.history = []
 
-    def answer(self,text,on_text=None):
+    def answer(self,text,on_text=None,approve=None,notify=None):
         if os.getenv("GWEN_PROVIDER") == "groq":
             import planner
             if not (planner.session_key or os.getenv("GROQ_API_KEY")):
                 return "Groq needs an API key. Use the chat menu to connect.",""
             try:
                 from jarvis_tools.cloud import ChatAgent
-                reply=ChatAgent(self.history)._run(text, on_text).strip()
+                agent=ChatAgent(self.history,text,approve,notify)
+                reply=agent._run(text, on_text).strip()
+                if agent.used_tool:return reply,""
                 if not reply:
                     return "Groq returned no answer.",""
                 self.history=[{"role":"user","content":text},{"role":"assistant","content":reply}]

@@ -99,22 +99,33 @@ class OpenAICompatProvider(LLMProvider):
             self.messages.append({"role": "tool", "tool_call_id": res.call.id, "content": res.content})
 
 class ChatAgent:
-    """Adapted Jarvis loop. Only read-only tools, with results returned locally."""
-    def __init__(self, history):
+    """Adapted Jarvis loop. Tool results stay local."""
+    def __init__(self, history, request="", approve=None, notify=None):
+        import tool_bridge
+        self.used_tool=False
+        self.approve=approve or (lambda steps:False)
+        self.notify=notify
         tools = [{"name":name, "description":description,
                   "parameters":{"type":"object", "properties":{}, "additionalProperties":False}}
                  for name, description in (("current_time","Local time on this PC"),
                                            ("current_date","Local date on this PC"))]
+        tools.extend(tool_bridge.schemas(request))
+        self.allowed={t["name"] for t in tools}
         self.provider = OpenAICompatProvider(
             base_url="https://api.groq.com/openai/v1", model=CHAT,
             api_key_env="GROQ_API_KEY", tools=tools,
-            system_prompt="You are Gwen. Answer briefly in plain English. You can check time and date. Never claim to have operated the desktop.")
+            system_prompt="You are Gwen. Answer briefly in plain English. Call a provided tool only for an explicit matching request. Never claim to have operated the desktop.")
         import planner
         if planner.session_key:
             self.provider.headers["Authorization"]="Bearer "+planner.session_key
         self.provider.messages = list(history)
 
     def _execute(self, call):
+        import tool_bridge
+        self.used_tool=True
+        if call.name in self.allowed and call.name not in ("current_time","current_date"):
+            value=tool_bridge.run(call.name,call.arguments,self.approve,self.notify,self._request,model=True)
+            return ToolResult(call,value,spoken=value)
         from tools_gwen import local
         command={"current_time":"time", "current_date":"date"}.get(call.name)
         value=local(command) if command and not call.arguments else "That tool is unavailable."
@@ -135,6 +146,7 @@ class ChatAgent:
                 return turn.text.strip()
             if on_text and turn.text.strip():
                 on_text(" ")   # keep "Let me check." apart from the answer that follows
+            if len(turn.tool_calls)>1:return "Please ask for one Windows tool at a time."
             results = [self._execute(call) for call in turn.tool_calls]
             p.add_tool_results(results)
             direct = self._direct_reply(results)

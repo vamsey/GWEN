@@ -25,6 +25,12 @@ Commit changes to main. Publish releases only on request.
 
 ## 3. Windows control
 
+- [x] Pin the complete Jarvis source and load 27 selected registry tools, with a smaller request-specific Groq tool list.
+- [x] Add permission diagnostics and approval prompts. Verify a live Groq CPU query and a cancelled Bluetooth change.
+- [x] Add direct routes for window management, targeted typing, settings, notes and timers.
+- [ ] Verify actions on the normal desktop and measure hardware support. Registry availability alone does not guarantee execution.
+- [ ] Complete integration of browser, external accounts, routines, long-term memory, vision and MCP.
+
 - [ ] Extend verified interactions to app controls, settings, files and folders. Prefer APIs and UI Automation. Retry only safe steps.
 
 ## 4. Application tools

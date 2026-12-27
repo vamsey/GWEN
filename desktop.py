@@ -101,6 +101,7 @@ class Chat(QWidget):
         self.stop_task.setEnabled(False)
         menu.addAction("Hide chat",self.hide)
         menu.addAction("AI mode and models",self.choose_mode)
+        menu.addAction("Check permissions",lambda:self.submit("check permissions"))
         menu.addAction("Show commands",lambda:self.submit("Help"))
         menu.addSeparator()
         menu.addAction("Quit GWEN",n.close)

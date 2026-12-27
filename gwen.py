@@ -6,6 +6,7 @@ from core import ROOT, listen, speak
 from tools_gwen import local
 from brain import Brain
 import windows_agent
+import tool_bridge
 import planner
 from PySide6.QtWidgets import QMessageBox
 from PySide6.QtWidgets import QSystemTrayIcon, QMenu
@@ -131,6 +132,7 @@ class MicLight(QWidget):
 class Notch(QWidget):
     status = Signal(str)
     review_requested = Signal(object, object)
+    timer_notice = Signal(str)
     task_progress = Signal(str)
     fragment = Signal(str)
     heard = Signal(object)
@@ -217,6 +219,7 @@ class Notch(QWidget):
         self.heard.connect(self.voice)
         self.chat=Chat(self)
         self.fragment.connect(self.stream_reply)
+        self.timer_notice.connect(lambda text:self.tray.showMessage('GWEN',text))
         self.tray=QSystemTrayIcon(QIcon(str(ASSETS/"gwen.ico")),self)
         self.menu=QMenu(self)
         self.menu.addAction("Open chat",self.chat.reveal)
@@ -404,8 +407,9 @@ class Notch(QWidget):
         parent = self.chat if self.chat_only else self
         box = QMessageBox(parent)
         box.setWindowTitle("GWEN")
+        box.setTextFormat(Qt.PlainText)
         box.setText("Run these desktop steps?")
-        box.setInformativeText("\n".join(f"{i}. {step.capitalize()}" for i,step in enumerate(steps,1)))
+        box.setInformativeText("\n".join(f"{i}. {step}" for i,step in enumerate(steps,1)))
         box.setStandardButtons(QMessageBox.Yes | QMessageBox.Cancel)
         box.setDefaultButton(QMessageBox.Cancel)
         tick=QTimer(box)
@@ -453,6 +457,18 @@ class Notch(QWidget):
             except OSError:pass
             QTimer.singleShot(1250,lambda:self.verify_calc(spoken))
             return
+        self.desktop_stop.clear()
+        diagnostic = normalize(text) in ("check permissions","windows diagnostics")
+        command = None if planner.requested(text) else tool_bridge.route(text)
+        if command or diagnostic:
+            self.thinking=True
+            self.show_progress("Checking Windows...")
+            def run_tool():
+                reply=(tool_bridge.diagnostics() if diagnostic else tool_bridge.run(
+                    *command,self.approve_plan,self.timer_notice.emit,text))
+                self.answered.emit(reply,"",spoken)
+            threading.Thread(target=run_tool,daemon=True).start()
+            return
         from jarvis_tools.router import route
         media_plan=route(normalize(text),{"media_control":True,"app_volume":True})
         if media_plan and not planner.requested(text):
@@ -499,7 +515,7 @@ class Notch(QWidget):
         if not chat_only:self.reply.setText("Thinking...")
         def process():
             try:
-                answer,action = self.brain.answer(text,self.fragment.emit)
+                answer,action = self.brain.answer(text,self.fragment.emit,self.approve_plan,self.timer_notice.emit)
             except Exception:
                 logging.exception("Local model failure")
                 answer,action = "Local AI unavailable. Type help for offline shortcuts.",""

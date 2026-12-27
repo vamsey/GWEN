@@ -36,6 +36,7 @@ Click the notch mask to restore chat. Closing chat keeps the notch running. Use 
     foreach($name in 'config.json','tokenizer.json','vocabulary.txt','model.bin'){curl.exe -fL "https://huggingface.co/Systran/faster-whisper-tiny.en/resolve/main/$name" -o ".runtime\whisper\$name"}
     New-Item -ItemType Directory -Force .runtime\whisper-base.en
     foreach($name in 'config.json','tokenizer.json','vocabulary.txt','model.bin'){curl.exe -fL "https://huggingface.co/Systran/faster-whisper-base.en/resolve/3d3d5dee26484f91867d81cb899cfcf72b96be6c/$name" -o ".runtime\whisper-base.en\$name"}
+    .\.venv\Scripts\python.exe setup_jarvis.py
     .\.venv\Scripts\python.exe setup_ufo.py
     .\.venv\Scripts\python.exe setup_planner.py
     curl.exe -fL https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf -o .runtime\qwen.gguf
@@ -119,3 +120,25 @@ with the same local validation and confirmation as other providers. No keys in G
 jarvis_tools adapts router.py, media.py, appvolume.py, agent.py and llm/base.py
 and llm/openai_compat.py from https://github.com/Theycallmeinsane/jarvis/tree/f23879c35472bfdbb8fc49ecb7333ee0539d8980
 by Muhammad (Theycallmeinsane). See jarvis_tools/LICENSE for the MIT notice.
+
+## Jarvis toolkit
+
+Run setup_jarvis.py to fetch the complete MIT-licensed upstream checkout pinned to
+f23879c35472bfdbb8fc49ecb7333ee0539d8980. GWEN uses the registry and selected
+tools directly. Keep the checkout under .runtime/phase1/jarvis-review.
+GWEN does not run the upstream installer, voice daemon or startup scripts.
+
+Use the chat menu's Check permissions action in the running app. The report shows
+the Windows integrity level and attempts read-only media and mixer queries.
+Closing chat leaves the application running. Quit GWEN from the tray and launch
+the desktop shortcut to load updated code in your ordinary desktop session.
+Access still depends on Windows, hardware and the specific target app.
+
+Try "what is my CPU usage", "maximize Chrome", "snap Chrome left", "volume to 30",
+"set a timer for 5 minutes", "take a note: study", "read my notes", "list timers",
+"type Hello into Notepad" or "press ctrl s in Notepad". Timers last only until exit.
+Notes and screenshots use the ignored .runtime folder, which may sync via OneDrive.
+Check the target in the approval dialog before accepting. Window matching can be fuzzy.
+Raw typing and shortcuts are direct requests only. No generic shell or file deletion
+tools are exposed. Jarvis tool results return directly without another Groq call.
+Run test_bridge.py to check routing, denied actions and registry boundaries.
