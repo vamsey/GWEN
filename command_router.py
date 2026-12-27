@@ -13,6 +13,8 @@ from typing import Any, Callable
 import agent_tasks
 import autonomous_agent
 import browser_control
+import dev_assistant
+import github_workflow
 import integrations
 import planner
 import tool_bridge
@@ -27,6 +29,23 @@ CALCULATOR_RE = re.compile(
     r"(?:the |my )?(?:windows )?(?:calculator|calc)(?: app)?"
 )
 DIAGNOSTIC_COMMANDS = frozenset(("check permissions", "windows diagnostics"))
+
+_DEV_OPEN_IDE_RE = re.compile(
+    r"^open (?:my |the )?(?:coding |current |main )?project in (vs code|vscode|intellij(?: idea)?|idea)$"
+)
+_DEV_INSPECT_RE = re.compile(
+    r"^(?:inspect|detect|check) (?:my |the )?(?:coding |current |main )?project$"
+)
+_DEV_TESTS_RE = re.compile(r"^run (maven|gradle) tests$")
+_GIT_INSPECT_MAP = {
+    "git status": "status",
+    "check git status": "status",
+    "show git branch": "branch",
+    "check git branch": "branch",
+    "show git diff": "diff",
+    "show commit history": "log",
+    "git log": "log",
+}
 
 
 @dataclass(frozen=True)
@@ -97,6 +116,19 @@ def classify(text: str, targets) -> Route:
             cancellable=True,
         )
 
+    resolved_norm = tools_gwen.normalize(resolved)
+    m_ide = _DEV_OPEN_IDE_RE.fullmatch(resolved_norm)
+    if m_ide:
+        ide_key = "intellij" if "intellij" in m_ide[1] or m_ide[1] == "idea" else "vs code"
+        return Route(kind="dev", text=resolved, payload=("open_ide", ide_key), status_text="Checking project...", cancellable=True)
+    if _DEV_INSPECT_RE.fullmatch(resolved_norm):
+        return Route(kind="dev", text=resolved, payload=("inspect_project", None), status_text="Inspecting project...")
+    m_tests = _DEV_TESTS_RE.fullmatch(resolved_norm)
+    if m_tests:
+        return Route(kind="dev", text=resolved, payload=("run_tests", m_tests[1]), status_text="Preparing tests...", cancellable=True)
+    if resolved_norm in _GIT_INSPECT_MAP:
+        return Route(kind="dev", text=resolved, payload=("git_inspect", _GIT_INSPECT_MAP[resolved_norm]), status_text="Checking Git...")
+
     vision_req = vision.route(resolved)
     if vision_req:
         return Route(
@@ -118,7 +150,6 @@ def classify(text: str, targets) -> Route:
             cancellable=(integration_task[0] == "routine"),
         )
 
-    resolved_norm = tools_gwen.normalize(resolved)
     diagnostic = resolved_norm in DIAGNOSTIC_COMMANDS
     is_planner_req = planner.requested(resolved)
     tool_cmd = None if is_planner_req else tool_bridge.route(resolved)
@@ -191,6 +222,53 @@ def execute_async(
             targets=targets,
         )
         return report.format_summary(), ""
+
+    if kind == "dev":
+        action_kind, arg = route.payload
+        box = tool_bridge.registry()
+        try:
+            project = dev_assistant.resolve_project(box=box)
+        except Exception as exc:
+            return str(exc), ""
+        if action_kind == "inspect_project":
+            return (
+                f"Project: {project.name} ({project.root})\n"
+                f"Build: {project.build_system}"
+                + (" (Spring Boot)" if project.is_spring_boot else "")
+                + f" | Git: {'yes' if project.is_git_repo else 'no'}"
+                + (f" | Tool: {project.build_executable}" if project.build_executable else ""),
+                "",
+            )
+        if action_kind == "open_ide":
+            res = dev_assistant.open_workspace(project, arg, approve, cancel)
+            return (f"Opened {project.name} in {res['ide']}." if res.get("ok") else res.get("error", "Could not open IDE.")), ""
+        if action_kind == "run_tests":
+            if project.build_system != arg:
+                return f"Project '{project.name}' uses {project.build_system}, not {arg}.", ""
+            try:
+                res = dev_assistant.run_build(project, "test", approve, cancel)
+                return (
+                    f"{arg.title()} tests {'PASSED' if res.ok else 'FAILED'} in {res.duration_s:.1f}s.\n"
+                    f"{res.diagnostics.root_cause_explanation}"
+                ), ""
+            except dev_assistant.DevError as exc:
+                return str(exc), ""
+        if action_kind == "git_inspect":
+            try:
+                if arg == "diff":
+                    d = github_workflow.diff_summary(project.root)
+                    return d or "No unstaged diff.", ""
+                st = github_workflow.inspect_repo(project.root)
+                if arg == "branch":
+                    return f"Branch: {st.branch} (HEAD {st.head_sha[:10]}, upstream: {st.upstream or 'none'}, +{st.ahead}/-{st.behind})", ""
+                if arg == "log":
+                    return "\n".join(st.recent_commits) or "No commits yet.", ""
+                return (
+                    f"Repo: {st.root.name} | Branch: {st.branch} ({st.head_sha[:10]})\n"
+                    f"Remote: {st.remote_url or 'none'} | Staged: {len(st.staged)} | Modified: {len(st.modified)} | Untracked: {len(st.untracked)}"
+                ), ""
+            except github_workflow.GitWorkflowError as exc:
+                return str(exc), ""
 
     if kind == "browser":
         payload, box = route.payload

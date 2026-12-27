@@ -212,3 +212,7 @@ When you ask GWEN to inspect a window or read an error/controls, GWEN tries **Mi
 ### Autonomous execution modes (Phase 4.4)
 
 Open the chat menu (**…**) → **Execution mode** (or say *"switch to observe/assist/agent mode"*) to choose between **Observe** (read-only), **Assist** (review every individual action), and **Agent** (bounded approved plans up to 8 steps that still pause for consequential actions, out-of-scope targets, or recovery revisions). Use **Pause task** / **Resume task** in the chat menu or **Stop** to halt safely at any time. Try *"open Chrome, find Spring Boot documentation, summarize the relevant section and put the notes into a new Notepad document"* — verified via Chrome DOM with zero screenshots and zero vision calls.
+
+### Developer & GitHub workflows (Phase 4.5)
+
+With a saved project folder, try *"inspect my coding project"*, *"open my coding project in IntelliJ"* / *"VS Code"*, *"run Maven tests"* / *"run Gradle tests"*, *"git status"*, *"show git branch"*, *"show git diff"*, or *"show commit history"*. `dev_assistant.py` redacts credentials before summarizing Java/Spring diagnostics, uses strictly allowlisted `shell=False` build profiles, previews unified diffs with SHA-guarded rollback, and verifies disposable localhost Spring Boot services through Chrome DOM (zero screenshots). `github_workflow.py` scans for secrets before commits, requires approval for every commit/push, refuses diverged force-pushes, and confirms pushed SHAs with `git ls-remote`.

@@ -25,6 +25,7 @@ Also consult [HANDOFF.md](HANDOFF.md), [ARCHITECTURE.md](ARCHITECTURE.md), and [
 | `desktop_control.py` | **Phase 4.2 typed UIA-first mouse/keyboard control**: `DesktopAction` validator, allowlisted shortcuts, UFO UIA `invoke`/`select`/`set_value` first (`windows_agent.invoke_control`), verified virtual-desktop `SendInput` (100/125/150% DPI & negative coords), interference/focus abort, and `release_held_inputs()`. |
 | `browser_control.py` | **Phase 4.3 intelligent origin-bound browser control**: wraps pinned Jarvis Chrome bridge with `TabBinding`, origin/redirect & sensitive/CAPTCHA guards, bounded waits, separate form fill/submit approval, untrusted-data tagging, and zero-vision YouTube search + play first video. |
 | `autonomous_agent.py` | **Phase 4.4 autonomous agent execution**: persisted `OBSERVE`/`ASSIST`/`AGENT` modes (`.runtime/agent-mode`), typed `TypedStep`/`AgentPlan` schemas (max 8 steps, max 2 revisions), verified single-action `AgentRunner`, per-run budgets, pause/resume scope revalidation, emergency stop (`release_held_inputs()`), safe extractive summarizer, and itemized `AgentReport`. |
+| `dev_assistant.py` / `github_workflow.py` | **Phase 4.5 developer & GitHub workflows**: Maven/Gradle/Spring Boot detection, IntelliJ/VS Code launch, secret-redacting diagnostics, allowlisted `shell=False` build profiles, diff preview/apply/rollback, PID-scoped `ManagedService` + zero-vision Chrome localhost check, secret-scanned Git commits, fast-forward-only pushes, and `ls-remote` SHA verification. |
 | `agent_tasks.py` / `recovery.py` / `task_context.py` | 8-step cross-app compiler & validator, clause-aware `has_blocked_clause`/`has_blocked_request`, opaque-index bounded recovery (max 2 revisions), 10-min session target follow-ups, and saved Explorer project folder opening. |
 | `ai_settings.py` / `brain.py` / `planner.py` / `planner_worker.py` | Windows DPAPI per-provider key encryption (`groq`, `groq_vision`, `openrouter`, `deepseek`), local Qwen 0.5B chat & 1.5B planner worker, vision model mapping (`VISION_MODELS`). |
 | `core.py` | Offline Vosk wake-word, CPU `faster-whisper` (`_whisper_model_ready` checks required files), Windows `System.Speech` female TTS. |
@@ -41,7 +42,7 @@ Also consult [HANDOFF.md](HANDOFF.md), [ARCHITECTURE.md](ARCHITECTURE.md), and [
 ## 4. Verification Commands
 Run from `c:\Users\saima\Projects\GWEN` in PowerShell:
 ```powershell
-.\.venv\Scripts\python.exe -m unittest test_providers test_agent_tasks test_jarvis test_bridge test_planner test_integrations test_phase3 test_notch test_hygiene test_vision test_screen_context test_desktop_control test_browser_control test_autonomous_agent
+.\.venv\Scripts\python.exe -m unittest test_providers test_agent_tasks test_jarvis test_bridge test_planner test_integrations test_phase3 test_notch test_hygiene test_vision test_screen_context test_desktop_control test_browser_control test_autonomous_agent test_dev_github
 .\.venv\Scripts\python.exe test_modes.py
 .\.venv\Scripts\python.exe checks.py
 ```
@@ -113,6 +114,12 @@ Follow [PHASE_4_CHECKLIST.md](PHASE_4_CHECKLIST.md) for 4.1 through 4.6, model s
 - Wired `agent_mode` and `autonomous` routes into `command_router.py`, `Execution mode` submenu & `Pause/Resume task` into `desktop.py` `More` menu, and `agent_pause`/`toggle_pause`/`stop_desktop_task` into `gwen.py`.
 - Added `test_autonomous_agent.py` (13 tests). Live verified on Windows 11 (`Medium` integrity): local Spring Boot docs fixture + Qt `ScratchDocNotesFixture` (`PARTIAL` on missing `"Export All"`, injection stripped), origin drift (`FAIL`), pause+drift+deny (`STOPPED`), delayed window (no duplicate `open`), and live `https://docs.spring.io/spring-boot/index.html` DOM-to-summary-to-verified `738`-char note (`screenshots=0`, `vision_calls=0`, tabs restored `12 -> 12`).
 - **Next:** Phase 4.5 (`D1–D7` Java/Spring Boot dev & GitHub workflows) → Phase 4.6 (`S1–S7` hardening & 3-run end-to-end reliability).
+
+### Antigravity — Phase 4.5 (`D1–D7` Developer Assistance & GitHub) COMPLETE
+- Created `dev_assistant.py` (project/build/IDE detection with bundled IntelliJ `mvn.cmd`, secret-redacting Java/Spring diagnostics, allowlisted `shell=False` Maven/Gradle profiles with async stdout pipe draining, unique-match unified diff preview/apply/SHA-guarded rollback, and PID-scoped `ManagedService` + zero-vision Chrome localhost check) and `github_workflow.py` (`git.exe` inspect/diff/secret-scan/commit/fast-forward-only push with `ls-remote` SHA verification). Caught and fixed a real stdout pipe-buffer deadlock during live Maven RED testing (`120.5s` timeout → `6.2s` exit code `1`).
+- Wired `dev` routes (`open my coding project in vs code/intellij`, `inspect my coding project`, `run maven/gradle tests`, `git status/branch/diff/log`) into `command_router.py` without altering Phase 1–4.4 routes.
+- Added `test_dev_github.py` (7 tests) and passed live `D7` in `36s` on disposable Spring Boot `3.5.16` Maven repo + bare Git remote (RED → root cause → patch/rollback/reapply preserving unrelated `NOTES.md` → targeted & full GREEN → live Chrome DOM `GWEN-SPRING-OK` with `cap=0`/`vis=0`, tabs `12->12`, PID `4496` stopped → secret block, push denial, approved push `b73d6a4e30`, diverged conflict refusal). Note: `gh` CLI is not installed on this PC.
+- **Next:** Phase 4.6 (`S1–S7` safety/reliability hardening & 3 consecutive successful runs per supported end-to-end scenario).
 
 ## 6. Shared execution roadmap for Antigravity and Codex
 

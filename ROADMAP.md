@@ -1,6 +1,6 @@
 # GWEN development roadmap
 
-**Current milestone · Phase 4.5 · Developer assistance and GitHub.** Phases 1, 3 (Case 4 user-waived), **4.1 (`V1–V8`, `M1`)**, **4.2 (`I1–I6`)**, **4.3 (`B1–B6` + zero-vision YouTube)**, and **4.4 (`A1–A6` autonomous agent execution)** are complete as of 2026-12-27. Start with [HANDOFF.md](HANDOFF.md) and [PHASE_4_CHECKLIST.md](PHASE_4_CHECKLIST.md). See [ARCHITECTURE.md](ARCHITECTURE.md) for module boundaries and [README.md](README.md) for setup.
+**Current milestone · Phase 4.6 · Safety, reliability and release decision.** Phases 1, 3 (Case 4 user-waived), **4.1 (`V1–V8`, `M1`)**, **4.2 (`I1–I6`)**, **4.3 (`B1–B6` + zero-vision YouTube)**, **4.4 (`A1–A6` autonomous agent execution)**, and **4.5 (`D1–D7` Java/Spring Boot developer & GitHub workflows)** are complete as of 2026-12-27. Start with [HANDOFF.md](HANDOFF.md) and [PHASE_4_CHECKLIST.md](PHASE_4_CHECKLIST.md). See [ARCHITECTURE.md](ARCHITECTURE.md) for module boundaries and [README.md](README.md) for setup.
 
 A check mark records the specific implementation or test stated. Only mark a live check complete after observing its result. Update this file when a milestone changes, commit meaningful changes to main and publish releases only on request.
 
