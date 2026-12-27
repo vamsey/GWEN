@@ -52,6 +52,22 @@ class Integrations(unittest.TestCase):
         self.assertEqual("workout",i.route("shuffle my workout playlist",self.box)[1]["query"])
         self.assertFalse(i.EXTRA & {s["name"] for s in tool_bridge.schemas("list memories")})
 
+    def test_playlist_match_before_playback(self):
+        client=Mock()
+        client.find.return_value={"name":"S","uri":"spotify:playlist:1"}
+        args={"query":"nonexistentxyz987","kind":"playlist"}
+        self.assertEqual("No matching Spotify item.",i.playback(client,args))
+        client._player.assert_not_called()
+        client.find.return_value["name"]="Evening Workout Mix"
+        args["query"]="work"
+        self.assertEqual("No matching Spotify item.",i.playback(client,args))
+        client._player.assert_not_called()
+        args["query"]="workout"
+        client.state.return_value={"is_playing":True,"context":client.find.return_value}
+        with patch.object(i.time,"sleep"):
+            self.assertIn("Playing Evening Workout Mix",i.playback(client,args))
+        client._player.assert_called_once()
+
     def test_spotify(self):
         from jarvis import spotify
         (i.DATA/"spotify.id").write_text("a"*32)

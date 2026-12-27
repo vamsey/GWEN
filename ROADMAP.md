@@ -74,3 +74,12 @@ Groq was faster in this sample. Direct model planning bypassed fast routing. Net
 - [x] Preserve the installed UI, refine notch rendering and run staged regression checks.
 - [ ] Verify the permanent local installation, shortcut and Chrome extension path.
 - [ ] Complete the outstanding live checks recorded in HANDOFF.md before enabling vision.
+
+## Notch V2
+
+- [x] Stage the floating pearl notch, classic theme switch and output-responsive waveform with regression tests.
+- [ ] Verify both themes and live speech on the permanent installation and confirm Chrome uses the local extension before retiring OneDrive.
+
+## Desktop appearance checkpoint
+
+Delivered the skyline chat, updated navigation and composer, and restored classic detailing inside the collapsed V2 pill. Phase 3 acceptance remains the next milestone.

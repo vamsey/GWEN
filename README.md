@@ -185,3 +185,7 @@ launch, opening a missing app, moving a mixer step after playback, or continuing
 For unfamiliar failures the planner receives task categories, recognized app names, completed count and numbered options.
 It cannot add arbitrary commands, change step arguments or replay completed steps. A skipped step remains incomplete.
 Denying recovery stops the remaining work. Earlier effects stay in place.
+
+## Desktop appearance
+
+Use Ctrl+N for a new chat. The microphone is beside Send. The welcome screen includes Memories, Commands and the notch toggle. For a personal background, place a landscape WebP in `.runtime/skyline.webp` and restart GWEN. Sideways portrait files rotate counterclockwise. The bundled city image is the fallback. Personal wallpaper stays out of Git.

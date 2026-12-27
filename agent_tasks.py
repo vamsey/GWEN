@@ -10,11 +10,40 @@ import recovery
 import task_context
 import planner
 import tool_bridge
-from tools_gwen import ALIASES, normalize
+from app_registry import APP_ALIASES as ALIASES, MIXER_APPS
+from tools_gwen import normalize
 
 LIMIT = 8
 VERB = r"(?:open|launch|focus|check|switch|play|pause|resume|set|reduce|lower|turn|change|start|list|show|activate|mute|unmute|read|recall|bring|put|give|snap|maximize|minimize|restore)"
+# Dangerous system/destructive actions are always blocked everywhere.
+HARD_BLOCK = r"\b(?:delete|remove|send|purchase|pay|install|uninstall|shutdown|restart|format|erase|download|upload|execute|powershell|forget|cancel)\b"
+# Negations and "close" are blocked as commands, but permitted inside explicit media titles (e.g. "play Never Gonna Give You Up").
+SOFT_BLOCK = r"\b(?:close|don't|never|do not)\b"
 BLOCK = r"\b(?:delete|remove|send|purchase|pay|install|uninstall|shutdown|restart|format|erase|download|upload|close|execute|powershell|forget|cancel|don't|never|do not)\b"
+_MIXER_APP_RE = "|".join(MIXER_APPS)
+_CLAUSE_SPLIT = re.compile(r"\s+(?:and then|and|then|afterwards|followed by)\s+", re.I)
+
+
+def has_blocked_clause(part: str) -> bool:
+    """Reject destructive commands or negated intents while allowing title words in play clauses."""
+    if re.search(HARD_BLOCK, part, re.I):
+        return True
+    cleaned = re.sub(r"^(?:hey gwen[, ]+)?(?:(?:plan|agent)[: ]+)?", "", part.strip(), flags=re.I)
+    if re.match(r"^(?:close|don't|never|do not)\b", cleaned, re.I):
+        return True
+    if re.match(r"^play\s+\S", cleaned, re.I):
+        return False
+    return bool(re.search(SOFT_BLOCK, cleaned, re.I))
+
+
+def has_blocked_request(text: str) -> bool:
+    """Check a full user request clause-by-clause for disallowed operations."""
+    if re.search(HARD_BLOCK, text, re.I):
+        return True
+    raw = re.sub(r"^(?:hey gwen[, ]+)?(?:(?:plan|agent)[: ]+)?", "", text.strip(), flags=re.I)
+    raw = re.sub(r"[,;]\s*(?:(?:and )?then |and )?", " then ", raw, flags=re.I)
+    raw = re.sub(r"(?<!and)(?<!then) (?=(?:play |(?:reduce|set|lower) (?:spotify|chrome) |start a \d))", " then ", raw, flags=re.I)
+    return any(has_blocked_clause(clause) for clause in _CLAUSE_SPLIT.split(raw) if clause.strip())
 
 
 def requested(text):
@@ -69,7 +98,7 @@ def compile_step(part, box):
         seconds = int(m[1])*{"s":1,"m":60,"h":3600}[m[2][0]]
         if 1 <= seconds <= 86400:
             return Step("timer",{"seconds":seconds},f"Set timer for {seconds} seconds" if seconds % 60 else f"Set timer for {seconds//60} min")
-    m = re.fullmatch(r"(?:(?:reduce|lower|set|turn|change) )?(?:the )?(spotify|chrome|vlc|discord|firefox|edge)(?:'s)? (?:volume )?(?:down )?to (\d{1,3})(?:%| percent)?",part)
+    m = re.fullmatch(rf"(?:(?:reduce|lower|set|turn|change) )?(?:the )?({_MIXER_APP_RE})(?:'s)? (?:volume )?(?:down )?to (\d{{1,3}})(?:%| percent)?", part)
     if m and int(m[2]) <= 100:
         return Step("mixer",dict(app=m[1],action="set",percent=int(m[2])),f"Set {m[1]} volume to {m[2]}%")
     if part in ("list tabs","list chrome tabs","show tabs","show chrome tabs"):
@@ -115,7 +144,7 @@ def compile_plan(parts,box):
     steps=[]
     implied=task_context.Targets()
     for part in parts:
-        if not isinstance(part,str) or not 1 <= len(part) <= 160 or re.search(BLOCK,part,re.I):
+        if not isinstance(part, str) or not 1 <= len(part) <= 160 or has_blocked_clause(part):
             raise ValueError
         if steps and steps[-1].label.startswith("open ") and normalize(part) in planner.TARGETS:
             part="open "+part
@@ -146,7 +175,7 @@ def compile_plan(parts,box):
 def propose(text,box,cancel):
     if re.search(r"(?<!\d)(?:10[1-9]|1[1-9]\d|[2-9]\d\d|\d{4,})\s*(?:%|percent)",text,re.I):
         raise ValueError
-    if len(text)>450 or re.search(BLOCK,text,re.I):
+    if len(text) > 450 or has_blocked_request(text):
         raise ValueError
     raw=re.sub(r"^(?:hey gwen[, ]+)?(?:(?:plan|agent)[: ]+)?","",text.strip(),flags=re.I)
     raw=re.sub(r"[,;]\s*(?:(?:and )?then |and )?"," then ",raw,flags=re.I)
@@ -170,7 +199,7 @@ def propose(text,box,cancel):
 
 
 def validate_proposal(proposed,text,box,minimum=1):
-    if re.search(BLOCK,text,re.I) or not isinstance(proposed,list) or len(proposed)<minimum:
+    if has_blocked_request(text) or not isinstance(proposed, list) or len(proposed) < minimum:
         raise ValueError
     if any(not isinstance(p,str) or normalize(p).startswith(("activate ","open my coding project")) for p in proposed):
         raise ValueError
@@ -313,7 +342,7 @@ def perform(step,box,cancel,approve,notify):
 def model_steps(calls,text,box):
     """Validate a whole Jarvis tool turn before dispatching even its first call."""
     import jsonschema
-    if re.search(BLOCK,text,re.I) or not 1<=len(calls)<=LIMIT:
+    if has_blocked_request(text) or not 1 <= len(calls) <= LIMIT:
         raise ValueError
     steps=[]
     for call in calls:

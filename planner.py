@@ -7,6 +7,7 @@ import subprocess
 import time
 import threading
 import queue
+from app_registry import PLANNER_TARGETS as TARGETS
 from tools_gwen import ROOT, normalize
 import windows_agent as desktop
 
@@ -14,8 +15,6 @@ session_key = None
 HOST = desktop.ENGINE / "host/Scripts/python.exe"
 SOURCE = desktop.ENGINE / "ufo-src"
 MODEL = ROOT / ".runtime/qwen-1.5b.gguf"
-TARGETS = ("notepad", "chrome", "file explorer", "paint", "settings", "vs code",
-           "spotify", "calculator", "intellij", "brave", "microsoft edge")
 COMMANDS = {"list apps": ("list", "")}
 for name in TARGETS:
     for verb in ("open", "focus", "check"):

@@ -30,9 +30,9 @@ This diagram summarizes the common paths. Single commands have their own checks 
 
 | Responsibility | Entry points and constraints |
 |---|---|
-| Desktop shell | [Start-GWEN.cmd](Start-GWEN.cmd) runs the virtual environment's pythonw. [gwen.py](gwen.py) owns the Qt event loop, tray, notch, reviews and command dispatch. [desktop.py](desktop.py) owns chat, model selection and account dialogs. Closing chat hides it. Quit from the tray to end the process. |
+| Desktop shell | [Start-GWEN.cmd](Start-GWEN.cmd) runs the virtual environment's pythonw. [gwen.py](gwen.py) owns the Qt event loop, tray, notch controller, reviews and signal wiring. [notch_visuals.py](notch_visuals.py) and [pearl_notch.py](pearl_notch.py) own notch painting and icons. [desktop.py](desktop.py) owns chat, model selection, calculator and account dialogs, delegating custom Spider-Verse widgets to [chat_widgets.py](chat_widgets.py). Closing chat hides it. Quit from the tray to end the process. |
 | Speech | [core.py](core.py) runs local Vosk wake detection, faster-whisper English transcription on CPU and Windows System.Speech output with a female voice preference. Typed requests bypass recognition. |
-| Routing | Start at Notch.run_command in [gwen.py](gwen.py). Calculator has a special path. After context resolution, compound plans precede integrations, Windows tools, media, desktop inspection, shortcuts and chat. Background threads return through Qt signals. The originating surface controls where progress and replies appear. |
+| Routing & app registry | [app_registry.py](app_registry.py) is the single source of truth for launch targets, aliases, managed processes, display names and media apps. [command_router.py](command_router.py) centralizes strict dispatch precedence and async execution; [gwen.py](gwen.py) `Notch.run_command` delegates to it. Calculator has a special path. After context resolution, compound plans precede integrations, Windows tools, media, desktop inspection, shortcuts and chat. Background threads return through Qt signals. The originating surface controls where progress and replies appear. |
 | Models | [ai_settings.py](ai_settings.py) maps each provider to its model ID, base URL and request options. [brain.py](brain.py) handles conversation and bounded offline suggestions. [jarvis_tools/cloud.py](jarvis_tools/cloud.py) handles streaming, model tool calls and batch handoff. |
 | Planning | [agent_tasks.py](agent_tasks.py) compiles recognized chains, validates proposed steps and runs reviewed batches. [planner.py](planner.py) manages a reusable subprocess. [planner_worker.py](planner_worker.py) generates JSON for the selected provider. Exact chains can skip inference. |
 | Windows | [windows_agent.py](windows_agent.py) inspects recognized windows with UFO and Win32 in an isolated worker. [tools_gwen.py](tools_gwen.py) handles aliases, installed shortcuts and searches. [tool_bridge.py](tool_bridge.py) filters the upstream registry, validates arguments and handles tool-specific approvals. |
@@ -71,4 +71,12 @@ Chrome uses the pinned Jarvis Control extension and a loopback WebSocket on port
 
 ## Relocation and notch
 
-The launcher resolves its own directory. Repoint pyvenv.cfg and activation paths for .venv, .runtime/phase1/host and .runtime/phase1/venv after moving. Check sys.base_prefix in each. Use the same Windows account for DPAPI and load the unpacked extension from the new checkout. The notch in gwen.py paints the pearl surface, animated crest, microphone halo and waveform. It measures wrapped text at the label width, leaving room for thinking dots.
+The launcher resolves its own directory. Repoint pyvenv.cfg and activation paths for .venv, .runtime/phase1/host and .runtime/phase1/venv after moving. Check sys.base_prefix in each. Use the same Windows account for DPAPI and load the unpacked extension from the new checkout. Classic notch painting lives in [notch_visuals.py](notch_visuals.py) (pearl surface, animated crest, microphone halo and waveform) while [gwen.py](gwen.py) measures wrapped text and owns the controller.
+
+## Pearl V2 rendering
+
+pearl_notch.py paints the floating pill and lays out existing controls. The tray checkbox uses .runtime/notch-classic as an opt-out. During visible spoken replies the existing pycaw dependency reads a scalar peak from the default Windows output, which may include other apps. No audio samples are stored. When Windows denies metering, the animation uses a timed pulse. The original GlassPanel rendering remains available.
+
+## Desktop artwork
+
+Chat loads its local skyline once and uses a cropped source rectangle with a contrast gradient at paint time. ComicBubble still owns message styling. At zero expansion the Pearl shell uses the Antigravity panel painter with rounded bounds, the original wordmark and the miniature crest. Expanded Pearl rendering and the classic tray option remain separate.

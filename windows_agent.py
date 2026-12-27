@@ -10,35 +10,20 @@ import subprocess
 import sys
 import time
 
-from tools_gwen import ALIASES, ROOT, local, normalize
+from app_registry import (
+    APP_ALIASES as ALIASES,
+    DISPLAY_NAMES as NAMES,
+    MANAGED_PROCESSES as APPS,
+    PRODUCT_LABELS as PRODUCTS,
+    ROOT,
+    display_name,
+)
+from tools_gwen import local, normalize
 
 ENGINE = ROOT / ".runtime/phase1"
 PYTHON = ENGINE / "venv/Scripts/python.exe"
 INSPECTOR = ENGINE / "ufo-src/ufo/automator/ui_control/inspector.py"
 DIGEST = "eb180763dd14948691bfeeff470fba3facd7b1c4bb3ea1b52086070cbcd87bb6"
-APPS = {
-    "notepad": "notepad.exe", "spotify": "spotify.exe", "chrome": "chrome.exe",
-    "vs code": "code.exe", "paint": "mspaint.exe", "settings": "systemsettings.exe",
-    "calculator": "calculatorapp.exe", "file explorer": "explorer.exe",
-    "intellij": "idea64.exe", "microsoft edge": "msedge.exe", "brave": "brave.exe",
-}
-NAMES = {"vs code":"VS Code", "intellij":"IntelliJ", "file explorer":"File Explorer"}
-
-
-# Use known product labels only. Never speak document names or browser tab titles.
-PRODUCTS = {
-    "google chrome":"chrome", "microsoft edge":"microsoft edge",
-    "brave":"brave", "chatgpt":"chatgpt", "visual studio code":"vs code",
-    "intellij idea":"intellij", "spotify":"spotify", "discord":"discord",
-    "whatsapp":"whatsapp", "telegram":"telegram", "telegram desktop":"telegram",
-    "cursor":"cursor", "slack":"slack", "zoom":"zoom", "firefox":"firefox",
-    "mozilla firefox":"firefox", "calculator":"calculator", "settings":"settings",
-    "microsoft teams":"teams", "steam":"steam", "windows terminal":"terminal",
-    "microsoft word":"word", "excel":"excel", "paint":"paint", "notepad":"notepad",
-    "gwen":"gwen", "codex":"codex", "postman":"postman", "docker desktop":"docker",
-}
-NAMES.update({"chatgpt":"ChatGPT", "gwen":"GWEN", "whatsapp":"WhatsApp",
-              "docker":"Docker Desktop", "microsoft edge":"Microsoft Edge"})
 
 
 def identify(cls, exe, title):
@@ -97,7 +82,7 @@ def parse(text):
 
 def verified(task, report):
     verb, name = task
-    title = NAMES.get(name, name.title())
+    title = display_name(name)
     if verb == "list":
         return report.startswith(("Open apps I recognize:", "I don't see any supported"))
     if verb in ("open", "check") and report == f"{title} is open.":
@@ -163,14 +148,11 @@ def desktop_task(verb, name):
                 continue
         return found
 
-    def label(key):
-        return NAMES.get(key, key.title())
-
     found = windows()
     if verb == "list":
-        return ("Open apps I recognize: " + ", ".join(map(label, found)) + "."
+        return ("Open apps I recognize: " + ", ".join(map(display_name, found)) + "."
                 if found else "I don't see any supported app windows.")
-    title = label(name)
+    title = display_name(name)
     if verb == "open" and name not in found:
         result = local("open " + name)
         if not result or not result.startswith("Opening "):

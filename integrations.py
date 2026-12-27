@@ -202,6 +202,16 @@ def playback(client,args,cancel=None):
         if kind=="auto":kind=client._guess_kind(query)
         item=client.find(query,kind)
         if not item:return "No matching Spotify item."
+        if kind=="playlist":
+            # Jarvis can return a short title contained inside the request.
+            # Require the requested phrase in the title, in that direction.
+            def phrase(value):
+                return " ".join(re.findall(r"\w+",value.casefold()))
+            wanted=phrase(query)
+            title=item.get("name") or ""
+            if not (query.strip() and query.strip().casefold()==title.strip().casefold()):
+                if not wanted or f" {wanted} " not in f" {phrase(title)} ":
+                    return "No matching Spotify item."
         expected=item["uri"]
         body={"uris":[expected]} if kind=="track" else {"context_uri":expected}
         if cancel is not None and cancel.is_set():return "Stopped."
