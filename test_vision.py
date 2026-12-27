@@ -18,11 +18,21 @@ class VisionTests(unittest.TestCase):
         self.tmp = self.enterContext(tempfile.TemporaryDirectory())
         self.opt_in = Path(self.tmp) / "vision.enabled"
         self.enterContext(patch.object(vision, "OPT_IN", self.opt_in))
-        self.enterContext(patch.object(planner, "session_key", "sk-or-v1-" + "x" * 30))
+        self.enterContext(patch.object(planner, "session_key", "gsk_" + "x" * 30))
         self.enterContext(patch.dict(os.environ, {"GWEN_PROVIDER": "groq"}, clear=False))
         self.stop = threading.Event()
         self.approve = Mock(return_value=True)
         self.progress = Mock()
+
+    def test_wrong_provider_key_rejected_before_capture(self):
+        vision.set_enabled(True)
+        with patch.object(planner, "session_key", "sk-or-" + "x" * 30), \
+             patch.object(vision, "capture_window") as capture, patch("requests.post") as post:
+            reply = vision.run({}, self.approve, self.stop, self.progress)
+        self.assertIn("needs an API key", reply)
+        self.approve.assert_not_called()
+        capture.assert_not_called()
+        post.assert_not_called()
 
     def test_guardrails(self):
         for title in ("HDFC Bank", "Personal Banking", "Passwords - Chrome"):
@@ -153,8 +163,8 @@ class VisionTests(unittest.TestCase):
             steps = self.approve.call_args.args[0]
             joined = "\n".join(steps)
             self.assertIn("README.md - Visual Studio Code", joined)
-            self.assertIn("Groq Llama 4 Scout Vision", joined)
-            self.assertIn("meta-llama/llama-4-scout-17b-16e-instruct", joined)
+            self.assertIn("Groq Qwen 3.8 27B Vision", joined)
+            self.assertIn("qwen/qwen3.8-27b", joined)
             cap.assert_not_called()
             post.assert_not_called()
 
@@ -199,7 +209,10 @@ class VisionTests(unittest.TestCase):
         req = post.call_args
         self.assertEqual(req.args[0], "https://api.groq.com/openai/v1/chat/completions")
         self.assertFalse(req.kwargs["allow_redirects"])
-        self.assertEqual(req.kwargs["json"]["model"], "meta-llama/llama-4-scout-17b-16e-instruct")
+        self.assertEqual(req.kwargs["json"]["model"], "qwen/qwen3.8-27b")
+        self.assertEqual(req.kwargs["json"]["reasoning_effort"], "none")
+        self.assertEqual(req.kwargs["json"]["max_completion_tokens"], 512)
+        self.assertEqual(req.kwargs["headers"]["Authorization"], "Bearer " + planner.session_key)
         user_content = req.kwargs["json"]["messages"][1]["content"]
         self.assertTrue(user_content[1]["image_url"]["url"].startswith("data:image/jpeg;base64,"))
 

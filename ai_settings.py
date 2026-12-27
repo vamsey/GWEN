@@ -17,7 +17,7 @@ PROVIDERS = {
 
 # Vision-capable endpoints paired with existing encrypted keys. No silent cloud fallback.
 VISION_MODELS = {
-    "groq": ("Groq Llama 4 Scout Vision", "meta-llama/llama-4-scout-17b-16e-instruct", "https://api.groq.com/openai/v1"),
+    "groq": ("Groq Qwen 3.8 27B Vision", "qwen/qwen3.8-27b", "https://api.groq.com/openai/v1"),
 }
 
 

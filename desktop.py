@@ -135,6 +135,7 @@ class Chat(QWidget):
         self.stop_task.setEnabled(False)
         menu.addAction("Hide chat", self.hide)
         menu.addAction("AI mode and models", self.choose_mode)
+        menu.addAction(ai_settings.VISION_MODELS["groq"][0] + " setup...", self.setup_groq_vision)
         self.vision_action = menu.addAction("Screen vision (opt-in)")
         self.vision_action.setCheckable(True)
         import vision
@@ -355,6 +356,25 @@ class Chat(QWidget):
             (integrations.DATA / "chrome.enabled").touch()
             self.submit("chrome status")
 
+    def setup_groq_vision(self):
+        if self.n.thinking:
+            QMessageBox.information(self, "GWEN", "Wait for the current task to finish.")
+            return
+        replace = False
+        if ai_settings.key_path("groq").exists():
+            choice = QMessageBox(self)
+            choice.setWindowTitle(ai_settings.VISION_MODELS["groq"][0])
+            choice.setText("Groq GPT-OSS chat and Qwen vision share one encrypted key. "
+                           "Select Groq for both. Screen vision still requires separate opt-in and approval.")
+            reuse = choice.addButton("Use saved key", QMessageBox.AcceptRole)
+            change = choice.addButton("Replace key...", QMessageBox.ActionRole)
+            choice.setDefaultButton(choice.addButton(QMessageBox.Cancel))
+            choice.exec()
+            if choice.clickedButton() not in (reuse, change):
+                return
+            replace = choice.clickedButton() == change
+        self.switch_mode(True, replace, "groq")
+
     def toggle_vision(self, enabled):
         import vision
 
@@ -416,9 +436,15 @@ class Chat(QWidget):
                     "QInputDialog {background:#FFF9FC;} QLabel,QLineEdit,QPushButton {color:#20142E;} "
                     "QLineEdit,QPushButton {background:white;border:1.3px solid #20142E;border-radius:10px;padding:8px;}"
                 )
+                disclosure = ""
+                if provider == "groq":
+                    disclosure = (
+                        "This key also covers " + ai_settings.VISION_MODELS["groq"][0] + ".\n"
+                        "Screen vision requires separate opt-in and approval for each image.\n"
+                    )
                 dialog.setLabelText(
                     f"{label} receives up to four prior chat exchanges and planning text. Charges may apply.\n"
-                    f"Get a key at {site}\nSave encrypted for this Windows account and select this model."
+                    f"{disclosure}Get a key at {site}\nSave encrypted for this Windows account and select this model."
                 )
                 dialog.setTextEchoMode(QLineEdit.Password)
                 dialog.setTextValue("")

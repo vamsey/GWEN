@@ -45,8 +45,11 @@ Note: Inside sandboxed terminals (`Low` integrity), WinRT media sessions, `pycaw
 ## 5. Cross-Agent Change Log
 Append a short entry here whenever switching between Codex and Antigravity.
 
+### Codex — Groq vision setup
+- Use Groq Qwen 3.8 27B for approved window images and GPT-OSS 120B for Groq chat. The setup menu shares the encrypted Groq key. The local 2B trial was stopped at user request. Leave Ollama stopped. Live vision acceptance is pending.
+
 ### Codex — Phase 4 routing priority
-- Added the structured-control requirement and browser acceptance cases in PHASE_4_CHECKLIST.md. Test local 2B vision independently while Phase 3 remains open.
+- Added the structured-control requirement and browser acceptance cases in PHASE_4_CHECKLIST.md. Keep Phase 3 acceptance open.
 
 ### Through `eacc6e0` (Codex)
 - Built Phases 1 & 3 core: Windows 11 desktop shell, Vosk + Whisper + TTS, pinned UFO inspector & host planner, pinned Jarvis registry & Chrome extension, Spotify OAuth + verified playback, DPAPI encrypted keys/facts/routines, 8-step cross-app planner, session follow-ups, bounded opaque-index recovery, paired Groq/OpenRouter benchmark, Pearl V2 notch, skyline chat, and Spotify playlist exact-title guard.

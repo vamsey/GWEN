@@ -18,7 +18,7 @@ Use this file as the shared task list for Codex and Antigravity. Work in order f
 | 👁️ Screen understanding | Groq Qwen 3.8 27B |
 | 💻 Coding and complex reasoning | DeepSeek V4.1 Flash |
 | 🔄 Alternative reasoning | Direct DeepSeek |
-| 🔒 Offline vision | Ollama Qwen3-VL 2B trial, 4B comparison |
+| 🔒 Offline vision | Deferred on this laptop |
 | 📴 Offline reasoning | Existing local Qwen |
 | 🖱️ Computer interaction | Microsoft UFO + Jarvis + Win32 |
 
@@ -48,12 +48,12 @@ For each borrowed capability, record its source revision and license, check for 
 |---|---|---|
 | Direct commands | Local GWEN router, Jarvis and UFO | Use a verified structured result first. Skip model calls when sufficient. |
 | Cloud visual interpretation | Groq `qwen/qwen3.8-27b` (preview) | Test image comprehension, small text, control selection and abstention. Require explicit destination approval. |
-| Offline visual interpretation | Ollama `qwen3-vl:2b` and `qwen3-vl:4b` | Measure RAM, startup and latency on the Windows laptop. Try 8B only if resources permit. Never route offline requests to cloud. |
+| Offline visual interpretation | Ollama `qwen3-vl:2b` and `qwen3-vl:4b` | Local trial stopped by user. Leave Ollama stopped and skip further local benchmarks unless requested. Never route offline requests to cloud. |
 | Planning and recovery | Groq GPT-OSS 120B, OpenRouter DeepSeek V4.1 Flash or direct DeepSeek | Respect the selected text provider. Send only approved, minimal observations. Never forward a screenshot automatically. |
 | Offline text | Existing local Qwen chat and planner | Keep available independently of Ollama. Ask for clarification if the plan fails validation. |
 | Execution | GWEN's validated tools | Models propose. Local code checks scope, permissions, action arguments and results. |
 
-- [ ] **M1** Replace the legacy Groq Scout vision ID and its mocked expectations after Phase 3. Verify account access, image support, billing and rate limits before a live call. Keep Gemini Flash excluded. Do not silently substitute a model if preview access changes.
+- [ ] **M1** Groq Qwen 3.8 27B is wired and tested with mocks. After Phase 3 acceptance, verify the live route. Verify account access, image support, billing and rate limits before a live call. Keep Gemini Flash excluded. Do not silently substitute a model if preview access changes.
 - [ ] **M2** Compare Qwen 3.8 instruct mode for quick observations and thinking mode for difficult interpretation. Use a second planner only if the task needs it. Compare end-to-end success and cost against a single call.
 - [ ] **M3** Benchmark both vision candidates against local OCR and accessibility on the same 30 synthetic scenes, five each for text, forms, IDE errors, browser controls, ambiguous targets and sensitive content. Include varied scaling and repeat each scene three times.
 - [ ] **M4** Record exact-text accuracy, correct target, correct refusal, invalid JSON, median and p95 latency, peak memory, tokens and cost per completed task. Reject any unapproved capture, send or action. Publish results and choose defaults before rollout.

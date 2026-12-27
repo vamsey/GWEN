@@ -336,6 +336,17 @@ def capture_window(hwnd: int, *, max_side: int = MAX_IMAGE_SIDE) -> bytes:
     return buf.getvalue()
 
 
+def _groq_key():
+    key = planner.session_key or os.getenv("GROQ_API_KEY")
+    if key and os.getenv("GWEN_PROVIDER", "").lower() == "groq":
+        try:
+            ai_settings.validate_key(key, "groq")
+            return key
+        except ValueError:
+            pass
+    return None
+
+
 def ask_vision(
     image_bytes: bytes,
     question: str,
@@ -368,14 +379,15 @@ def ask_vision(
             return "Stopped."
         return (response.json().get("message", {}).get("content") or "").strip()
 
-    key = planner.session_key or os.getenv(provider.upper() + "_API_KEY")
+    key = _groq_key() if provider == "groq" else None
     if not key:
         raise VisionError(f"{label} needs an API key. Connect it in the AI mode menu first.")
 
     body = {
         "model": model,
         "temperature": 0.2,
-        "max_tokens": 512,
+        "max_completion_tokens": 512,
+        "reasoning_effort": "none",
         "messages": [
             {"role": "system", "content": SYSTEM_PROMPT},
             {
@@ -425,7 +437,7 @@ def run(
             "(or set GWEN_VISION_MODEL for local Ollama) — GWEN never falls back to cloud silently."
         )
     provider, provider_label, model, _ = target_info
-    if provider != "ollama" and not (planner.session_key or os.getenv(provider.upper() + "_API_KEY")):
+    if provider != "ollama" and not _groq_key():
         return f"{provider_label} needs an API key. Connect it in the AI mode menu first."
 
     try:
