@@ -104,6 +104,7 @@ Try "What's playing?", "pause Spotify", "resume music" or "Spotify volume to 30"
 Windows must grant media session and audio mixer access. Song search is still search only.
 
 Select the header model menu and choose Offline, Groq GPT-OSS 120B, Gemini 3.6 Flash or DeepSeek V4.1 Flash.
+For an OpenRouter key choose **DeepSeek V4.1 Flash via OpenRouter**. GWEN requests deepseek/deepseek-v4.1-flash for both chat and planning. The direct DeepSeek option uses a separate key.
 Enter keys only in the masked dialog. Manage each key under API keys.
 Groq uses openai/gpt-oss-120b, Gemini uses gemini-3.6-flash and DeepSeek uses the rolling deepseek-flash alias.
 The selected provider handles streaming chat and model planning. No automatic fallback to another provider.

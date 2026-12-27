@@ -12,6 +12,7 @@ CHAT = PLAN
 PROVIDERS = {
     "groq": ("Groq GPT-OSS 120B", PLAN, "https://api.groq.com/openai/v1", "console.groq.com/keys"),
     "gemini": ("Gemini 3.6 Flash", "gemini-3.6-flash", "https://generativelanguage.googleapis.com/v1beta/openai", "aistudio.google.com/apikey"),
+    "openrouter": ("DeepSeek V4.1 Flash via OpenRouter", "deepseek/deepseek-v4.1-flash", "https://openrouter.ai/api/v1", "openrouter.ai/settings/keys"),
     "deepseek": ("DeepSeek V4.1 Flash", "deepseek-flash", "https://api.deepseek.com", "platform.deepseek.com/api_keys"),
 }
 
@@ -36,11 +37,19 @@ def write(path, data):
     temp.replace(path)
 
 
-def save(key, provider="groq"):
+def validate_key(key, provider):
+    if key.startswith("sk-or-") and provider!="openrouter":
+        raise ValueError("Choose DeepSeek V4.1 Flash via OpenRouter for this key.")
+    if provider=="openrouter" and not key.startswith("sk-or-"):
+        raise ValueError("Enter an OpenRouter API key starting with sk-or-.")
     if len(key)<20 or not key.isascii() or not key.isprintable() or " " in key:
         raise ValueError("Check your API key.")
-    if (provider=="groq") != key.startswith("gsk_") or (provider=="deepseek") != key.startswith("sk-"):
+    if (provider=="groq") != key.startswith("gsk_") or (provider in ("deepseek","openrouter")) != key.startswith("sk-"):
         raise ValueError("Check that your API key matches the selected provider.")
+
+
+def save(key, provider="groq"):
+    validate_key(key,provider)
     encrypted=win32crypt.CryptProtectData(key.encode(),"GWEN "+provider,None,None,None,1)
     write(key_path(provider),encrypted)
 
@@ -57,6 +66,7 @@ def activate(online, remember=True, provider="groq"):
     key=read(provider) if online else None
     if online and not key:
         raise ValueError("Save a key for this provider first.")
+    if online:validate_key(key,provider)
     selected=provider if online else "local"
     with planner.worker.lock:
         if remember:

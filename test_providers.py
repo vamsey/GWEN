@@ -18,9 +18,17 @@ class Providers(unittest.TestCase):
         self.enterContext(patch.object(planner,"session_key",None))
         self.enterContext(patch.dict(os.environ,{}))
         self.keys={p:prefix+"example"*5 for p,prefix in
-                   [("groq","gsk_"),("gemini","AIza"),("deepseek","sk-")]}
+                   [("groq","gsk_"),("gemini","AIza"),("openrouter","sk-or-v1-"),("deepseek","sk-")]}
         for name,key in self.keys.items():
             settings.save(key,name)
+
+    def test_openrouter(self):
+        with self.assertRaises(ValueError):
+            settings.save(self.keys["openrouter"],"deepseek")
+        with self.assertRaises(ValueError):
+            settings.save(self.keys["deepseek"],"openrouter")
+        self.assertEqual(settings.PROVIDERS["openrouter"][1:3],
+                         ("deepseek/deepseek-v4.1-flash","https://openrouter.ai/api/v1"))
 
     def test_restore(self):
         settings.MODE.write_bytes(b"online")
