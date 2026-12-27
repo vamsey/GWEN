@@ -1224,6 +1224,23 @@ class AgentRunner:
                 detail = str(res.get("detail") or res.get("error") or "")
                 source = str(res.get("source") or "")
 
+                # S5: If emergency stop fired while this step was in flight, report it honestly as unverified and halt.
+                if self.cancel.is_set():
+                    report.unverified.append(
+                        StepOutcome(
+                            step.id,
+                            step.label,
+                            step.kind,
+                            "unverified",
+                            "Interrupted while in-flight; outcome unconfirmed.",
+                            source,
+                            False,
+                        )
+                    )
+                    report.status = RunStatus.STOPPED
+                    report.stop_reason = "Emergency stop triggered during in-flight step."
+                    break
+
                 if ok and verified:
                     completed_ids.add(step.id)
                     usage.consecutive_failures = 0

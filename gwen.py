@@ -166,8 +166,11 @@ class Notch(QWidget):
             btn.setCursor(Qt.PointingHandCursor)
 
     def _build_state(self):
+        import safety_guard
         self.desktop_stop = threading.Event()
         self.agent_pause = threading.Event()
+        self._run_tracker = safety_guard.RunTracker()
+        self._active_run_id = 0
         self.brain = Brain()
         self.suggestion = None
         self.thinking = False
@@ -187,6 +190,44 @@ class Notch(QWidget):
         self.timer_notice.connect(lambda text: self.tray.showMessage("GWEN", text))
 
         self.chat = Chat(self)
+        self._revoke_shortcut = QShortcut(QKeySequence("Ctrl+Shift+X"), self)
+        self._revoke_shortcut.activated.connect(lambda: self.emergency_stop_and_revoke("hotkey"))
+        self._safety_registered = safety_guard.register_session_and_hotkey(int(self.winId()))
+
+    def _reset_after_cancel(self, message):
+        if self.thinking:
+            self.finish(message, "", False)
+
+    def emergency_stop_and_revoke(self, reason="user_revoke"):
+        import safety_guard
+        self._run_tracker.cancel()
+        safety_guard.revoke_all_capture(
+            stop_event=self.desktop_stop,
+            pause_event=self.agent_pause,
+            cache=getattr(self.brain.targets, "observations", None),
+            reason=reason,
+        )
+        if hasattr(self, "chat"):
+            self.chat.sync_vision_state()
+        self._reset_after_cancel(f"Stopped and revoked screen vision ({reason}).")
+        if hasattr(self, "tray"):
+            self.tray.showMessage("GWEN", f"Stopped and revoked screen vision ({reason}).")
+
+    def nativeEvent(self, eventType, message):
+        try:
+            if eventType == b"windows_generic_MSG" and message:
+                from ctypes import wintypes
+                import safety_guard
+                msg = ctypes.cast(int(message), ctypes.POINTER(wintypes.MSG)).contents
+                if msg.message == safety_guard.WM_HOTKEY and msg.wParam == safety_guard.EMERGENCY_HOTKEY_ID:
+                    self.emergency_stop_and_revoke("global_hotkey")
+                    return True, 0
+                reason = safety_guard.should_expire_on_win_message(int(msg.message), int(msg.wParam))
+                if reason:
+                    self.emergency_stop_and_revoke(reason)
+        except Exception:
+            pass
+        return super().nativeEvent(eventType, message)
 
     def toggle_pause(self):
         if not self.thinking:
@@ -201,6 +242,7 @@ class Notch(QWidget):
             self.show_progress("Paused. Choose Resume in menu to continue.")
 
     def stop_desktop_task(self):
+        self._run_tracker.cancel()
         self.desktop_stop.set()
         self.agent_pause.clear()
         try:
@@ -208,12 +250,14 @@ class Notch(QWidget):
             desktop_control.release_held_inputs()
         except Exception:
             pass
+        self._reset_after_cancel("Stopped.")
 
     def _build_tray(self, show_tray):
         self.tray = QSystemTrayIcon(QIcon(str(ASSETS / "gwen.ico")), self)
         self.menu = QMenu(self)
         self.menu.addAction("Open chat", self.chat.reveal)
         self.menu.addAction("Stop desktop task", self.stop_desktop_task)
+        self.menu.addAction("Revoke vision & stop (Ctrl+Alt+F12)", lambda: self.emergency_stop_and_revoke("tray_revoke"))
         self.menu.addAction("Show notch", self.restore_notch)
         self.tray_mic = self.menu.addAction("Microphone", self.toggle)
         self.theme = self.menu.addAction("Use Pearl notch V2")
@@ -622,6 +666,9 @@ class Notch(QWidget):
             if not chat_only:
                 self.reply.setText(route.status_text)
 
+        run_id = self._run_tracker.start()
+        self._active_run_id = run_id
+
         def worker():
             reply, action = command_router.execute_async(
                 route,
@@ -629,12 +676,13 @@ class Notch(QWidget):
                 targets=targets,
                 cancel=self.desktop_stop,
                 pause=self.agent_pause,
-                progress=self.task_progress.emit,
+                progress=lambda msg: self._run_tracker.is_current(run_id) and self.task_progress.emit(msg),
                 approve=self.approve_plan,
                 notify=self.timer_notice.emit,
-                on_fragment=self.fragment.emit,
+                on_fragment=lambda frag: self._run_tracker.is_current(run_id) and self.fragment.emit(frag),
             )
-            self.answered.emit(reply, action, spoken)
+            if self._run_tracker.is_current(run_id):
+                self.answered.emit(reply, action, spoken)
 
         threading.Thread(target=worker, daemon=True).start()
 
@@ -653,6 +701,7 @@ class Notch(QWidget):
         self.finish(message, "", spoken)
 
     def finish(self, message, action, spoken):
+        self._run_tracker.cancel(self._active_run_id)
         self.thinking = False
         self.agent_pause.clear()
         self.body.step_progress = None
@@ -694,6 +743,8 @@ class Notch(QWidget):
             threading.Thread(target=speak_and_reset, daemon=True).start()
 
     def closeEvent(self, event):
+        import safety_guard
+        safety_guard.unregister_session_and_hotkey(int(self.winId()))
         self.body.anim.stop()
         self.stop_desktop_task()
         if self.worker:
@@ -707,7 +758,9 @@ class Notch(QWidget):
 
 
 if __name__ == "__main__":
+    import safety_guard
     logging.basicConfig(filename=str(ROOT / ".runtime" / "gwen.log"), level=logging.INFO)
+    logging.getLogger().addFilter(safety_guard.SensitiveLogFilter())
     ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("GWEN.Desktop")
     app = QApplication(sys.argv)
     app.setQuitOnLastWindowClosed(False)

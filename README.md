@@ -216,3 +216,7 @@ Open the chat menu (**…**) → **Execution mode** (or say *"switch to observe/
 ### Developer & GitHub workflows (Phase 4.5)
 
 With a saved project folder, try *"inspect my coding project"*, *"open my coding project in IntelliJ"* / *"VS Code"*, *"run Maven tests"* / *"run Gradle tests"*, *"git status"*, *"show git branch"*, *"show git diff"*, or *"show commit history"*. `dev_assistant.py` redacts credentials before summarizing Java/Spring diagnostics, uses strictly allowlisted `shell=False` build profiles, previews unified diffs with SHA-guarded rollback, and verifies disposable localhost Spring Boot services through Chrome DOM (zero screenshots). `github_workflow.py` scans for secrets before commits, requires approval for every commit/push, refuses diverged force-pushes, and confirms pushed SHAs with `git ls-remote`.
+
+### Safety controls & emergency revoke (Phase 4.6)
+
+Screen vision and full-display capture remain **off by default**. Whenever enabled, the chat status bar displays the exact scope and destination model. Press **`Ctrl+Alt+F12`** anywhere (or **`Ctrl+Shift+X`** inside GWEN, or **Revoke vision & stop** in the tray / chat menu) to immediately disable all capture flags, clear the observation cache, stop active tasks, discard late replies, and release held inputs. Capture opt-in also expires automatically on Windows sleep, lock, disconnect, or logoff, and log filtering strips image payloads, base64 blobs, and credentials before anything hits disk.

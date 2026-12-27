@@ -26,6 +26,7 @@ Also consult [HANDOFF.md](HANDOFF.md), [ARCHITECTURE.md](ARCHITECTURE.md), and [
 | `browser_control.py` | **Phase 4.3 intelligent origin-bound browser control**: wraps pinned Jarvis Chrome bridge with `TabBinding`, origin/redirect & sensitive/CAPTCHA guards, bounded waits, separate form fill/submit approval, untrusted-data tagging, and zero-vision YouTube search + play first video. |
 | `autonomous_agent.py` | **Phase 4.4 autonomous agent execution**: persisted `OBSERVE`/`ASSIST`/`AGENT` modes (`.runtime/agent-mode`), typed `TypedStep`/`AgentPlan` schemas (max 8 steps, max 2 revisions), verified single-action `AgentRunner`, per-run budgets, pause/resume scope revalidation, emergency stop (`release_held_inputs()`), safe extractive summarizer, and itemized `AgentReport`. |
 | `dev_assistant.py` / `github_workflow.py` | **Phase 4.5 developer & GitHub workflows**: Maven/Gradle/Spring Boot detection, IntelliJ/VS Code launch, secret-redacting diagnostics, allowlisted `shell=False` build profiles, diff preview/apply/rollback, PID-scoped `ManagedService` + zero-vision Chrome localhost check, secret-scanned Git commits, fast-forward-only pushes, and `ls-remote` SHA verification. |
+| `safety_guard.py` | **Phase 4.6 safety & reliability guard**: one-click capture revoke, persistent `vision_activity_badge()`, global `Ctrl+Alt+F12` emergency hotkey, sleep/lock/session-change auto-expiry, `SensitiveLogFilter` scrubbing base64/images/secrets from logs, and `RunTracker` discarding late replies. |
 | `agent_tasks.py` / `recovery.py` / `task_context.py` | 8-step cross-app compiler & validator, clause-aware `has_blocked_clause`/`has_blocked_request`, opaque-index bounded recovery (max 2 revisions), 10-min session target follow-ups, and saved Explorer project folder opening. |
 | `ai_settings.py` / `brain.py` / `planner.py` / `planner_worker.py` | Windows DPAPI per-provider key encryption (`groq`, `groq_vision`, `openrouter`, `deepseek`), local Qwen 0.5B chat & 1.5B planner worker, vision model mapping (`VISION_MODELS`). |
 | `core.py` | Offline Vosk wake-word, CPU `faster-whisper` (`_whisper_model_ready` checks required files), Windows `System.Speech` female TTS. |
@@ -42,7 +43,7 @@ Also consult [HANDOFF.md](HANDOFF.md), [ARCHITECTURE.md](ARCHITECTURE.md), and [
 ## 4. Verification Commands
 Run from `c:\Users\saima\Projects\GWEN` in PowerShell:
 ```powershell
-.\.venv\Scripts\python.exe -m unittest test_providers test_agent_tasks test_jarvis test_bridge test_planner test_integrations test_phase3 test_notch test_hygiene test_vision test_screen_context test_desktop_control test_browser_control test_autonomous_agent test_dev_github
+.\.venv\Scripts\python.exe -m unittest test_providers test_agent_tasks test_jarvis test_bridge test_planner test_integrations test_phase3 test_notch test_hygiene test_vision test_screen_context test_desktop_control test_browser_control test_autonomous_agent test_dev_github test_safety_reliability
 .\.venv\Scripts\python.exe test_modes.py
 .\.venv\Scripts\python.exe checks.py
 ```
@@ -120,6 +121,12 @@ Follow [PHASE_4_CHECKLIST.md](PHASE_4_CHECKLIST.md) for 4.1 through 4.6, model s
 - Wired `dev` routes (`open my coding project in vs code/intellij`, `inspect my coding project`, `run maven/gradle tests`, `git status/branch/diff/log`) into `command_router.py` without altering Phase 1–4.4 routes.
 - Added `test_dev_github.py` (7 tests) and passed live `D7` in `36s` on disposable Spring Boot `3.5.16` Maven repo + bare Git remote (RED → root cause → patch/rollback/reapply preserving unrelated `NOTES.md` → targeted & full GREEN → live Chrome DOM `GWEN-SPRING-OK` with `cap=0`/`vis=0`, tabs `12->12`, PID `4496` stopped → secret block, push denial, approved push `b73d6a4e30`, diverged conflict refusal). Note: `gh` CLI is not installed on this PC.
 - **Next:** Phase 4.6 (`S1–S7` safety/reliability hardening & 3 consecutive successful runs per supported end-to-end scenario).
+
+### Antigravity — Phase 4.6 (`S1–S6` COMPLETE; `S7` 18/18 live runs passing, awaiting user acceptance)
+- Created `safety_guard.py` (one-click `revoke_all_capture()`, persistent `vision_activity_badge()`, global `Ctrl+Alt+F12` hotkey, `WM_POWERBROADCAST`/`WM_WTSSESSION_CHANGE` auto-expiry, `SensitiveLogFilter`, and monotonic `RunTracker`).
+- Hardened `vision.py` (notifications & secret-bearing editors), `autonomous_agent.py` (in-flight stop reported under `report.unverified`), `gwen.py` (hotkey/WTS `nativeEvent`, late-reply discard, `_reset_after_cancel`, tray revoke), and `desktop.py` (menu revoke + persistent vision badge).
+- Added `test_safety_reliability.py` (5 tests covering `S1–S5` + 8 fault modes). Completed **18/18 consecutive live runs (3/3 per supported scenario)** with `cap=0`, `vis=0`, tabs restored `12 -> 12`, and `0` unauthorized actions.
+- **Known remaining limits (documented honestly):** `M2–M4` 30-scene vision benchmark deferred, physical multi-monitor hardware unavailable (mock-verified), `gh` CLI not installed (`git.exe` used directly), exact Notepad Case 4 user-waived. **Awaiting explicit user acceptance to declare Phase 4 complete (no release/tag/ZIP).**
 
 ## 6. Shared execution roadmap for Antigravity and Codex
 

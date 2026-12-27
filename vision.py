@@ -52,6 +52,7 @@ PRIVATE_PROCESSES = frozenset({
     "roboform",
     "tor",
     "firefox-private",
+    "shellexperiencehost",
 })
 
 PRIVATE_TITLE_RE = re.compile(
@@ -61,8 +62,10 @@ PRIVATE_TITLE_RE = re.compile(
     r"inprivate|incognito|private\s+browsing|tor\s+browser|"
     r"sign\s*in|log\s*in|two[- ]factor|2fa|authenticator|otp|"
     r"bank|banking|passwords|passkeys?|netbanking|online\s+banking|bank\s+account|credit\s+card|checkout|payment|billing|"
-    r"api\s*keys?|secret\s*key|recovery\s+codes?|seed\s+phrase|private\s+key|password"
-    r")\b|(?:^|[\s\\/])\.env(?:\b|$)",
+    r"api\s*keys?|secret\s*key|recovery\s+codes?|seed\s+phrase|private\s+key|password|"
+    r"windows\s+notification|action\s+center|new\s+notification|verification\s+code|security\s+alert|"
+    r"secrets\.ya?ml|credentials\.json|application-secret|id_rsa|keychain|vault"
+    r")\b|(?:^|[\s\\/])(?:\.env|\.npmrc|\.pypirc)(?:\b|$)|\.(?:pem|key|dpapi)\b",
     re.I,
 )
 

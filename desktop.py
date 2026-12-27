@@ -154,6 +154,7 @@ class Chat(QWidget):
         import vision
         self.vision_action.setChecked(vision.is_enabled())
         self.vision_action.triggered.connect(self.toggle_vision)
+        menu.addAction("Revoke vision & stop", lambda: self.n.emergency_stop_and_revoke("menu_revoke"))
         menu.addAction("Check permissions", lambda: self.submit("check permissions"))
         menu.addAction("Connect Spotify", self.spotify_setup)
         menu.addAction("Disconnect Spotify", lambda: self.submit("disconnect spotify"))
@@ -347,7 +348,17 @@ class Chat(QWidget):
         self.mode.setIcon(line_icon("M12 9a3 3 0 1 1-.01 0", "#7EE7C3" if cloud else "#C7B5EF"))
         self.mode.setText(label + "  ▾")
         models = ai_settings.PROVIDERS[provider][0] if cloud else "Qwen 0.5B"
-        self.status.setText(models if text in ("Mic off", "Mic on") else models + "   ·   " + text)
+        import safety_guard
+        badge = safety_guard.vision_activity_badge()
+        status_text = models if text in ("Mic off", "Mic on") else models + "   ·   " + text
+        if badge:
+            status_text += "   ·   " + badge
+        self.status.setText(status_text)
+
+    def sync_vision_state(self):
+        import vision
+        self.vision_action.setChecked(vision.is_enabled())
+        self.set_mic(getattr(self, "mic_status", "Mic off"))
 
     def spotify_setup(self):
         import integrations
@@ -442,6 +453,7 @@ class Chat(QWidget):
         except OSError:
             self.vision_action.setChecked(vision.is_enabled())
             QMessageBox.warning(self, "GWEN", "Could not save the Screen vision preference.")
+        self.sync_vision_state()
 
     def choose_mode(self):
         menu = QMenu(self)
