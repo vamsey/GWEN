@@ -188,6 +188,18 @@ def paint(b, crest, flash):
                 height = 2 + (14-i)*strength*(.52+.48*math.sin(phase*2-i*.95)) if active else 2
                 p.setBrush(QColor("#31CED9" if active and i>=count-2 else "#FA368A" if active else "#F8B0CF"))
                 p.drawRoundedRect(QRectF(x-1.2, cy-height/2, 2.4, height), 1.2, 1.2)
+        step_prog = getattr(b, "step_progress", None)
+        if step_prog and step_prog[1] > 0:
+            bar_w = WIDTH - 42
+            ratio = max(0.05, min(1.0, step_prog[0] / step_prog[1]))
+            bar_y = 43.0
+            p.setBrush(QColor(248, 176, 207, 110))
+            p.drawRoundedRect(QRectF(21, bar_y, bar_w, 3.0), 1.5, 1.5)
+            prog_grad = QLinearGradient(21, bar_y, 21 + bar_w, bar_y)
+            prog_grad.setColorAt(0.0, QColor(PINK))
+            prog_grad.setColorAt(1.0, QColor("#31CED9"))
+            p.setBrush(prog_grad)
+            p.drawRoundedRect(QRectF(21, bar_y, bar_w * ratio, 3.0), 1.5, 1.5)
     p.restore()
     rim = QLinearGradient(0,0,w,h)
     for at, color in [(0,PINK),(.42,"#FF91BC"),(.83,PINK),(1,"#FF78B0")]:

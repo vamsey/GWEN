@@ -1,43 +1,53 @@
 """GWEN's local tools. Only predefined destinations or installed shortcuts can run."""
-import os, re, time, threading, logging
+import os
+import re
+import time
+from functools import lru_cache
 from pathlib import Path
 from urllib.parse import quote
-from functools import lru_cache
 
-ROOT = Path(__file__).resolve().parent
-APPS = {
-    "settings":"ms-settings:", "notepad":"notepad.exe", "calculator":"calc.exe",
-    "spotify":"spotify:", "chrome":"chrome.exe", "file explorer":"explorer.exe",
-    "wallpaper":"ms-settings:personalization-background", "themes":"ms-settings:colors",
-    "youtube":"https://www.youtube.com/", "vs code":"vscode://", "paint":"mspaint.exe",
-    "wifi":"ms-settings:network-wifi", "bluetooth":"ms-settings:bluetooth",
-    "sound":"ms-settings:sound", "display":"ms-settings:display",
-    "google":"https://www.google.com/", "gmail":"https://mail.google.com/",
-    "github":"https://github.com/", "chatgpt":"https://chatgpt.com/",
-    "camera":"microsoft.windows.camera:", "photos":"ms-photos:",
-    "clock":"ms-clock:", "store":"ms-windows-store:", "whatsapp":"whatsapp:",
-    "downloads":str(Path.home() / "Downloads"), "documents":str(Path.home() / "Documents")
-}
-ALIASES = {"note pad":"notepad", "you tube":"youtube","v s code":"vs code",
-    "visual studio code":"vs code","vs code editor":"vs code","vscode":"vs code",
-    "spot if i":"spotify","spot a fly":"spotify","spot i fy":"spotify",
-    "spot a fi":"spotify","google chrome":"chrome","browser":"chrome","code editor":"vs code",
-    "windows settings":"settings","explorer":"file explorer","files":"file explorer",
-    "background":"wallpaper","wallpaper settings":"wallpaper","dark mode":"themes",
-    "light mode":"themes","wi fi":"wifi","microsoft store":"store","git hub":"github",
-    "chat gpt":"chatgpt","word":"word","edge":"microsoft edge","power point":"powerpoint"}
+from app_registry import APP_ALIASES as ALIASES
+from app_registry import LAUNCH_TARGETS as APPS
+from app_registry import ROOT
+
+_UNSAFE_SHORTCUT = re.compile(
+    r"uninstall|remove|setup|installer|powershell|command prompt|terminal|"
+    r"administrative tools|python|script|reset|shutdown|restart|repair",
+    re.I,
+)
+
+
 def clean(text):
     return " ".join(text.lower().strip(" .?!").replace(",", " ").split())
+
 
 def key(s):
     return re.sub(r"[^a-z0-9]", "", s.lower())
 
+
+def _walk_links(root: Path):
+    """Yield .lnk files under root, safely skipping directories denied by Windows ACLs."""
+    try:
+        if not root.is_dir():
+            return
+    except OSError:
+        return
+    for current, _, filenames in os.walk(root, onerror=lambda _err: None):
+        for filename in filenames:
+            if filename.lower().endswith(".lnk"):
+                yield Path(current) / filename
+
+
 @lru_cache(maxsize=1)
 def shortcuts():
     found = {}
-    for folder in (Path(os.environ["ProgramData"]), Path.home()/"AppData/Roaming"):
-        for link in (folder/"Microsoft/Windows/Start Menu/Programs").rglob("*.lnk"):
-            if not re.search(r"uninstall|remove|setup|installer|powershell|command prompt|terminal|administrative tools|python|script|reset|shutdown|restart|repair", str(link), re.I):
+    program_data = os.environ.get("ProgramData")
+    roots = [Path.home() / "AppData/Roaming"]
+    if program_data:
+        roots.insert(0, Path(program_data))
+    for folder in roots:
+        for link in _walk_links(folder / "Microsoft/Windows/Start Menu/Programs"):
+            if not _UNSAFE_SHORTCUT.search(str(link)):
                 found[key(link.stem)] = str(link)
     return found
 

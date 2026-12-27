@@ -189,3 +189,8 @@ Denying recovery stops the remaining work. Earlier effects stay in place.
 ## Desktop appearance
 
 Use Ctrl+N for a new chat. The microphone is beside Send. The welcome screen includes Memories, Commands and the notch toggle. For a personal background, place a landscape WebP in `.runtime/skyline.webp` and restart GWEN. Sideways portrait files rotate counterclockwise. The bundled city image is the fallback. Personal wallpaper stays out of Git.
+
+
+## Codex checkpoint
+
+Screen vision remains experimental and off by default pending desktop acceptance. The current OpenRouter and direct DeepSeek modes do not send images. The full roadmap and synchronization procedure are in AGENTS.md.

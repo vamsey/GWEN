@@ -3,6 +3,7 @@ import os
 import re
 import time
 from pathlib import Path
+from app_registry import DESKTOP_MEDIA_APPS, MEDIA_FOLLOWUP_APPS
 from tools_gwen import normalize
 
 
@@ -33,7 +34,7 @@ class Targets:
     def observed(self,tool,args,label="",report=""):
         if tool=="desktop" and label.startswith(("open ","focus ")):
             app=label.partition(" ")[2]
-            self.record(app,app in ("spotify","chrome","vlc","edge","firefox"))
+            self.record(app, app in DESKTOP_MEDIA_APPS)
         elif tool=="store_spotify":
             self.record("spotify",True)
         elif tool=="spotify_play" and report.startswith("Playing "):
@@ -60,7 +61,7 @@ class Targets:
             return window[1]+" "+app
         if volume or mute or playback:
             app=self.target("media") or self.target("app")
-            if app not in ("spotify","chrome","youtube","vlc","discord","edge","firefox"):
+            if app not in MEDIA_FOLLOWUP_APPS:
                 raise Clarify("Which media app do you mean?")
             if playback:
                 if app in ("youtube","chrome"):

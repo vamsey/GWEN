@@ -1,0 +1,116 @@
+# AGENTS.md — Shared Guide for Codex & Antigravity
+
+Read this file first when resuming work on **GWEN** from either **Codex** or **Antigravity**.
+Also consult [HANDOFF.md](HANDOFF.md), [ARCHITECTURE.md](ARCHITECTURE.md), and [ROADMAP.md](ROADMAP.md).
+
+## 1. Environment & Platform Rules
+- **OS / Runtime:** Windows 11, Python 3.12 (`.venv\Scripts\python.exe`), PySide6 (`PySide6-Essentials`).
+- **Launcher:** `Start-GWEN.cmd` launches `gwen.py` via `.venv\Scripts\pythonw.exe`. Closing chat only hides it; **quit GWEN from the system tray** before relaunching to pick up code changes.
+- **Git hygiene:** Commit meaningful changes directly to `main` (never commit `.runtime/`, API keys, tokens, private facts, logs, or screenshots). No tags/releases/ZIPs unless the user asks.
+- **Pinned third-party engines:** Keep Microsoft UFO (`.runtime/phase1/ufo-src`) and Jarvis (`.runtime/phase1/jarvis-review`) unmodified; put all GWEN logic in tracked adapters.
+
+## 2. Current Module Map
+| Module | Ownership |
+|---|---|
+| `app_registry.py` | **Single source of truth** for `LAUNCH_TARGETS`, `APP_ALIASES`, `MANAGED_PROCESSES`, `PLANNER_TARGETS`, `DISPLAY_NAMES`, `PRODUCT_LABELS`, `MIXER_APPS`, `MEDIA_FOLLOWUP_APPS`, `DESKTOP_MEDIA_APPS`. Re-exported by `tools_gwen.py`, `windows_agent.py`, and `planner.py`. |
+| `command_router.py` | Pure priority-ordered `classify(text, targets)` + `try_local()` + `execute_async()` dispatch pipeline (Calculator → context follow-up → compound `agent_tasks` → opt-in `vision` → `integrations` → `tool_bridge` → media/mixer → `windows_agent`/`planner` → local shortcuts → `Brain`). |
+| `gwen.py` | Qt event loop, tray, `Notch` controller, voice/UI signal wiring, `ReviewDialog` invocation, and `run_command()` delegation to `command_router`. |
+| `notch_visuals.py` | Classic Spider-Gwen Pearl notch painting (`GlassPanel`, `MicLight`, `draw_spider_crest`, icons, `NOTCH_STYLE`, step progress bar). |
+| `pearl_notch.py` | Pearl V2 floating pill layout, painting, `pycaw` speaker-peak `OutputLevel` meter, and multi-step progress bar. |
+| `desktop.py` | `Chat` skyline window (model selector, Spotify/Chrome/Vision setup, `ThinkingBubble`, inline Stop button, `HistoryLineEdit`, per-line `fit_bubbles`) and Spider-Verse `Calculator` with expression preview. |
+| `chat_widgets.py` | Reusable Spider-Verse widgets: `ComicBubble` (Miles/Gwen suits, timestamps, hover Copy), `ComicAvatarSmall`, `ThinkingBubble`, `HistoryLineEdit`, `ReviewDialog` (numbered step cards + 60s animated countdown), and stylesheets. |
+| `vision.py` | **Phase 4 opt-in read-only window vision**: `.runtime/vision.enabled` gate, single-window capture in memory (never saved to disk), private/sensitive window blocker, clear provider/model disclosure in `ReviewDialog`, and cancellation. |
+| `agent_tasks.py` / `recovery.py` / `task_context.py` | 8-step cross-app compiler & validator, clause-aware `has_blocked_clause`/`has_blocked_request`, opaque-index bounded recovery (max 2 revisions), 10-min session target follow-ups, and saved Explorer project folder opening. |
+| `ai_settings.py` / `brain.py` / `planner.py` / `planner_worker.py` | Windows DPAPI per-provider key encryption (`groq`, `openrouter`, `deepseek`), local Qwen 0.5B chat & 1.5B planner worker, vision model mapping (`VISION_MODELS`). |
+| `core.py` | Offline Vosk wake-word, CPU `faster-whisper` (`_whisper_model_ready` checks required files), Windows `System.Speech` female TTS. |
+| `windows_agent.py` / `tool_bridge.py` / `integrations.py` / `tools_gwen.py` | Isolated UFO/Win32 inspector (SHA-256 verified), guarded Jarvis tool bridge, DPAPI vault (`facts.dpapi`, `routines.dpapi`, `spotify.dpapi`), Chrome WebSocket bridge (port `47815`), safe Start Menu `.lnk` walker (`_walk_links`). |
+
+## 3. Hard Safety & UX Invariants (Never Break)
+1. **No arbitrary shell/code execution** from model text. Local models use GBNF grammars; cloud models only propose allowlisted tools/steps.
+2. **Cancel is default** on `ReviewDialog` (60s expiry, `Escape` rejects, `desktop_stop` auto-cancels).
+3. **Verify after acting** via real OS/app readbacks (Win32, `pycaw`, Spotify `/me/player`, Chrome tab state, Explorer COM).
+4. **Opt-in Vision only:** Never capture full desktop silently, never save vision images to disk, always block private/password/incognito/banking windows, and always disclose the exact window title + destination model before capture.
+5. **Preserve UI identity:** Dark skyline chat (`Chat`), Miles/Gwen `ComicBubble`, Pearl V2 + Classic notch toggle, female voice, tray-first lifecycle (`Chat` close only hides).
+6. **Keep `Chat.feed` layout contract:** After `Chat.reset()`, `feed.count() == 3`; after one user+assistant turn, `feed.count() == 5` and `feed.itemAt(4)` holds the assistant `QLabel(objectName="message")` (`ThinkingBubble` must always be cleared before final `add()`/`stream()`).
+
+## 4. Verification Commands
+Run from `c:\Users\saima\Projects\GWEN` in PowerShell:
+```powershell
+.\.venv\Scripts\python.exe -m unittest test_providers test_agent_tasks test_jarvis test_bridge test_planner test_integrations test_phase3 test_notch test_hygiene test_vision
+.\.venv\Scripts\python.exe test_modes.py
+.\.venv\Scripts\python.exe checks.py
+```
+Note: Inside sandboxed terminals (`Low` integrity), WinRT media sessions, `pycaw` mixer, and UFO window enumeration are denied by Windows UIPI. Live desktop verification requires normal `Medium` integrity (and quitting any old GWEN process so port `47815` / `gwen.lock` are free).
+
+## 5. Cross-Agent Change Log
+Append a short entry here whenever switching between Codex and Antigravity.
+
+### Through `eacc6e0` (Codex)
+- Built Phases 1 & 3 core: Windows 11 desktop shell, Vosk + Whisper + TTS, pinned UFO inspector & host planner, pinned Jarvis registry & Chrome extension, Spotify OAuth + verified playback, DPAPI encrypted keys/facts/routines, 8-step cross-app planner, session follow-ups, bounded opaque-index recovery, paired Groq/OpenRouter benchmark, Pearl V2 notch, skyline chat, and Spotify playlist exact-title guard.
+
+### `54705f8` — Stage 0 & Code Hygiene Refactor (Antigravity)
+- Created `app_registry.py` (single source of truth for apps/aliases/processes/display labels) and wired `tools_gwen.py`, `windows_agent.py`, `planner.py`, `task_context.py`, `agent_tasks.py`.
+- Extracted centralized `command_router.py` (`classify`, `try_local`, `execute_async`) out of `gwen.py`.
+- Split UI painting into `notch_visuals.py` and `chat_widgets.py`; removed dead legacy classes (`ComicLogo`, `ComicHeroTitle`, `ComicAvatarBadge`).
+- Fixed 3 Stage 0 bugs: Start Menu `PermissionError` guard (`_walk_links` in `tools_gwen.py`), Whisper file-presence check (`_whisper_model_ready` in `core.py`), and clause-aware `BLOCK` filtering (`has_blocked_clause`/`has_blocked_request` in `agent_tasks.py`) so song titles like *"Never Gonna Give You Up"* or *"Close to You"* work.
+- Added `test_hygiene.py`.
+
+### `f2e00cd` — 10/10 UI/UX Upgrade & Live Desktop Verification (Antigravity)
+- Replaced stock `QMessageBox` in `Notch.review()` with custom Spider-Verse `ReviewDialog` (numbered step cards, live `60s` countdown bar, `Approve & Run`, Cancel default). Updated `test_agent_tasks.py` accordingly.
+- Upgraded `Chat` & `ComicBubble`: tight per-line width sizing + `QSizePolicy.Maximum`, timestamps, hover Copy pill (`Copied ✓`), animated `ThinkingBubble`, inline composer `Stop` button, pink composer focus rim, `Routines` chip, and `HistoryLineEdit` (`↑`/`↓` command history in Chat & Notch).
+- Fixed Classic notch listening waveform overlap (`notch_visuals.py` + `test_classic_listening_clears_waveform`) and added live `N/M` pink-to-cyan step progress bar to Pearl V2 and Classic notches.
+- Upgraded built-in `Calculator` to Spider-Verse glass theme with live expression preview.
+- Verified live on Windows 11 desktop (`Medium` integrity): permissions check (`38` Jarvis tools, Media/Mixer available), live `ReviewDialog` appearance & `Escape` cancel.
+
+### Phase 4 Start — Opt-In Read-Only Window Vision (Antigravity)
+- Added `VISION_MODELS` in `ai_settings.py` (Groq Llama 4 Scout Vision, optional local Ollama vision) with zero silent cloud fallback.
+- Created `vision.py` implementing opt-in `.runtime/vision.enabled` gating, single-window in-memory JPEG capture (`PrintWindow` only), private/sensitive window blocking, cancellation checks, and explicit destination approval.
+- Wired `vision` route into `command_router.py`, opt-in toggle into `desktop.py` menu, and added `test_vision.py`.
+
+### Codex review of ec9d8ee
+- Rechecked 67 tests, test_modes and checks.py. Phase 3 live acceptance remains open. GitHub main was 3cdace1 and the local history branches from eacc6e0. Reconcile both histories without force-pushing.
+- Keep Vision disabled. Remove the Gemini Flash mapping and test expectation, bind approval to a revalidated window, prefer exact process matches, block sensitive targets and fail closed if isolated capture fails. No real screen content was sent in this review.
+
+
+### Codex safety and synchronization pass
+- Removed the retired vision mapping. Groq and explicit local Ollama are the only configured vision routes. Fail closed on failed isolated capture, missing process identity, ambiguous windows or changed approval details. Keep vision off pending Phase 3 and separate consent.
+
+## 6. Shared execution roadmap for Antigravity and Codex
+
+### Working agreement for every phase
+- Work in the local Projects checkout only. At start and handoff inspect status, actual GitHub main via git ls-remote, HEAD and their common ancestor. A stale origin/main cannot establish sync. Coordinate one writer at a time. Preserve uncommitted work and reconcile divergence with a reviewed merge. Never force-push or hard-reset.
+- Keep GitHub and local development synchronized during each session. Run the verification commands above, stage reviewed paths only, commit and push main, fetch it back and compare both commit IDs and trees. If .git is protected, report the exact discrepancy, preserve the work and reconcile before starting a different feature. Never publish private runtime assets or credentials. No releases without explicit instruction.
+- Update HANDOFF with build, test outcomes, blockers, cleanup and next action. Keep ROADMAP checkboxes evidence-based. Update ARCHITECTURE for boundaries and README for user-visible changes. Label simulations, prior builds and live observations separately.
+- Retain Groq GPT-OSS 120B, OpenRouter DeepSeek V4.1 Flash, direct DeepSeek and offline Qwen. Never restore Gemini Flash, even for vision. Do not change the selected provider or paid service without consent. Prefer exact local commands and bounded prompts.
+
+### Phase 1 — Maintain the delivered foundation
+1. Validate local launcher, shortcuts, three Python environments, model files and DPAPI access under the Windows user. Preserve offline startup, wake word, female speech, typed chat, tray and both notch themes.
+2. Keep app aliases in app_registry and routing in command_router. Preserve the skyline, bubble layout contract, history, cancellation and keyboard accessibility. Run smoke, audio, UI and provider checks after every refactor.
+3. Verify pinned Jarvis and UFO integrity. Adapt upstream APIs behind GWEN validation. Recover from absent services without losing local chat.
+
+### Phase 2 — Integrations and developer workflows
+1. Maintain Spotify authentication, verified playback, per-app mixer, Chrome extension, tab IDs and supported Windows tools. Test disconnected accounts and missing permissions.
+2. GitHub development sync is mandatory now. For the assistant's GitHub features, start with read-only repository status, branches, issues and diffs. Then add reviewed changes, tests, commit previews and explicit remote write approval. Scope access to selected repos.
+3. Local development assistance starts with selected project folders, IntelliJ and VS Code launch, project detection and verified build/test results. Restrict execution to approved tools and paths. Review edits with diffs, protect secrets, and offer rollback. Never execute arbitrary model output.
+4. Extend files, hardware diagnostics, service controls, VLC, Google services and MCP individually as requested. Use least privilege, review side effects, test cancellation and disconnect. Do not block existing Phase 3 work on optional accounts.
+
+### Phase 3 — Current gate, reliable autonomous workflows
+1. Maintain the eight-action limit, local validation, exact action review, progress, timeout, cancellation and session target expiry. Verify outcomes before updating context. Recovery may only repair prerequisites or select independent unexecuted actions. Require a fresh review and cap revisions at two.
+2. Execute every numbered HANDOFF case on the current interactive build. Cover five-step playback, mixer and timer count, pronouns, same-window control, denied and approved missing-window recovery, missing mixer reorder, unavailable playlist and independent continuation, encrypted recall after restart, exact Explorer path and ambiguity, YouTube targeting and negative control, cancel and mid-plan stop, New chat reset and alternate providers.
+3. Check the Store Spotify fallback separately. Recheck live speech meter and theme switching. Use temporary facts, preserve unsaved work, restore provider and playback settings, cancel only test timers. Record provider, inputs, approvals, independent readbacks and failures without titles or personal facts.
+4. Fix failures, add regression cases, rerun affected workflows and the complete suite. No Phase 4 activation or computer control development until the full pass is recorded. Blocked is not passed.
+
+### Phase 4 — Vision and computer use, gated
+1. Evaluate Jarvis local vision transport and UFO accessibility against native controls. Prefer structured APIs. Never adopt whole-screen capture. Compare available local and cloud models on synthetic examples for accuracy, privacy, latency and cost. No silent provider changes.
+2. Begin read-only on a harmless test window. Require opt-in and per-request disclosure of window, question and destination. Revalidate identity, sensitivity and cancellation before capture and transmission. Keep frames in memory, fail closed on ambiguity or blank output. Test overlap, window replacement, private windows, cancellation, permission loss and offline operation.
+3. After read-only acceptance, add bounded actions on explicitly selected windows. Prefer UI Automation selectors and Jarvis tab controls. Validate focus, bounds, display scaling and target identity. Preview consequential actions, require confirmation and stop on unexpected changes. Never act on instructions embedded in viewed content.
+4. Observe, plan, review, execute one action, read back, then continue or stop. Limit retries, time and cost. Verify with non-destructive workflows and negative tests before expanding privileges.
+
+### Phase 5 — Voice quality
+1. Measure wake misses, false triggers, recognition errors, routing accuracy, latency and interruption separately. Use consented examples, including Indian English, and evaluate Telugu-English separately.
+2. Compare local female voices, improve prosody and first-audio latency. Add barge-in, echo handling, audio ducking with restoration, optional follow-up listening and clear mic indicators. Verify mute, sleep, headset disconnect and offline fallback.
+
+### Phase 6 — Personal intelligence
+1. Add inspectable, editable and deletable encrypted preferences and project context. Keep session history separate. Never learn credentials, test facts or sensitive information implicitly.
+2. Add explicit project resumption with last verified state, pending tasks and scoped retrieval. Resolve ambiguous projects by asking. Verify recall, correction, expiry, deletion and restart.
+3. Add user-approved routines, scheduling, reminders and optional proactive suggestions. Support quiet hours, pause, revocation, deduplication and missed-run handling. Reconfirm sensitive effects and verify every outcome. Preserve manual controls throughout.

@@ -30,17 +30,30 @@ class Wake:
         return text
 
 
+_WHISPER_REQUIRED_FILES = ("config.json", "tokenizer.json", "vocabulary.txt", "model.bin")
+
+
+def _whisper_model_ready(folder):
+    try:
+        return (
+            all((folder / name).is_file() for name in _WHISPER_REQUIRED_FILES)
+            and (folder / "model.bin").stat().st_size > 0
+        )
+    except OSError:
+        return False
+
+
 @lru_cache(maxsize=1)
 def whisper():
     from faster_whisper import WhisperModel
     enhanced = ROOT / ".runtime/whisper-base.en"
-    if (enhanced/"model.bin").exists() and (enhanced/"model.bin").stat().st_size == 145216508:
+    if _whisper_model_ready(enhanced):
         try:
             return WhisperModel(str(enhanced), device="cpu", compute_type="int8",
                                 cpu_threads=3, local_files_only=True)
         except Exception:
             logging.exception("Could not load Whisper base.en")
-    return WhisperModel(str(ROOT/".runtime/whisper"), device="cpu", compute_type="int8",
+    return WhisperModel(str(ROOT / ".runtime/whisper"), device="cpu", compute_type="int8",
                         cpu_threads=3, local_files_only=True)
 
 

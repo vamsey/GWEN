@@ -119,11 +119,12 @@ class AgentTasks(unittest.TestCase):
     def test_ui_review(self):
         import time
         from gwen import QApplication, Notch
-        from PySide6.QtWidgets import QMessageBox
+        from chat_widgets import ReviewDialog
+        from PySide6.QtWidgets import QDialog
         app=QApplication.instance() or QApplication([])
         n=Notch(False)
         n.timer.stop()
-        with patch.object(QMessageBox,"exec",return_value=QMessageBox.Cancel) as dialog, patch.object(agent,"perform") as execute:
+        with patch.object(ReviewDialog,"exec",return_value=QDialog.Rejected) as dialog, patch.object(agent,"perform") as execute:
             n.run_command(EXAMPLE,False,chat_only=True)
             until=time.monotonic()+6
             while n.thinking and time.monotonic()<until:
@@ -133,6 +134,7 @@ class AgentTasks(unittest.TestCase):
             dialog.assert_called_once()
             execute.assert_not_called()
             self.assertFalse(n.chat.stop_task.isEnabled())
+            self.assertFalse(n.chat.stop_btn.isVisible())
         n.close()
 
     def test_missing_youtube(self):

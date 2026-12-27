@@ -1,0 +1,217 @@
+"""Centralized priority-ordered command classification and execution for GWEN.
+
+Separates pure routing decisions from Qt UI state in gwen.py so dispatch
+precedence is explicit, readable, and directly unit-testable.
+"""
+from __future__ import annotations
+
+import logging
+import re
+from dataclasses import dataclass
+from typing import Any, Callable
+
+import agent_tasks
+import integrations
+import planner
+import tool_bridge
+import tools_gwen
+import vision
+import windows_agent
+from jarvis_tools import appvolume, media, router as media_router
+from task_context import Clarify
+
+CALCULATOR_RE = re.compile(
+    r"(?:(?:open(?: up)?|launch|start|run|bring up|show me) )?"
+    r"(?:the |my )?(?:windows )?(?:calculator|calc)(?: app)?"
+)
+DIAGNOSTIC_COMMANDS = frozenset(("check permissions", "windows diagnostics"))
+
+
+@dataclass(frozen=True)
+class Route:
+    """Resolved dispatch decision for a single user request."""
+
+    kind: str
+    text: str
+    payload: Any = None
+    status_text: str = ""
+    cancellable: bool = False
+    use_progress_signal: bool = True
+
+
+def classify(text: str, targets) -> Route:
+    """Classify a user request in strict priority order without side effects.
+
+    Order:
+      1. Calculator fallback path
+      2. Session target follow-up resolution (or clarification prompt)
+      3. Compound cross-app plans (agent_tasks)
+      4. Local integrations (Spotify, Chrome, memories, routines)
+      5. Permissions diagnostics & guarded Windows tools (tool_bridge)
+      6. Windows media sessions & per-app mixer (jarvis_tools)
+      7. Desktop window inspection & legacy planner (windows_agent / planner)
+      8. Local shortcuts or conversational AI fallback (local_or_brain)
+    """
+    normalized = tools_gwen.normalize(text)
+    if CALCULATOR_RE.fullmatch(normalized):
+        return Route(kind="calculator", text=text, status_text="Checking Calculator...")
+
+    try:
+        resolved = targets.resolve(text)
+    except Clarify as exc:
+        return Route(kind="clarify", text=text, payload=str(exc))
+
+    if agent_tasks.requested(resolved):
+        return Route(
+            kind="agent",
+            text=resolved,
+            status_text="Planning actions...",
+            cancellable=True,
+        )
+
+    vision_req = vision.route(resolved)
+    if vision_req:
+        return Route(
+            kind="vision",
+            text=resolved,
+            payload=vision_req,
+            status_text="Checking vision...",
+            cancellable=True,
+        )
+
+    box = tool_bridge.registry()
+    integration_task = integrations.route(resolved, box) if box else None
+    if integration_task:
+        return Route(
+            kind="integration",
+            text=resolved,
+            payload=(integration_task, box),
+            status_text="Working...",
+            cancellable=(integration_task[0] == "routine"),
+        )
+
+    resolved_norm = tools_gwen.normalize(resolved)
+    diagnostic = resolved_norm in DIAGNOSTIC_COMMANDS
+    is_planner_req = planner.requested(resolved)
+    tool_cmd = None if is_planner_req else tool_bridge.route(resolved)
+    if tool_cmd or diagnostic:
+        return Route(
+            kind="tool",
+            text=resolved,
+            payload=(diagnostic, tool_cmd),
+            status_text="Checking Windows...",
+        )
+
+    media_plan = media_router.route(
+        resolved_norm, {"media_control": True, "app_volume": True}
+    )
+    if media_plan and not is_planner_req:
+        return Route(
+            kind="media",
+            text=resolved,
+            payload=media_plan[0],
+            status_text="Checking audio...",
+            use_progress_signal=False,
+        )
+
+    desktop_task = windows_agent.parse(resolved)
+    if desktop_task or is_planner_req:
+        return Route(
+            kind="desktop",
+            text=resolved,
+            payload=(desktop_task, is_planner_req),
+            status_text="Checking Windows...",
+            cancellable=True,
+            use_progress_signal=False,
+        )
+
+    return Route(kind="local_or_brain", text=resolved)
+
+
+def try_local(text: str) -> str | None:
+    """Attempt a direct local shortcut or search synchronously."""
+    try:
+        return tools_gwen.local(text)
+    except OSError:
+        return "Couldn't open that app. Check that it's installed."
+
+
+def execute_async(
+    route: Route,
+    *,
+    brain,
+    targets,
+    cancel,
+    progress: Callable[[str], None],
+    approve: Callable[[list[str]], bool],
+    notify: Callable[[str], None],
+    on_fragment: Callable[[str], None],
+) -> tuple[str, str]:
+    """Execute a background route and return (reply_text, suggested_command)."""
+    kind = route.kind
+
+    if kind == "agent":
+        reply = agent_tasks.run(
+            route.text, cancel, progress, approve, notify, targets=targets
+        )
+        return reply, ""
+
+    if kind == "vision":
+        reply = vision.run(route.payload, approve, cancel, progress)
+        return reply, ""
+
+    if kind == "integration":
+        task, box = route.payload
+        reply = integrations.run(task, box, approve, notify, cancel, progress)
+        targets.observed(task[0], task[1], report=reply)
+        return reply, ""
+
+    if kind == "tool":
+        diagnostic, command = route.payload
+        reply = (
+            tool_bridge.diagnostics()
+            if diagnostic
+            else tool_bridge.run(*command, approve, notify, route.text)
+        )
+        if command and command[0] == "window_action" and reply == "Window updated.":
+            targets.observed(*command, report=reply)
+        return reply, ""
+
+    if kind == "media":
+        tool, params = route.payload
+        try:
+            handler = media.control if tool == "media_control" else appvolume.control
+            ok, reply = handler(**params)
+            if ok:
+                targets.observed(tool, params, report=reply)
+        except Exception as exc:
+            if isinstance(exc, PermissionError) or getattr(exc, "hresult", 0) == -2147024891:
+                reply = (
+                    "Windows denied audio access. Quit GWEN from the tray, "
+                    "then try your desktop shortcut."
+                )
+            else:
+                reply = "I couldn't access the Windows audio session."
+        return reply, ""
+
+    if kind == "desktop":
+        task, is_planner = route.payload
+        message = (
+            planner.run(route.text, cancel, progress, approve)
+            if is_planner
+            else windows_agent.execute(task, cancel)
+        )
+        if not is_planner and windows_agent.verified(task, message):
+            targets.observed("desktop", {}, " ".join(task), message)
+        return message, ""
+
+    if kind == "brain":
+        try:
+            return brain.answer(
+                route.text, on_fragment, approve, notify, cancel, progress
+            )
+        except Exception:
+            logging.exception("Local model failure")
+            return "Local AI unavailable. Type help for offline shortcuts.", ""
+
+    raise ValueError(f"Unsupported async route kind: {kind}")

@@ -2,7 +2,7 @@
 
 **Start here.** Updated 2026-12-27 against [54d2e9c](https://github.com/vamsey/GWEN/commit/54d2e9c). Phase 3 is implemented for the supported actions. **Live acceptance of the latest build is pending.** Start with the user's results or screenshots. Fix failures before starting Phase 4.
 
-Read [ROADMAP.md](ROADMAP.md) for scope, [ARCHITECTURE.md](ARCHITECTURE.md) for code boundaries and [README.md](README.md) for installation. Open only the relevant sections and source files. Check the current Git revision and working changes before editing.
+Read [AGENTS.md](AGENTS.md) (shared Codex/Antigravity guide & changelog), [ROADMAP.md](ROADMAP.md) for scope, [ARCHITECTURE.md](ARCHITECTURE.md) for code boundaries and [README.md](README.md) for installation. Open only the relevant sections and source files. Check the current Git revision and working changes before editing.
 
 ## What the next session needs to know
 
@@ -41,7 +41,7 @@ Check for leftover timers, restore volume and avoid cancelling unrelated timers.
 Run from the configured repository root in PowerShell.
 
 ```powershell
-.\.venv\Scripts\python.exe -m unittest test_providers test_agent_tasks test_jarvis test_bridge test_planner test_integrations test_phase3
+.\.venv\Scripts\python.exe -m unittest test_providers test_agent_tasks test_jarvis test_bridge test_planner test_integrations test_phase3 test_notch test_hygiene test_vision
 .\.venv\Scripts\python.exe test_modes.py
 .\.venv\Scripts\python.exe checks.py
 ```
@@ -94,3 +94,16 @@ Live OpenRouter DeepSeek results (case numbers above)
 ## Skyline desktop update
 
 The user requested a dark wallpaper-based chat while retaining ComicBubble and the expanded Pearl V2 notch. Keep the local .runtime/skyline.webp private. Verified desktop shortcut launch, three window sizes and matching expanded notch imagery. The previous OneDrive project has been recycled and its Recycle Bin record verified. Keep the primary Git metadata limitation and outstanding Phase 3 checks above in mind.
+
+## Stage 0 & code hygiene refactor
+
+Consolidated shared app tables into `app_registry.py`, extracted centralized command routing into `command_router.py`, split custom Qt painting into `notch_visuals.py` and `chat_widgets.py`, removed unused legacy widget classes (`ComicLogo`, `ComicHeroTitle`, `ComicAvatarBadge`), guarded Start Menu shortcut scanning against `PermissionError`, replaced Whisper's hardcoded byte-size check with file validation, and scoped `agent_tasks` blocking so media titles containing words like "never", "close", or "don't" work without weakening destructive/negated command blocks. Added `test_hygiene.py`.
+
+## UI/UX upgrade & Phase 4 read-only vision start
+
+Upgraded UI/UX (`f2e00cd`) with custom Spider-Verse `ReviewDialog`, `ThinkingBubble`, `HistoryLineEdit`, inline `Stop` button, tight per-line `ComicBubble` sizing + timestamps + hover Copy, notch multi-step progress bar, Classic listening waveform fix, and Spider-Verse `Calculator`. Created `AGENTS.md` for Codex/Antigravity continuity. Started Phase 4 with opt-in, read-only single-window vision (`vision.py`, `ai_settings.VISION_MODELS`, chat menu toggle, private-window blocking, explicit destination approval, and `test_vision.py` — 67 unit tests passing).
+
+
+## Codex checkpoint
+
+Phase 3 remains open. Preserve the three local Antigravity commits. Check real GitHub HEAD before syncing. Vision remains off. The retired OpenRouter vision route and desktop-region fallback were removed. Recheck the live matrix before any vision activation.
