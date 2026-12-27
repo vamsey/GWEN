@@ -90,3 +90,7 @@ Live OpenRouter DeepSeek results (case numbers above)
 - 12 OpenRouter 1 and 4 passed. Repeat 6 and offline 1 and 4. Retain the earlier status for 3, 7, 8, 9 and 10. Groq baseline and live speech meter remain pending.
 
 51 unit tests passed after the fix. Settings and checks.py passed on V2 before the fix. Keep Phase 4 gated.
+
+## Skyline desktop update
+
+The user requested a dark wallpaper-based chat while retaining ComicBubble and the expanded Pearl V2 notch. Keep the local .runtime/skyline.webp private. Verified desktop shortcut launch, three window sizes and matching expanded notch imagery. The previous OneDrive project has been recycled and its Recycle Bin record verified. Keep the primary Git metadata limitation and outstanding Phase 3 checks above in mind.

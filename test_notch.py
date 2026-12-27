@@ -26,6 +26,27 @@ class NotchThemes(unittest.TestCase):
         self.n.show()
         self.n.timer.stop()
 
+    def test_skyline_chat_and_closed_brand(self):
+        n=self.n
+        n.shape(0.)
+        self.assertEqual("GWEN", n.logo.text())
+        self.assertTrue(n.mini_crest.isVisible())
+        chat=n.chat
+        chat.show()
+        for size in [(720,510),(960,660),(1366,660)]:
+            chat.resize(*size)
+            QTest.qWait(40)
+            self.assertTrue(chat.intro.isVisible())
+            self.assertTrue(chat.input.parentWidget().rect().contains(chat.mic.geometry()))
+            self.assertFalse(chat.input.geometry().intersects(chat.mic.geometry()))
+            self.assertFalse(chat.send.geometry().intersects(chat.mic.geometry()))
+        chat.add("hi", True)
+        chat.add("Hello!")
+        self.assertFalse(chat.intro.isVisible())
+        chat.new.click()
+        self.assertTrue(chat.intro.isVisible())
+        chat.hide()
+
     def test_theme_and_controls(self):
         n = self.n
         self.assertTrue(n.pearl)

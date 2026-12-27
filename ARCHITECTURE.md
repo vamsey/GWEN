@@ -76,3 +76,7 @@ The launcher resolves its own directory. Repoint pyvenv.cfg and activation paths
 ## Pearl V2 rendering
 
 pearl_notch.py paints the floating pill and lays out existing controls. The tray checkbox uses .runtime/notch-classic as an opt-out. During visible spoken replies the existing pycaw dependency reads a scalar peak from the default Windows output, which may include other apps. No audio samples are stored. When Windows denies metering, the animation uses a timed pulse. The original GlassPanel rendering remains available.
+
+## Desktop artwork
+
+Chat loads its local skyline once and uses a cropped source rectangle with a contrast gradient at paint time. ComicBubble still owns message styling. At zero expansion the Pearl shell uses the Antigravity panel painter with rounded bounds, the original wordmark and the miniature crest. Expanded Pearl rendering and the classic tray option remain separate.

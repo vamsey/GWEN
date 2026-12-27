@@ -1,5 +1,5 @@
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtGui import QPixmap, QPainter, QColor, QIcon, QLinearGradient
+from PySide6.QtGui import QPixmap, QTransform, QPainter, QColor, QIcon, QLinearGradient
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLabel,
     QPushButton, QLineEdit, QScrollArea, QGridLayout, QFrame, QApplication)
 from tools_gwen import ROOT
@@ -27,7 +27,7 @@ def button(text,slot,name=""):
     return b
 
 from PySide6.QtGui import QRadialGradient, QPainterPath, QPen, QPalette, QFont
-from PySide6.QtCore import QPointF, QRectF, QSize
+from PySide6.QtCore import QPoint, QPointF, QRectF, QSize
 from PySide6.QtWidgets import QMenu, QGraphicsDropShadowEffect
 import math
 
@@ -510,30 +510,45 @@ class ComicBubble(QWidget):
 
 
 CHAT_STYLE = """
-QWidget {color:#20142E; font:15px 'Segoe UI';}
-QPushButton {border:1.4px solid #20142E; background:#FFFFFF; color:#20142E;
-    border-radius:16px; padding:0 14px; min-height:34px; font:700 12.5px 'Segoe UI';}
-QPushButton:hover {background:#FFE4F0; color:#C8105C; border-color:#FF287F;}
-QPushButton:pressed {background:#FFD0E6;}
-QPushButton:disabled {color:#A491AB; border-color:#D8C9DE; background:#FBF6FA;}
-QPushButton#more {font:800 15px 'Segoe UI'; padding:0; width:36px; border-radius:16px;}
-QPushButton#more::menu-indicator {image:none; width:0; height:0;}
-QMenu {background:#FFF9FC; border:1.5px solid #20142E; padding:6px;}
-QMenu::item {padding:8px 24px; border-radius:7px; font:600 13px 'Segoe UI'; color:#20142E;}
-QMenu::item:selected {background:#FFE0EE; color:#C8105C;}
-QFrame#bar {background:rgba(255,249,252,238); border-bottom:1.6px solid #20142E;}
-QFrame#composer {background:#FFFFFF; border:1.8px solid #20142E; border-radius:30px;}
-QLineEdit {background:transparent; border:none; color:#20142E; selection-background-color:#FFD6E8;
-    selection-color:#20142E; font:500 15px 'Segoe UI';}
-QPushButton#go {background:qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 #FF3D8E,stop:1 #D91464);
-    color:white; border:1.5px solid #20142E; border-radius:22px; font:700 20px 'Segoe UI'; padding:0;}
-QPushButton#go:disabled {background:#ECC9DA; border-color:#C7ADC0;}
-QPushButton#go:hover {background:qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 #FF5BA0,stop:1 #FF287F);}
+QWidget {color:#FAF8FF; font:15px 'Segoe UI';}
+QPushButton {background:rgba(24,22,41,186); border:1px solid rgba(255,255,255,48);
+    border-radius:16px; padding:0 14px; min-height:34px; font:600 13px 'Segoe UI';}
+QPushButton:hover, QPushButton:focus {background:#40354E; border-color:#FFA6CB;}
+QPushButton:pressed {background:#563B55;}
+QPushButton:disabled {color:#9C94A9;}
+QPushButton#new {background:#FFF3F8;color:#231729;border:none;}
+QPushButton#new:hover {background:#FFBED9;}
+QPushButton#more {padding:0; width:34px; border-radius:17px;}
+QMenu {background:#201E30; border:1px solid #49465A; padding:6px;}
+QMenu::item {padding:8px 24px; border-radius:7px; font:500 13px 'Segoe UI';}
+QMenu::item:selected {background:#443449; color:#FFC3DD;}
+QMenu::item:disabled {color:#9892A9;}
+QMenu::separator {height:1px;background:#433C50;margin:5px 10px;}
+QDialog, QMessageBox, QInputDialog {background:#201E30;}
+QFrame#bar {background:transparent;}
+QFrame#composer {background:rgba(28,26,44,238); border:1px solid rgba(255,255,255,77); border-radius:29px;}
+QLineEdit {background:transparent; border:none; color:white; selection-background-color:#AF376A;
+    selection-color:white; font:15px 'Segoe UI';}
+QPushButton#go {background:#EA307D; border:none; border-radius:21px; padding:0;}
+QPushButton#go:disabled {background:#55415B;}
+QPushButton#go:hover {background:#FF5299;}
 QScrollBar:vertical {width:5px; background:transparent;}
-QScrollBar::handle:vertical {background:rgba(255,40,127,95); border-radius:2.5px;}
-QScrollBar::handle:vertical:hover {background:#FF287F;}
+QScrollBar::handle:vertical {background:rgba(255,255,255,110);border-radius:2px;min-height:22px;}
 QScrollBar::add-line:vertical,QScrollBar::sub-line:vertical{height:0;}
+QScrollBar::add-page:vertical,QScrollBar::sub-page:vertical{background:transparent;}
 """
+
+
+def line_icon(path, color="#FFF5FC"):
+    from PySide6.QtSvg import QSvgRenderer
+    svg = f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="{path}" stroke="{color}" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+    pix = QPixmap(48,48)
+    pix.fill(Qt.transparent)
+    painter = QPainter(pix)
+    QSvgRenderer(svg.encode()).render(painter)
+    painter.end()
+    return QIcon(pix)
+
 
 def lift(widget, blur, dy, color=None):
     shadow = QGraphicsDropShadowEffect(widget)
@@ -550,6 +565,11 @@ class Chat(QWidget):
         self.setMinimumSize(720, 510)
         self.resize(960, 660)
         self.setStyleSheet(CHAT_STYLE)
+        self.sky = QPixmap(str(ROOT / ".runtime" / "skyline.webp"))
+        if self.sky.height() > self.sky.width():
+            self.sky = self.sky.transformed(QTransform().rotate(-90))
+        if self.sky.isNull():
+            self.sky = QPixmap(str(ASSETS / "city.png"))
         self.gwen_icon = QIcon(str(ASSETS/"gwen.ico"))
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
@@ -563,17 +583,21 @@ class Chat(QWidget):
         mark = QLabel()
         mark.setPixmap(self.gwen_icon.pixmap(34, 34))
         nav.addWidget(mark)
-        logo = ComicLogo()
+        logo = QLabel("G W E N")
+        logo.setStyleSheet("font: 800 16px 'Segoe UI';")
         nav.addWidget(logo)
         nav.addStretch()
         self.mode = button("Offline", self.choose_mode)
         self.mode.setAccessibleName("AI mode and models")
         nav.addWidget(self.mode)
         self.mic = button("Mic off", n.toggle)
-        nav.addWidget(self.mic)
-        self.new = button("+  New chat", self.reset)
+        self.new = button("New chat", self.reset, "new")
+        self.new.setIcon(line_icon("M12 5v14M5 12h14", "#24162D"))
+        self.new.setShortcut("Ctrl+N")
+        self.new.setToolTip("New chat (Ctrl+N)")
         nav.addWidget(self.new)
-        more = QPushButton("•••", objectName="more")
+        more = QPushButton(objectName="more")
+        more.setIcon(line_icon("M5 12h.2M12 12h.2M19 12h.2"))
         more.setAccessibleName("More options")
         more.setCursor(Qt.PointingHandCursor)
         menu = QMenu(more)
@@ -591,7 +615,7 @@ class Chat(QWidget):
         menu.addAction("Show commands", lambda: self.submit("Help"))
         menu.addSeparator()
         menu.addAction("Quit GWEN", n.close)
-        more.clicked.connect(lambda: menu.popup(more.mapToGlobal(more.rect().bottomLeft())))
+        more.clicked.connect(lambda: menu.popup(more.mapToGlobal(more.rect().bottomRight()) - QPoint(menu.sizeHint().width(), -6)))
         nav.addWidget(more)
         outer.addWidget(header)
 
@@ -612,34 +636,33 @@ class Chat(QWidget):
         self.feed = QVBoxLayout(content)
         self.feed.setContentsMargins(6, 12, 8, 12)
         self.feed.setSpacing(14)
-        self.feed.addStretch()
+        self.feed.addStretch(1)
 
         self.intro = QWidget()
         hello = QVBoxLayout(self.intro)
         hello.setContentsMargins(0, 0, 0, 0)
         hello.setSpacing(8)
-        hero = ComicAvatarBadge(self.gwen_icon)
-        hello.addWidget(hero, 0, Qt.AlignCenter)
-        welcome = ComicHeroTitle("Hey, I'm Gwen.")
-        hello.addWidget(welcome, 0, Qt.AlignCenter)
+        welcome = QLabel("Hey, I’m Gwen.")
+        welcome.setStyleSheet("font:600 32px 'Segoe UI';color:white;")
+        hello.addWidget(welcome)
         self.hint = QLabel()
-        self.hint.setStyleSheet("color:#6A4E74; font:600 15px 'Segoe UI';")
-        hello.addWidget(self.hint, 0, Qt.AlignCenter)
-        hello.addSpacing(12)
+        self.hint.setStyleSheet("color:#EBE4F2; font:14px 'Segoe UI';")
+        hello.addWidget(self.hint)
+        hello.addSpacing(8)
         suggestions = QHBoxLayout()
-        suggestions.setSpacing(10)
+        suggestions.setSpacing(8)
         self.notch_control = button("Close notch", self.toggle_notch)
-        self.mic_control = button("Mute mic", n.toggle)
-        for btn in (self.notch_control, self.mic_control):
-            lift(btn, 0, 3, QColor(255, 40, 127, 72))
-        cmd_btn = button("Show commands", lambda: self.submit("Help"))
-        lift(cmd_btn, 0, 3, QColor(55, 221, 229, 95))
+        self.notch_control.setIcon(line_icon("M7 8h10a4 4 0 0 1 0 8H7a4 4 0 0 1 0-8Z"))
+        memories = button("Memories", lambda: self.submit("list memories"))
+        memories.setIcon(line_icon("M6 4h12v16l-6-4-6 4Z"))
+        cmd_btn = button("Commands", lambda: self.submit("Help"))
+        cmd_btn.setIcon(line_icon("M4 6l6 6-6 6M12 18h8"))
         suggestions.addWidget(self.notch_control)
-        suggestions.addWidget(self.mic_control)
+        suggestions.addWidget(memories)
         suggestions.addWidget(cmd_btn)
         hello.addLayout(suggestions)
-        self.feed.addWidget(self.intro, 0, Qt.AlignCenter)
-        self.feed.addStretch()
+        self.feed.addWidget(self.intro, 0, Qt.AlignLeft)
+        self.feed.addStretch(0)
         self.scroll.setWidget(content)
         content.setAutoFillBackground(False)
         layout.addWidget(self.scroll, 1)
@@ -648,27 +671,28 @@ class Chat(QWidget):
 
         composer = QFrame(objectName="composer")
         composer.setFixedHeight(62)
-        lift(composer, 0, 4, QColor(255, 40, 127, 68))
+        lift(composer, 18, 5, QColor(0, 0, 0, 95))
         row = QHBoxLayout(composer)
         row.setContentsMargins(22, 0, 9, 0)
         self.input = QLineEdit()
         self.input.setPlaceholderText("Message Gwen…")
         palette = self.input.palette()
-        palette.setColor(QPalette.PlaceholderText, QColor("#8F7396"))
+        palette.setColor(QPalette.PlaceholderText, QColor("#BDB6CD"))
         self.input.setPalette(palette)
         self.input.setMaxLength(450)
         self.input.returnPressed.connect(self.submit)
-        row.addWidget(self.input)
+        row.addWidget(self.input, 1)
+        row.addWidget(self.mic)
         self.send = button("", lambda: self.submit(), "go")
         self.send.setIcon(send_chat_arrow_icon())
         self.send.setIconSize(QSize(18, 18))
         self.send.setAccessibleName("Send message")
-        self.send.setFixedSize(44, 44)
+        self.send.setFixedSize(42, 42)
         row.addWidget(self.send)
         layout.addWidget(composer)
 
         self.status = QLabel()
-        self.status.setStyleSheet("color:#6F5577; font:600 11.5px 'Segoe UI';")
+        self.status.setStyleSheet("color:#D7CCDF; font:500 12px 'Segoe UI';")
         layout.addWidget(self.status, 0, Qt.AlignCenter)
         self.partial = None
         self.set_mic(n.mic.text())
@@ -676,95 +700,35 @@ class Chat(QWidget):
 
     def paintEvent(self, event):
         p = QPainter(self)
-        p.setRenderHint(QPainter.Antialiasing)
-        w, h = self.width(), self.height()
-
-        # Pearl comic paper base
-        base = QLinearGradient(0, 0, w, h)
-        base.setColorAt(0.0, QColor("#FFF9FC"))
-        base.setColorAt(0.5, QColor("#FFF5FA"))
-        base.setColorAt(1.0, QColor("#FBF4FC"))
-        p.fillRect(self.rect(), base)
-
-        # Soft Spider-Verse ambient corner washes (Gwen pink/cyan vs. subtle Miles crimson corner)
-        washes = [
-            (0.06, 0.22, 0.48, SV_SOFT_PINK, 0.56),
-            (0.95, 0.14, 0.40, SV_CYAN, 0.11),
-            (0.96, 0.90, 0.42, SV_MILES_RED, 0.10),
-            (0.04, 0.94, 0.36, QColor("#E2DCFF"), 0.42),
-        ]
-        for rx, ry, rad, col, alpha in washes:
-            g = QRadialGradient(QPointF(rx * w, ry * h), rad * w)
-            g.setColorAt(0.0, _sv_alpha(col, alpha))
-            g.setColorAt(1.0, _sv_alpha(col, 0.0))
-            p.fillRect(self.rect(), g)
-
-        # Ben-Day halftone comic dot matrices tucked cleanly into corners
-        _draw_halftone_cluster(p, w - 12, 82, 16, 12, 11.0, -1, 1, SV_PINK, 0.13, max_r=2.5, cyan_accent=True)
-        _draw_halftone_cluster(p, 12, h - 12, 16, 11, 11.0, 1, -1, SV_PINK, 0.12, max_r=2.4, cyan_accent=True)
-        _draw_halftone_cluster(p, w - 12, h - 12, 11, 8, 10.5, -1, -1, SV_MILES_RED, 0.11, max_r=2.2)
-
-        # Subtle comic-book diagonal speed lines along outer side margins (never behind central text)
-        p.save()
-        for side in (0, 1):
-            for i in range(6):
-                y0 = 110 + i * 74
-                length = 42 + (i % 3) * 20
-                col = SV_CYAN if i % 3 == 1 else (SV_MILES_RED if (side == 1 and i > 3) else SV_PINK)
-                p.setPen(QPen(_sv_alpha(col, 0.13), 1.2, Qt.SolidLine, Qt.RoundCap))
-                if side == 0:
-                    p.drawLine(QPointF(-6, y0), QPointF(length, y0 - length * 0.44))
-                else:
-                    p.drawLine(QPointF(w + 6, y0 + 20), QPointF(w - length, y0 + 20 + length * 0.44))
-        p.restore()
-
-        # Subtle opposing corner spiderwebs (Gwen top-left, Miles bottom-right)
-        draw_radial_web(p, QPointF(0, 68), 118, 6, 84, 6, (0.28, 0.52, 0.76, 1.0), _sv_alpha(SV_PINK, 0.15), 1.05)
-        draw_radial_web(p, QPointF(w, h), 132, 186, 264, 6, (0.28, 0.52, 0.76, 1.0), _sv_alpha(SV_MILES_RED, 0.15), 1.05)
-
-        # Faint graphic-novel angled comic panel divider lines in background
-        p.save()
-        p.setPen(QPen(_sv_alpha(SV_INK, 0.055), 1.2))
-        p.drawLine(QPointF(w * 0.04, 86), QPointF(w * 0.96, 86))
-        p.drawLine(QPointF(18, 92), QPointF(18, h - 18))
-        p.drawLine(QPointF(w - 18, 92), QPointF(w - 18, h - 18))
-        p.drawLine(QPointF(18, h - 18), QPointF(w - 18, h - 18))
-        # Subtle Spider-Verse corner registration ticks
-        p.setPen(QPen(_sv_alpha(SV_CYAN, 0.55), 2.0))
-        p.drawLine(QPointF(18, 92), QPointF(42, 92))
-        p.drawLine(QPointF(18, 92), QPointF(18, 116))
-        p.setPen(QPen(_sv_alpha(SV_MILES_RED, 0.50), 2.0))
-        p.drawLine(QPointF(w - 18, h - 18), QPointF(w - 42, h - 18))
-        p.drawLine(QPointF(w - 18, h - 18), QPointF(w - 18, h - 42))
-        p.restore()
-
-        # Thin pink -> cyan comic accent stripe right beneath the header bar
-        stripe = QLinearGradient(0, 70, w, 70)
-        stripe.setColorAt(0.0, _sv_alpha(SV_PINK, 0.85))
-        stripe.setColorAt(0.5, _sv_alpha(SV_SOFT_PINK, 0.70))
-        stripe.setColorAt(1.0, _sv_alpha(SV_CYAN, 0.85))
-        p.fillRect(QRectF(0, 70, w, 3), stripe)
+        p.fillRect(self.rect(), QColor("#151328"))
+        if not self.sky.isNull():
+            p.setRenderHint(QPainter.SmoothPixmapTransform)
+            w, h = self.width(), self.height()
+            scale = max(w/self.sky.width(), h/self.sky.height())
+            sw, sh = w/scale, h/scale
+            source = QRectF((self.sky.width()-sw)*.5, (self.sky.height()-sh)*.18, sw, sh)
+            p.drawPixmap(QRectF(self.rect()), self.sky, source)
+        shade = QLinearGradient(0, 0, 0, self.height())
+        for y, alpha in [(0,210),(.19,48),(.39,12),(.56,65),(.76,200),(1,251)]:
+            shade.setColorAt(y, QColor(12,10,27,alpha))
+        p.fillRect(self.rect(), shade)
         p.end()
 
     def set_mic(self, text):
         active = text.startswith(("Listening", "Transcribing"))
         self.mic.setText("Mic on" if active else "Mic off")
-        self.mic_control.setText("Mute mic" if active else "Enable mic")
         self.mic.setToolTip("Mute microphone" if active else "Enable microphone")
-        self.mic.setStyleSheet(
-            "background:#E8FFF5; color:#0B7A56; border:1.4px solid #1BBF88;"
-            if active else
-            "background:#FFF0F7; color:#A81A58; border:1.4px solid #20142E;"
-        )
+        self.mic.setIcon(line_icon("M9 5a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0ZM5 10v1a7 7 0 0 0 14 0v-1M12 18v4", "#71ECCA" if active else "#E2D8EE"))
+        self.mic.setStyleSheet("color:#71ECCA;" if active else "")
         self.hint.setText("Say “Hey Gwen” or type a message." if active else "Type a message or turn on the mic to talk.")
         self.mic_status = text
         cloud = os.getenv("GWEN_PROVIDER") in ai_settings.PROVIDERS
         provider = os.getenv("GWEN_PROVIDER", "local")
         label = "Online" if cloud else {"ollama": "Ollama", "remote": "Remote"}.get(provider, "Offline")
+        self.mode.setIcon(line_icon("M12 9a3 3 0 1 1-.01 0", "#7EE7C3" if cloud else "#C7B5EF"))
         self.mode.setText(label + "  ▾")
-        self.mode.setStyleSheet("background:#FFE2EF; color:#A71758; border:1.4px solid #FF287F;" if cloud else "")
         models = ai_settings.PROVIDERS[provider][0] if cloud else "Qwen 0.5B"
-        self.status.setText(models + "   ·   " + text)
+        self.status.setText(models if text in ("Mic off", "Mic on") else models + "   ·   " + text)
 
     def spotify_setup(self):
         import re, integrations
@@ -905,7 +869,6 @@ class Chat(QWidget):
         self.n.brain.history.clear()
         self.input.clear()
         self.n.hide_panel()
-        self.feed.setStretch(2, 1)
         self.intro.show()
         self.hint.show()
 
@@ -918,7 +881,6 @@ class Chat(QWidget):
             self.new.setEnabled(True)
             self.input.setPlaceholderText("Message Gwen…")
             return
-        self.feed.setStretch(2, 0)
         self.intro.hide()
         self.hint.hide()
 

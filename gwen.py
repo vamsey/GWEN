@@ -248,7 +248,7 @@ class GlassPanel(QWidget):
         now = time.monotonic()
         flash_t = max(0.0, min(1.0, (self.flash_until - now) / 1.15)) if self.flash_color else 0.0
 
-        if self.parent().pearl:
+        if self.parent().pearl and t > 0:
             return pearl.paint(self, draw_spider_crest, flash_t)
         painter = QPainter(self)
         painter.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform)
@@ -256,6 +256,9 @@ class GlassPanel(QWidget):
         # Panel bounds sit flush at y=0 (attached to top edge of screen).
         rect = QRectF(0.6, -24, w - 1.2, h + 23.4)
         radius = 19.0 + 5.0 * t
+        if self.parent().pearl:
+            rect = QRectF(.8, .8, w-1.6, h-1.6)
+            radius = h/2 - .8
         shape = QPainterPath()
         shape.addRoundedRect(rect, radius, radius)
 
