@@ -142,7 +142,7 @@ def route(text,box):
     if cmd=="chrome status":return "chrome_status",{}
     m=re.fullmatch(r"(pause|play|resume|mute|unmute) (?:the )?(?:chrome |youtube )?video",cmd)
     if m and ("chrome" in cmd or "youtube" in cmd):
-        return "chrome_video",{"action":"play" if m[1]=="resume" else m[1]}
+        return "chrome_video",{"youtube":"youtube" in cmd,"action":"play" if m[1]=="resume" else m[1]}
     if cmd in ("read this page","read chrome page","read selected text"):
         return "chrome_read",{"what":"selection" if "selected" in cmd else "page"}
     if re.search(r"\btabs?\b|^(?:scroll|reload|refresh) ",cmd):
@@ -161,6 +161,35 @@ def route(text,box):
             return None
         return "spotify_play",{"query":cmd[5:].removesuffix(" on spotify"),"kind":"auto"}
     return None
+
+
+def youtube_tab(tabs):
+    from urllib.parse import urlsplit
+    candidates=[]
+    for tab in tabs:
+        url=urlsplit(tab.get("url") or "")
+        if url.scheme in ("https","http") and url.hostname in ("youtube.com","www.youtube.com","m.youtube.com","music.youtube.com"):
+            candidates.append(tab)
+    return max(candidates,key=lambda t:(bool(t.get("audible")),bool(t.get("active"))),default=None)
+
+
+def youtube_video(bridge,action,cancel):
+    tab=youtube_tab(bridge.call("tabs"))
+    if not tab:
+        return False,"YouTube isn't open in Chrome. No video was changed."
+    if cancel.is_set():
+        return False,"Stopped."
+    def media(command):
+        return bridge.call("run",{"tabId":tab["id"],"fn":"media","args":{"action":command}})
+    if not media(action).get("ok"):
+        return False,"I couldn't control a video in that YouTube tab."
+    if cancel.wait(.3):
+        return False,"Stopped."
+    state=media("status")
+    field="paused" if action in ("pause","play") else "muted"
+    if state.get("ok") and state.get(field)==(action in ("pause","mute")):
+        return True,{"pause":"Video paused.","play":"Video playing.","mute":"Video muted.","unmute":"Video unmuted."}[action]
+    return False,"I couldn't verify YouTube playback."
 
 
 def playback(client,args,cancel=None):
@@ -212,6 +241,10 @@ def run(task,box,approve,notify,cancel,progress):
             bridge=chrome_bridge.get(box.cfg)
             if not bridge.listening:return "Chrome bridge couldn't start. Check local port 47815."
             if not bridge.connected:return "Chrome isn't linked. Choose Chrome setup from the GWEN menu."
+            if name=="chrome_video":
+                if args.get("youtube"):
+                    return youtube_video(bridge,args["action"],cancel)[1]
+                args={"action":args["action"]}
             if name=="chrome_read" and args.get("what")=="selection":
                 data=bridge.call("run",{"fn":"read","args":{"maxChars":8000}})
                 return (data.get("selection") or "No text selected.")[:1200]

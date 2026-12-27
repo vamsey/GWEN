@@ -135,10 +135,21 @@ class AgentTasks(unittest.TestCase):
             self.assertFalse(n.chat.stop_task.isEnabled())
         n.close()
 
+    def test_missing_youtube(self):
+        from jarvis import chrome_bridge
+        with patch.object(chrome_bridge,"get") as get:
+            bridge=get.return_value
+            bridge.call.return_value=[{"title":"YouTube","url":"https://youtube.com.example.org","active":True,"id":1}]
+            result=self.run_plan("switch to youtube tab and pause youtube video")
+            self.assertIn("YouTube isn't open",result)
+            self.assertNotIn("Unverified",result)
+            bridge.call.assert_called_once_with("tabs")
+
     def test_chrome(self):
         from jarvis import chrome_bridge
         with patch.object(chrome_bridge,"get") as get:
             bridge=get.return_value
             tab={"id":17,"title":"YouTube","url":"https://youtube.com","active":False}
-            bridge.call.side_effect=[[tab],{},[dict(tab,active=True)],{"ok":True},{"ok":True,"paused":True}]
+            bridge.call.side_effect=[[tab],{},[dict(tab,active=True)],[tab],{"ok":True},{"ok":True,"paused":True}]
             self.assertIn("Video paused",self.run_plan("switch to youtube tab then pause youtube video"))
+            self.assertEqual(bridge.call.call_args.args[1]["tabId"],17)

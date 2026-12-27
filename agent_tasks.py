@@ -84,7 +84,7 @@ def compile_step(part, box):
         if name=="spotify_play" and args.get("kind")!="liked" and args.get("query"):
             return Step(name,args,"Play on Spotify: "+args["query"]+" ("+args["kind"]+")")
         if name=="chrome_video" and args["action"] in ("pause","play"):
-            return Step(name,args,part+" in the active tab")
+            return Step(name,args,part if args.get("youtube") else part+" in the active tab")
         if name=="spotify_playlist" and args.get("action")=="list":
             return Step(name,args,"List Spotify playlists")
         if name in ("recall","list_memories"):
@@ -252,12 +252,20 @@ def perform(step,box,cancel,approve,notify):
         if name=="chrome_tabs":
             return True,str(box.run(name,args))[:600]
         if name=="tab":
-            tab=find_tab(bridge.call("tabs"),args["name"])
+            tabs=bridge.call("tabs")
+            if args["name"] in ("youtube","you tube"):
+                tab=integrations.youtube_tab(tabs)
+                if not tab:
+                    return False,"YouTube isn't open in Chrome. No video was changed."
+            else:
+                tab=find_tab(tabs,args["name"])
             if tab and not cancel.is_set():
                 bridge.call("activate",{"tabId":tab["id"]})
                 if any(t["id"]==tab["id"] and t["active"] for t in bridge.call("tabs")):
                     return True,"Activated "+args["name"]+" tab."
             return False,"Could not verify the requested tab."
+        if args.get("youtube"):
+            return integrations.youtube_video(bridge,args["action"],cancel)
         def video(action):
             return bridge.call("run",{"fn":"media","args":{"action":action}})
         if video(args["action"]).get("ok") and not cancel.wait(.3):
@@ -331,6 +339,12 @@ def run(text,cancel,progress,approve,notify,*,calls=None):
                 logging.warning("Step %s failed (%s)",step.tool,type(exc).__name__)
                 ok,report=False,f"Could not verify {step.label}."
             reports.append(report)
+            if not ok and report.startswith("YouTube isn't open"):
+                if index<len(steps) and steps[index].tool=="chrome_video":
+                    reports[-1]="YouTube isn't open in Chrome, so there's no video to control."
+                if index+1<len(steps):
+                    reports.append("Remaining steps skipped.")
+                break
             if not ok and not cancel.is_set() and report not in ("Cancelled.","Cancelled recovery."):
                 reports.append("Unverified step: "+step.label+".")
             if not ok:

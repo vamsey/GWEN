@@ -55,7 +55,7 @@ Commit changes to main. Publish releases only on request.
 - [x] Check desktop, media, mixer, timer, Chrome tab and video outcomes. Stop on unverified changes.
 - [x] Recover from delayed windows and audio sessions. Offer to launch a missing focus target with approval.
 - [x] Test cancellation, invalid proposals, offline model planning and simulated five-step workflow.
-- [ ] Verify combined playback and Windows mixer on the user's running desktop after relaunch.
+- [x] User verified the five-step Spotify, Windows mixer, app and timer workflow, plus switching to an open YouTube tab and pausing playback.
 - [ ] Extend recovery beyond known cases and validate multi-tool proposals with live Groq.
 - [ ] Add IntelliJ, VS Code and GitHub workflows. Verify project identity and run results.
 
