@@ -128,6 +128,12 @@ Follow [PHASE_4_CHECKLIST.md](PHASE_4_CHECKLIST.md) for 4.1 through 4.6, model s
 - Added `test_safety_reliability.py` (5 tests covering `S1–S5` + 8 fault modes). Completed **18/18 consecutive live runs (3/3 per supported scenario)** with `cap=0`, `vis=0`, tabs restored `12 -> 12`, and `0` unauthorized actions.
 - **Known remaining limits (documented honestly):** `M2–M4` 30-scene vision benchmark deferred, physical multi-monitor hardware unavailable (mock-verified), `gh` CLI not installed (`git.exe` used directly), exact Notepad Case 4 user-waived. **Awaiting explicit user acceptance to declare Phase 4 complete (no release/tag/ZIP).**
 
+### Antigravity — Phase 4 `M2–M4` 30-Scene Vision Benchmark COMPLETE
+- Added resumable `benchmark_vision.py` (30 synthetic scenes × 6 categories at 100/125/150% scale, strict credential separation, sensitive pre-send blocking, incremental `.runtime/vision_benchmark_m2_m4.json` checkpointing).
+- Ran **30×3 (`90` runs each)** locally for UFO UIA (`100%/100%/100%`, `1.875s` med, `0` tok) & WinRT OCR (`92%/100%/100%`, `0.703s` med, `0` tok), plus **30×1 (`30` runs each, user-approved due to Groq's `100 RPD / 8000 TPM` quota)** for Groq Qwen 3.8 27B Instruct (`68%/80%/100%`, `0.687s` med, `730.7` tok, `$0.000154`) & Thinking `high/parsed` (`76%/80%/100%`, `1.016s` med, `880.4` tok, `$0.000232`), plus 10 `M2` two-stage GPT-OSS 120B runs (`60%`, `1.93s` med, `1201.7` tok, `$0.00032`). All `0%` invalid JSON, `0` unapproved sends.
+- Codified `reasoning_mode="instruct"|"thinking"` in `vision.ask_vision` (default `"instruct"`, `"thinking"` for escalation) + unit test in `test_vision.py`.
+- **Remaining limits:** Groq vision `100 RPD / 8000 TPM` cap (cloud repeats 2–3 user-waived, resumable with `--resume`), single-display hardware (multi-monitor mock-verified), `gh` CLI absent, exact Notepad Case 4 user-waived. **Awaiting explicit user acceptance to close Phase 4 (no release/tag/ZIP).**
+
 ## 6. Shared execution roadmap for Antigravity and Codex
 
 ### Working agreement for every phase

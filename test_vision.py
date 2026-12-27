@@ -231,6 +231,27 @@ class VisionTests(unittest.TestCase):
         user_content = req.kwargs["json"]["messages"][1]["content"]
         self.assertTrue(user_content[1]["image_url"]["url"].startswith("data:image/jpeg;base64,"))
 
+    @patch("requests.post")
+    def test_reasoning_mode_instruct_and_thinking(self, post):
+        post.return_value.json.return_value = {"choices": [{"message": {"content": "ok"}}]}
+        target = ("groq", "Groq Qwen 3.8 27B Vision", "qwen/qwen3.8-27b", "https://api.groq.com/openai/v1")
+
+        # Default instruct mode
+        vision.ask_vision(b"img", "q?", target, self.stop)
+        body_i = post.call_args.kwargs["json"]
+        self.assertEqual(body_i["reasoning_effort"], "none")
+        self.assertNotIn("reasoning_format", body_i)
+
+        # Explicit thinking mode
+        vision.ask_vision(b"img", "q?", target, self.stop, reasoning_mode="thinking")
+        body_t = post.call_args.kwargs["json"]
+        self.assertEqual(body_t["reasoning_effort"], "high")
+        self.assertEqual(body_t["reasoning_format"], "parsed")
+
+        # Invalid mode rejected
+        with self.assertRaises(ValueError):
+            vision.ask_vision(b"img", "q?", target, self.stop, reasoning_mode="invalid")
+
 
 if __name__ == "__main__":
     unittest.main()

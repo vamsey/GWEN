@@ -416,8 +416,17 @@ def ask_vision(
     question: str,
     target_info: tuple[str, str, str, str],
     cancel,
+    *,
+    reasoning_mode: str = "instruct",
 ) -> str:
-    """Send an approved in-memory JPEG to the configured vision model."""
+    """Send an approved in-memory JPEG to the configured vision model.
+
+    reasoning_mode:
+      - "instruct" (default): fast, low-token visual interpretation (reasoning_effort="none").
+      - "thinking": deeper reasoning for difficult/ambiguous visual scenes (reasoning_effort="high", parsed).
+    """
+    if reasoning_mode not in ("instruct", "thinking"):
+        raise ValueError(f"Unsupported reasoning_mode: {reasoning_mode}")
     if cancel.is_set():
         return "Stopped."
     provider, label, model, base_url = target_info
@@ -451,7 +460,7 @@ def ask_vision(
         "model": model,
         "temperature": 0.2,
         "max_completion_tokens": 512,
-        "reasoning_effort": "none",
+        "reasoning_effort": "none" if reasoning_mode == "instruct" else "high",
         "messages": [
             {"role": "system", "content": SYSTEM_PROMPT},
             {
@@ -466,6 +475,8 @@ def ask_vision(
             },
         ],
     }
+    if reasoning_mode == "thinking":
+        body["reasoning_format"] = "parsed"
     response = requests.post(
         f"{base_url.rstrip('/')}/chat/completions",
         headers={"Authorization": f"Bearer {key}"},
