@@ -131,8 +131,22 @@ class Chat(QWidget):
         more.setCursor(Qt.PointingHandCursor)
         menu = QMenu(more)
         self.notch_button = menu.addAction("Close notch", self.toggle_notch)
-        self.stop_task = menu.addAction("Stop desktop task", self.n.desktop_stop.set)
+        self.pause_task = menu.addAction("Pause task", self.n.toggle_pause)
+        self.pause_task.setEnabled(False)
+        self.stop_task = menu.addAction("Stop desktop task", self.n.stop_desktop_task)
         self.stop_task.setEnabled(False)
+        mode_menu = menu.addMenu("Execution mode")
+        self._mode_actions = {}
+        for key, title in (
+            ("observe", "Observe (read-only)"),
+            ("assist", "Assist (review each step)"),
+            ("agent", "Agent (approved plans)"),
+        ):
+            act = mode_menu.addAction(title)
+            act.setCheckable(True)
+            act.triggered.connect(lambda checked=False, m=key: self.select_agent_mode(m))
+            self._mode_actions[key] = act
+        self.sync_agent_mode()
         menu.addAction("Hide chat", self.hide)
         menu.addAction("AI mode and models", self.choose_mode)
         self.vision_action = menu.addAction("Screen vision (opt-in)")
@@ -228,7 +242,7 @@ class Chat(QWidget):
         self.input.returnPressed.connect(self.submit)
         row.addWidget(self.input, 1)
 
-        self.stop_btn = button("Stop", self.n.desktop_stop.set, "stopbtn")
+        self.stop_btn = button("Stop", self.n.stop_desktop_task, "stopbtn")
         self.stop_btn.setIcon(line_icon("M7 7h10v10H7Z", "#FF94A4"))
         self.stop_btn.setToolTip("Stop current desktop task")
         self.stop_btn.hide()
@@ -262,7 +276,27 @@ class Chat(QWidget):
 
     def set_task_active(self, active, cancellable=False):
         self.stop_task.setEnabled(active and cancellable)
+        self.pause_task.setEnabled(active and cancellable)
+        if not active:
+            self.pause_task.setText("Pause task")
         self.stop_btn.setVisible(active and cancellable)
+
+    def set_paused(self, paused):
+        self.pause_task.setText("Resume task" if paused else "Pause task")
+
+    def sync_agent_mode(self):
+        import autonomous_agent
+        current = autonomous_agent.get_mode().value
+        for key, act in self._mode_actions.items():
+            act.setChecked(key == current)
+
+    def select_agent_mode(self, mode):
+        import autonomous_agent
+        try:
+            autonomous_agent.set_mode(mode)
+        except (ValueError, OSError):
+            QMessageBox.warning(self, "GWEN", "Could not save the execution mode.")
+        self.sync_agent_mode()
 
     def show_thinking(self, text="Thinking…"):
         if self.partial is not None:

@@ -1,6 +1,6 @@
 # GWEN Phase 4 checklist — vision and computer use
 
-**Status — Phase 4.1 active.** Phase 3 gate closed on 2026-12-27 with explicit user waiver of Case 4 (unsaved Notepad). Keep cloud vision and display capture off by default and follow structured-controls-first strictly. A checked implementation item does not count as a live cloud/hardware pass.
+**Status — Phase 4.4 complete; Phase 4.5 next.** Phase 3 gate closed on 2026-12-27 with explicit user waiver of Case 4 (unsaved Notepad). Keep cloud vision and display capture off by default and follow structured-controls-first strictly. A checked implementation item does not count as a live cloud/hardware pass.
 
 Use this file as the shared task list for Codex and Antigravity. Work in order from 4.1 to 4.6. Apply the safeguards in 4.6 from day one. Link evidence in HANDOFF.md before checking a box. Mark unavailable cases blocked and retain the reason.
 
@@ -91,12 +91,12 @@ Provider references — [Groq model card](https://console.groq.com/docs/model/qw
 
 ## 4.4 — Autonomous agent execution
 
-- [ ] **A1** Implement Observe, Assist and Agent modes. Observe permits read-only inspection. Assist reviews individual actions. Agent runs a bounded approved plan within named apps and stops for consequential actions.
-- [ ] **A2** Convert goals into typed steps with prerequisites, expected effects and a completion condition. Preserve Phase 3 limits of eight steps and two revisions until separately evaluated.
-- [ ] **A3** Observe, plan, validate, approve, execute one action, verify and update state. Re-observe after any unexpected result. Never repeat completed side effects.
-- [ ] **A4** Set per-run time, image, token and spend budgets. Show current step, target, pending approvals and remaining budget. Stop on repeated failures, ambiguity or exhaustion.
-- [ ] **A5** Implement pause, resume and emergency stop. Revalidate scope on resume. Report completed, failed, skipped and unverified steps separately.
-- [ ] **A6 — Exit** Run a cross-app workflow with a delayed window, missing control and changed page. Verify denial, interruption, bounded recovery and accurate partial-completion reporting.
+- [x] **A1** Implement Observe, Assist and Agent modes. Observe permits read-only inspection. Assist reviews individual actions. Agent runs a bounded approved plan within named apps and stops for consequential actions. *(Implemented `AgentMode` persisted in `.runtime/agent-mode` + chat `Execution mode` submenu + voice/text mode commands in `autonomous_agent.py`. Covered in `test_autonomous_agent.py`.)*
+- [x] **A2** Convert goals into typed steps with prerequisites, expected effects and a completion condition. Preserve Phase 3 limits of eight steps and two revisions until separately evaluated. *(Implemented `TypedStep`, `AgentPlan`, `validate_plan`, `from_phase3_steps`, and deterministic `compile_goal` preserving `MAX_STEPS=8` and `MAX_REVISIONS=2`, rejecting risk downgrades, shell payloads, private windows, and sensitive URLs.)*
+- [x] **A3** Observe, plan, validate, approve, execute one action, verify and update state. Re-observe after any unexpected result. Never repeat completed side effects. *(Implemented `AgentRunner` with `completed_ids` deduplication, bounded recovery for delayed windows & origin redirects, and untrusted-data prompt-injection stripping in `safe_summarize`.)*
+- [x] **A4** Set per-run time, image, token and spend budgets. Show current step, target, pending approvals and remaining budget. Stop on repeated failures, ambiguity or exhaustion. *(Implemented `RunBudget`, `BudgetUsage`, `RunProgress`, and `N/M  [MODE] ...` progress wiring into `Notch.show_progress`.)*
+- [x] **A5** Implement pause, resume and emergency stop. Revalidate scope on resume. Report completed, failed, skipped and unverified steps separately. *(Implemented cooperative `pause`/`cancel` events with `_revalidate_resume_scope`, `release_held_inputs()` in `finally:`, and itemized `AgentReport` separating `completed`, `failed`, `skipped`, and `unverified`.)*
+- [x] **A6 — Exit** Run a cross-app workflow with a delayed window, missing control and changed page. Verify denial, interruption, bounded recovery and accurate partial-completion reporting. *(Verified live on Windows 11: local Spring Boot docs fixture + disposable Qt `ScratchDocNotesFixture` passed with prompt-injection stripped, missing `"Export All"` failed honestly -> `status=PARTIAL`; changed-origin aborted -> `FAIL`; pause->drift->deny -> `STOPPED`; delayed window recovered without duplicate `open`; AND real `https://docs.spring.io/spring-boot/index.html` DOM-to-note ran end-to-end with `screenshots_taken=0`, `vision_calls=0`, note readback verified `738 chars`, tabs restored `12 -> 12`.)*
 
 ## 4.5 — Developer assistance and GitHub
 
@@ -136,5 +136,6 @@ Use one row per test run. Keep real window titles, screenshots, account identifi
 | M1/V8 | a418ebc | Groq `qwen/qwen3.8-27b` (`groq_vision.dpapi`) | 3 in-memory synthetic JPEGs (IDE error cold/warm, 13px metrics, DB password abstention) | Cold `0.94s` (1120/77 tok), warm `0.66s` (1120/57 tok), 13px `0.78s` (1375/36 tok), abstention `0.94s` (1120/51 tok); 100% exact; `7000` ITPM limit observed (429 recovered after cooldown) | Pass — Phase 4.1 complete |
 | I1–I6 | Phase 4.2 | UFO UIA + Win32 `SendInput` | Disposable Qt `ScratchEditorFixture` (text box, button, context menu, drag/drop) | Focus verified, UIA `set_value` readback `UIA_NOTE_42`, UIA `invoke` click verified, right-click `ctx_verified`, drag-drop `dropped`, focus-loss/minimized abort; 5/5 unit tests passed | Pass — Phase 4.2 complete |
 | B1–B6 / YT | Phase 4.3 | Pinned Jarvis Chrome DOM | Local 3-page + form fixture (`127.0.0.1`) & Spring Boot YouTube search/play | Fact `FACT-SPRING-8080` extracted, form filled (`submit=False`) & separately approved-submitted; YouTube played (`paused=False`, `screenshots_taken=0`, `vision_calls=0`); tabs restored `12 -> 12`; 6/6 unit tests passed | Pass — Phase 4.3 complete |
+| A1–A6 | Phase 4.4 | `autonomous_agent.py` (Jarvis DOM + UFO UIA) | Local Spring Boot fixture + Qt `ScratchDocNotesFixture` + live `https://docs.spring.io/spring-boot/index.html` | Missing `"Export All"` -> `PARTIAL` (injection stripped), origin drift -> `FAIL`, pause+drift+deny -> `STOPPED`, delayed window no-dup `open` -> `OK`, real `docs.spring.io` DOM->summary->verified `738`-char note (`screenshots=0`, `vision_calls=0`), tabs restored `12 -> 12`; 13/13 unit tests passed | Pass — Phase 4.4 complete |
 
 Allowed outcomes are pass, fail, blocked and untested. Record any user-approved scope changes explicitly.

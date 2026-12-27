@@ -167,6 +167,7 @@ class Notch(QWidget):
 
     def _build_state(self):
         self.desktop_stop = threading.Event()
+        self.agent_pause = threading.Event()
         self.brain = Brain()
         self.suggestion = None
         self.thinking = False
@@ -187,11 +188,32 @@ class Notch(QWidget):
 
         self.chat = Chat(self)
 
+    def toggle_pause(self):
+        if not self.thinking:
+            return
+        if self.agent_pause.is_set():
+            self.agent_pause.clear()
+            self.chat.set_paused(False)
+            self.show_progress("Resuming task...")
+        else:
+            self.agent_pause.set()
+            self.chat.set_paused(True)
+            self.show_progress("Paused. Choose Resume in menu to continue.")
+
+    def stop_desktop_task(self):
+        self.desktop_stop.set()
+        self.agent_pause.clear()
+        try:
+            import desktop_control
+            desktop_control.release_held_inputs()
+        except Exception:
+            pass
+
     def _build_tray(self, show_tray):
         self.tray = QSystemTrayIcon(QIcon(str(ASSETS / "gwen.ico")), self)
         self.menu = QMenu(self)
         self.menu.addAction("Open chat", self.chat.reveal)
-        self.menu.addAction("Stop desktop task", self.desktop_stop.set)
+        self.menu.addAction("Stop desktop task", self.stop_desktop_task)
         self.menu.addAction("Show notch", self.restore_notch)
         self.tray_mic = self.menu.addAction("Microphone", self.toggle)
         self.theme = self.menu.addAction("Use Pearl notch V2")
@@ -533,8 +555,24 @@ class Notch(QWidget):
             self.shape(self.progress)
 
         self.desktop_stop.clear()
+        self.agent_pause.clear()
         targets = self.brain.targets
         route = command_router.classify(text, targets)
+
+        if route.kind == "agent_mode":
+            import autonomous_agent
+            req = route.payload or {}
+            if req.get("action") == "set":
+                try:
+                    mode = autonomous_agent.set_mode(req["mode"])
+                    self.chat.sync_agent_mode()
+                    self.finish(f"Execution mode set to {mode.value.upper()}.", "", spoken)
+                except (ValueError, OSError):
+                    self.finish("Could not change execution mode.", "", spoken)
+            else:
+                mode = autonomous_agent.get_mode()
+                self.finish(f"Execution mode is {mode.value.upper()}.", "", spoken)
+            return
 
         if route.kind == "calculator":
             self.thinking = True
@@ -590,6 +628,7 @@ class Notch(QWidget):
                 brain=self.brain,
                 targets=targets,
                 cancel=self.desktop_stop,
+                pause=self.agent_pause,
                 progress=self.task_progress.emit,
                 approve=self.approve_plan,
                 notify=self.timer_notice.emit,
@@ -615,8 +654,10 @@ class Notch(QWidget):
 
     def finish(self, message, action, spoken):
         self.thinking = False
+        self.agent_pause.clear()
         self.body.step_progress = None
         self.chat.set_task_active(False)
+        self.chat.set_paused(False)
         self.entry.setReadOnly(False)
         self.send.setEnabled(True)
         if action:
@@ -654,7 +695,7 @@ class Notch(QWidget):
 
     def closeEvent(self, event):
         self.body.anim.stop()
-        self.desktop_stop.set()
+        self.stop_desktop_task()
         if self.worker:
             self.stop.set()
             self.worker.join(1)

@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from typing import Any, Callable
 
 import agent_tasks
+import autonomous_agent
 import browser_control
 import integrations
 import planner
@@ -62,6 +63,10 @@ def classify(text: str, targets) -> Route:
     except Clarify as exc:
         return Route(kind="clarify", text=text, payload=str(exc))
 
+    mode_req = autonomous_agent.route_mode_command(resolved)
+    if mode_req:
+        return Route(kind="agent_mode", text=resolved, payload=mode_req)
+
     yt_first = browser_control.route_play_first_video(resolved)
     if yt_first:
         box = tool_bridge.registry()
@@ -73,6 +78,16 @@ def classify(text: str, targets) -> Route:
                 status_text="Searching YouTube...",
                 cancellable=True,
             )
+
+    auto_req = autonomous_agent.route_autonomous(resolved)
+    if auto_req:
+        return Route(
+            kind="autonomous",
+            text=resolved,
+            payload=auto_req,
+            status_text="Planning autonomous task...",
+            cancellable=True,
+        )
 
     if agent_tasks.requested(resolved):
         return Route(
@@ -159,9 +174,23 @@ def execute_async(
     approve: Callable[[list[str]], bool],
     notify: Callable[[str], None],
     on_fragment: Callable[[str], None],
+    pause=None,
 ) -> tuple[str, str]:
     """Execute a background route and return (reply_text, suggested_command)."""
     kind = route.kind
+
+    if kind == "autonomous":
+        report = autonomous_agent.run_autonomous(
+            route.text,
+            mode=autonomous_agent.get_mode(),
+            cancel=cancel,
+            pause=pause,
+            progress=progress,
+            approve=approve,
+            notify=notify,
+            targets=targets,
+        )
+        return report.format_summary(), ""
 
     if kind == "browser":
         payload, box = route.payload

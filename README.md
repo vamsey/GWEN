@@ -208,3 +208,7 @@ When you ask GWEN to inspect a window or read an error/controls, GWEN tries **Mi
 ### Desktop & browser control (Phases 4.2 & 4.3)
 
 `desktop_control.py` uses typed, allowlisted UI Automation actions (`invoke`, `select`, `set_value` with readback) before verified virtual-desktop coordinates, aborting on focus loss or moved windows and releasing held inputs on error/stop. `browser_control.py` extends the pinned Jarvis Chrome bridge with origin/redirect checks, CAPTCHA/login handoff, separate form-fill vs. approved submit, and structured YouTube search + playback (try *"open Chrome, search for Spring Boot tutorials and play the first video"* — zero screenshots, zero vision calls).
+
+### Autonomous execution modes (Phase 4.4)
+
+Open the chat menu (**…**) → **Execution mode** (or say *"switch to observe/assist/agent mode"*) to choose between **Observe** (read-only), **Assist** (review every individual action), and **Agent** (bounded approved plans up to 8 steps that still pause for consequential actions, out-of-scope targets, or recovery revisions). Use **Pause task** / **Resume task** in the chat menu or **Stop** to halt safely at any time. Try *"open Chrome, find Spring Boot documentation, summarize the relevant section and put the notes into a new Notepad document"* — verified via Chrome DOM with zero screenshots and zero vision calls.
