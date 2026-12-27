@@ -52,7 +52,7 @@ For deterministic unfamiliar-failure coverage, run `.\.venv\Scripts\python.exe -
 
 ## Local migration and acceptance checkpoint, 2026-12-27
 
-The installed UI was preserved at 5d36aa1. A temporary local copy passed 48 unit tests, test_modes and checks, including speech fixtures and UFO. All three Python environments used the relocated Python 3.12 runtime. The permanent Projects folder and desktop shortcut still need verification in the normal user session. Preserve OneDrive. Reconnect the unpacked Chrome extension from the new Jarvis checkout before retiring the old path. Do not migrate temporary acceptance facts into personal memory.
+The installed UI was preserved at 5d36aa1. A temporary local copy passed 48 unit tests, test_modes and checks, including speech fixtures and UFO. All three Python environments used the relocated Python 3.12 runtime. The Projects folder and desktop shortcut were subsequently verified. Preserve OneDrive. Reconnect the unpacked Chrome extension from the new Jarvis checkout before retiring the old path. Do not migrate temporary acceptance facts into personal memory.
 
 | Case | Staged result with typed input on Groq unless specified |
 |---|---|
@@ -70,3 +70,7 @@ The installed UI was preserved at 5d36aa1. A temporary local copy passed 48 unit
 | 12 | Partial. OpenRouter and offline showed the correct five-step review. Remaining executions pending. Original OpenRouter preference retained. |
 
 Repeat incomplete cases in the interactive desktop. Keep Phase 4 gated.
+
+## Pearl V2 checkpoint
+
+The local Projects installation passed migration and its desktop shortcut now targets local Python. Chrome still referenced the original unpacked extension at inspection. Before removing OneDrive, load the local extension, verify Chrome status and list tabs, and check for newer files in the source. Open the local project as the workspace. The V2 staging build passed all 50 tests including test_notch, test_modes.py and checks.py. Test live speech metering and compare the themes via the tray. The incomplete Phase 3 cases below remain open.

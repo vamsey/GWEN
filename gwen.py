@@ -25,6 +25,7 @@ from PySide6.QtGui import (QPainter, QPainterPath, QPixmap, QColor, QPen,
                            QLinearGradient, QRadialGradient, QFont, QBrush)
 from PySide6.QtCore import QRectF, QPointF
 import math
+import pearl_notch as pearl
 
 # Spider-Gwen Pearl UI Palette (75% minimalist Apple / 25% Spider-Verse)
 GWEN_BG = QColor("#FFF9FC")
@@ -205,6 +206,19 @@ class GlassPanel(QWidget):
             self.anim.start()
         self.update()
 
+        pearl.sync_meter(self)
+        if self.parent().pearl and hasattr(self.parent(), "progress"):
+            self.parent().shape(self.parent().progress)
+
+    def hideEvent(self, event):
+        pearl.sync_meter(self)
+        super().hideEvent(event)
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        pearl.sync_meter(self)
+        self.wake_anim()
+
     def _tick(self):
         if not self.isVisible():
             self.anim.stop()
@@ -234,6 +248,8 @@ class GlassPanel(QWidget):
         now = time.monotonic()
         flash_t = max(0.0, min(1.0, (self.flash_until - now) / 1.15)) if self.flash_color else 0.0
 
+        if self.parent().pearl:
+            return pearl.paint(self, draw_spider_crest, flash_t)
         painter = QPainter(self)
         painter.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform)
 
@@ -536,6 +552,9 @@ class Notch(QWidget):
             #hidebtn {background:#F7EFF5; border:1px solid #EBDCE8; border-radius:13px; padding:0;}
             #hidebtn:hover {background:#FFE4E9; border-color:#FF8C9C;}
         """)
+        self.classic_style = self.styleSheet()
+        self.classic_flag = ROOT / ".runtime/notch-classic"
+        self.pearl = not self.classic_flag.exists()
         self.body = GlassPanel(self)
         self.wave = QPushButton(self.body)
         self.wave.setIcon(QIcon(str(ASSETS/"gwen.ico")))
@@ -620,6 +639,10 @@ class Notch(QWidget):
         self.menu.addAction("Stop desktop task", self.desktop_stop.set)
         self.menu.addAction("Show notch", self.restore_notch)
         self.tray_mic = self.menu.addAction("Microphone", self.toggle)
+        self.theme = self.menu.addAction("Use Pearl notch V2")
+        self.theme.setCheckable(True)
+        self.theme.setChecked(self.pearl)
+        self.theme.triggered.connect(self.change_theme)
         self.menu.addSeparator()
         self.menu.addAction("Quit GWEN", self.close)
         self.tray.setContextMenu(self.menu)
@@ -631,6 +654,7 @@ class Notch(QWidget):
         self.motion.valueChanged.connect(self.shape)
         self.expanded = False
         self.progress = 0.0
+        pearl.style(self)
         self.shape(0.0)
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.check)
@@ -644,7 +668,8 @@ class Notch(QWidget):
             self.update_mic("Mic off")
 
     def paintEvent(self, event):
-        """Render soft diffused outer drop shadow into the transparent margin."""
+        if self.pearl:
+            return pearl.shadow(self)
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         br = self.body.geometry()
@@ -666,6 +691,20 @@ class Notch(QWidget):
             p.drawPath(path)
         p.end()
 
+    def change_theme(self, enabled):
+        try:
+            if enabled:
+                self.classic_flag.unlink(missing_ok=True)
+            else:
+                self.classic_flag.touch()
+        except OSError:
+            self.theme.setChecked(self.pearl)
+            self.tray.showMessage("GWEN", "Could not save the notch preference.")
+            return
+        self.pearl = enabled
+        pearl.style(self)
+        self.shape(self.progress)
+
     def display(self, expanded):
         if self.expanded == expanded or (expanded and self.isHidden()):
             return
@@ -675,11 +714,11 @@ class Notch(QWidget):
         self.motion.setEndValue(float(expanded))
         if expanded:
             curve = QEasingCurve(QEasingCurve.OutBack)
-            curve.setOvershoot(0.85)
+            curve.setOvershoot(1.08 if self.pearl else .85)
             self.motion.setEasingCurve(curve)
             self.motion.setDuration(290)
         else:
-            self.motion.setEasingCurve(QEasingCurve.OutCubic)
+            self.motion.setEasingCurve(QEasingCurve.InOutCubic if self.pearl else QEasingCurve.OutCubic)
             self.motion.setDuration(200)
         self.body.wake_anim()
         self.motion.start()
@@ -687,6 +726,8 @@ class Notch(QWidget):
 
     def shape(self, t):
         self.progress = t
+        if self.pearl:
+            return pearl.layout(self, t)
         ct = max(0.0, min(1.0, t))
         self.body.progress = ct
         area = QApplication.primaryScreen().geometry()

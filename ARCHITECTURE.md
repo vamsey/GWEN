@@ -72,3 +72,7 @@ Chrome uses the pinned Jarvis Control extension and a loopback WebSocket on port
 ## Relocation and notch
 
 The launcher resolves its own directory. Repoint pyvenv.cfg and activation paths for .venv, .runtime/phase1/host and .runtime/phase1/venv after moving. Check sys.base_prefix in each. Use the same Windows account for DPAPI and load the unpacked extension from the new checkout. The notch in gwen.py paints the pearl surface, animated crest, microphone halo and waveform. It measures wrapped text at the label width, leaving room for thinking dots.
+
+## Pearl V2 rendering
+
+pearl_notch.py paints the floating pill and lays out existing controls. The tray checkbox uses .runtime/notch-classic as an opt-out. During visible spoken replies the existing pycaw dependency reads a scalar peak from the default Windows output, which may include other apps. No audio samples are stored. When Windows denies metering, the animation uses a timed pulse. The original GlassPanel rendering remains available.
