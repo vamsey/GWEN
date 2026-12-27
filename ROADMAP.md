@@ -1,6 +1,6 @@
 # GWEN development roadmap
 
-**Current milestone · Phase 3 live acceptance.** Implementation is complete for supported actions. The full 12-case desktop pass is still open. Start with [HANDOFF.md](HANDOFF.md). See [ARCHITECTURE.md](ARCHITECTURE.md) for module boundaries and [README.md](README.md) for setup.
+**Current milestone · Phase 4.1 · Screen understanding.** Phase 3 gate closed on 2026-12-27 (11/12 cases passed live on `697f27a`; exact Notepad Case 4 explicitly waived by user to preserve unsaved Notepad work). Start with [HANDOFF.md](HANDOFF.md) and [PHASE_4_CHECKLIST.md](PHASE_4_CHECKLIST.md). See [ARCHITECTURE.md](ARCHITECTURE.md) for module boundaries and [README.md](README.md) for setup.
 
 A check mark records the specific implementation or test stated. Only mark a live check complete after observing its result. Update this file when a milestone changes, commit meaningful changes to main and publish releases only on request.
 
@@ -34,7 +34,7 @@ Keep existing integrations working. The user chose to prioritize Phase 3. These 
 - [x] Add local encrypted facts, reviewed routines, recent verified targets, conversational context and saved project folder resolution.
 - [x] Add bounded replanning with approved alternatives, prerequisite repair and independent pending steps. Exercise synthetic recovery prompts on Groq, OpenRouter DeepSeek and local Qwen.
 - [x] Compare online chat, tool selection and plan generation with both configured providers.
-- [ ] Run the [12-case acceptance pass](HANDOFF.md#run-the-acceptance-pass) on the latest build. Record evidence for context reset, project folder verification, mixer reordering, failure recovery and provider switching. *(Cases 1–3, 5–11, 12 OR 1/6 & Offline 1 passed live on `da84de0` + `SW_RESTORE` fix; Case 4 pending user saving/closing unsaved Notepad.)*
+- [x] Run the [12-case acceptance pass](HANDOFF.md#run-the-acceptance-pass) on the latest build. Record evidence for context reset, project folder verification, mixer reordering, failure recovery and provider switching. *(Cases 1–3, 5–11, 12 OR 1/6 & Offline 1 passed live on `697f27a` after `SW_RESTORE` fix; Case 4 Paint substitute passed on `108e0ef`. Exact Notepad Case 4 waived by user on 2026-12-27 to preserve unsaved work.)*
 - [x] Verify the alternate Spotify launch if the Windows Store edition is present. Record unavailable branches separately from passes. *(Verified live on `SpotifyAB.SpotifyMusic_zpdnekdrzrea0`: `recovery.alternative_launch` returned `(True, "Spotify is open.")`.)*
 
 ## Paired model benchmark

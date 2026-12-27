@@ -111,6 +111,144 @@ def execute(task, cancel, timeout=12):
         return "I couldn't check Windows. Check the UFO installation."
 
 
+def inspect_window(hwnd, cancel, timeout=10):
+    """Run read-only UFO UIA control/text extraction for one hwnd in the isolated worker."""
+    if cancel.is_set():
+        return {"ok": False, "source": "ufo_uia", "error": "Stopped.", "uncertainty": "high"}
+    try:
+        with subprocess.Popen(
+            [str(PYTHON), str(ROOT / "windows_agent.py"), "inspect", str(int(hwnd))],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            creationflags=subprocess.CREATE_NO_WINDOW,
+        ) as proc:
+            deadline = time.monotonic() + timeout
+            while proc.poll() is None:
+                if cancel.wait(.05) or time.monotonic() >= deadline:
+                    proc.kill()
+                    proc.wait()
+                    return {
+                        "ok": False,
+                        "source": "ufo_uia",
+                        "error": "Stopped." if cancel.is_set() else "UI inspection timed out.",
+                        "uncertainty": "high",
+                    }
+            if proc.returncode:
+                raise RuntimeError("UFO inspect worker failed")
+            return json.loads(proc.stdout.read())
+    except (OSError, RuntimeError, ValueError, KeyError):
+        logging.exception("UFO UIA inspection unavailable")
+        return {"ok": False, "source": "ufo_uia", "error": "UI inspection unavailable.", "uncertainty": "high"}
+
+
+_SENSITIVE_CONTROL_RE = re.compile(
+    r"\b(?:password|passkey|secret|api[- ]?key|otp|pin|token|private[- ]?key|credential)\b",
+    re.I,
+)
+
+
+def _inspect_window_uia(inspector, module, hwnd):
+    import psutil
+    from pywinauto.controls.hwndwrapper import InvalidWindowHandle
+    from pywinauto.controls.uiawrapper import UIAWrapper
+    from pywinauto.uia_element_info import UIAElementInfo
+
+    user = ctypes.windll.user32
+    if not user.IsWindow(hwnd) or not user.IsWindowVisible(hwnd):
+        return {"ok": False, "source": "ufo_uia", "error": "Window is no longer visible.", "uncertainty": "high"}
+    if user.IsIconic(hwnd):
+        return {"ok": False, "source": "ufo_uia", "error": "Window is minimized.", "uncertainty": "high"}
+
+    win = UIAWrapper(UIAElementInfo(handle_or_elem=hwnd))
+    title = (win.window_text() or "").strip()
+    pid = int(win.process_id())
+    try:
+        proc = psutil.Process(pid).name().lower().removesuffix(".exe")
+    except (psutil.Error, OSError):
+        proc = ""
+    if not proc:
+        return {"ok": False, "source": "ufo_uia", "error": "Process identity unavailable.", "uncertainty": "high"}
+
+    rect = win.rectangle()
+    bounds = [int(rect.left), int(rect.top), int(rect.right), int(rect.bottom)]
+
+    controls = []
+    text_blocks = []
+    seen_text = set()
+    control_types = [
+        "Button", "Edit", "Document", "Text", "ListItem", "MenuItem",
+        "TabItem", "Hyperlink", "ComboBox", "CheckBox", "RadioButton",
+        "TreeItem", "DataItem",
+    ]
+    try:
+        elements = inspector.find_control_elements_in_descendants(
+            win,
+            control_type_list=control_types,
+            is_visible=True,
+            is_enabled=True,
+        )
+    except (OSError, COMError, RuntimeError, InvalidWindowHandle):
+        elements = []
+
+    for elem in elements:
+        if len(controls) >= 80 and len(text_blocks) >= 24:
+            break
+        try:
+            info = elem.element_info
+            raw_com = getattr(info, "_element", None)
+            if raw_com is not None:
+                try:
+                    if raw_com.CurrentIsPassword:
+                        continue
+                except Exception:
+                    pass
+            role = (info.control_type or "").strip()
+            label = (info.name or "").strip()
+            if _SENSITIVE_CONTROL_RE.search(role) or _SENSITIVE_CONTROL_RE.search(label):
+                continue
+            r = info.rectangle
+            cbounds = [int(r.left), int(r.top), int(r.right), int(r.bottom)]
+            if role in ("Document", "Edit", "Text") and len(text_blocks) < 24:
+                text_val = label
+                if role in ("Document", "Edit") and raw_com is not None:
+                    # Extract live Value/Text pattern content safely for editors/documents.
+                    try:
+                        iface = elem.iface_value
+                        val = iface.CurrentValue if iface else ""
+                        if isinstance(val, str) and val.strip():
+                            text_val = val.strip()
+                    except Exception:
+                        pass
+                text_val = re.sub(r"\s+", " ", text_val).strip()[:400]
+                if text_val and not _SENSITIVE_CONTROL_RE.search(text_val) and text_val not in seen_text:
+                    seen_text.add(text_val)
+                    text_blocks.append(text_val)
+            if role and label and len(controls) < 80:
+                controls.append({
+                    "label": label[:120],
+                    "role": role,
+                    "bounds": cbounds,
+                    "enabled": True,
+                })
+        except (OSError, COMError, RuntimeError, InvalidWindowHandle):
+            continue
+
+    total_chars = sum(len(t) for t in text_blocks)
+    uncertainty = "low" if (total_chars >= 12 or len(controls) >= 2) else "high"
+    return {
+        "ok": True,
+        "source": "ufo_uia",
+        "hwnd": int(hwnd),
+        "pid": pid,
+        "process": proc,
+        "title": title,
+        "bounds": bounds,
+        "controls": controls,
+        "text_blocks": text_blocks,
+        "uncertainty": uncertainty,
+    }
+
+
 def desktop_task(verb, name):
     import psutil
     from pywinauto.controls.hwndwrapper import InvalidWindowHandle
@@ -124,6 +262,8 @@ def desktop_task(verb, name):
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     inspector = module.ControlInspectorFacade("uia")
+    if verb == "inspect":
+        return _inspect_window_uia(inspector, module, int(name))
     user = ctypes.windll.user32
     user.GetForegroundWindow.restype = ctypes.c_void_p
 
@@ -179,4 +319,5 @@ def desktop_task(verb, name):
 
 
 if __name__ == "__main__":
-    print(json.dumps({"message": desktop_task(*sys.argv[1:])}))
+    result = desktop_task(*sys.argv[1:])
+    print(json.dumps(result if isinstance(result, dict) else {"message": result}))

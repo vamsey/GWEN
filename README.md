@@ -200,3 +200,7 @@ Screen vision remains experimental and off by default pending desktop acceptance
 Open **AI mode and models** and select **Groq Qwen 3.8 27B Vision**. The first selection prompts for your separate Groq vision account key in a masked field. GWEN encrypts it for this Windows account independently of the GPT-OSS key. Replace or forget it under **API keys** in the same menu.
 
 Selecting vision preserves your chat model, history and screen vision toggle. In any online chat mode, approved window images go only to the configured Qwen vision account. Offline mode blocks cloud vision. Screen vision requires separate opt-in and approval of the window, question and destination for each capture.
+
+### Structured-first screen understanding (Phase 4.1)
+
+When you ask GWEN to inspect a window or read an error/controls, GWEN tries **Microsoft UFO UI Automation** first (zero screenshots, zero cloud calls, skipping password controls). If UI Automation is insufficient, GWEN can offer **local Windows WinRT OCR** in memory (zero cloud transmission, zero temp files) before ever falling back to opt-in **Groq Qwen Vision**. Full-display and multi-monitor captures have a separate opt-in gate (`.runtime/vision-display.enabled`, off by default) and block automatically if a private or sensitive window overlaps the selected display.

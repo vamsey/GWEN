@@ -17,7 +17,9 @@ OPTIONS = ["open calculator","open notepad","open settings","open spotify",
 class Brain:
     def __init__(self):
         from task_context import Targets
+        from screen_context import ObservationCache
         self.targets=Targets()
+        self.targets.observations=ObservationCache()
         self.history = []
 
     def answer(self,text,on_text=None,approve=None,notify=None,cancel=None,progress=None):

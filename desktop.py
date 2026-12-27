@@ -403,6 +403,8 @@ class Chat(QWidget):
                 return
         try:
             vision.set_enabled(enabled)
+            if not enabled and getattr(self.n.brain.targets, "observations", None) is not None:
+                self.n.brain.targets.observations.clear()
         except OSError:
             self.vision_action.setChecked(vision.is_enabled())
             QMessageBox.warning(self, "GWEN", "Could not save the Screen vision preference.")

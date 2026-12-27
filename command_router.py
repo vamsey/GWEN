@@ -157,7 +157,8 @@ def execute_async(
         return reply, ""
 
     if kind == "vision":
-        reply = vision.run(route.payload, approve, cancel, progress)
+        cache = getattr(targets, "observations", None)
+        reply = vision.inspect_structured_first(route.payload, approve, cancel, progress, cache=cache)
         return reply, ""
 
     if kind == "integration":

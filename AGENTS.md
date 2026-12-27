@@ -19,7 +19,9 @@ Also consult [HANDOFF.md](HANDOFF.md), [ARCHITECTURE.md](ARCHITECTURE.md), and [
 | `pearl_notch.py` | Pearl V2 floating pill layout, painting, `pycaw` speaker-peak `OutputLevel` meter, and multi-step progress bar. |
 | `desktop.py` | `Chat` skyline window (model selector, Spotify/Chrome/Vision setup, `ThinkingBubble`, inline Stop button, `HistoryLineEdit`, per-line `fit_bubbles`) and Spider-Verse `Calculator` with expression preview. |
 | `chat_widgets.py` | Reusable Spider-Verse widgets: `ComicBubble` (Miles/Gwen suits, timestamps, hover Copy), `ComicAvatarSmall`, `ThinkingBubble`, `HistoryLineEdit`, `ReviewDialog` (numbered step cards + 60s animated countdown), and stylesheets. |
-| `vision.py` | **Phase 4 opt-in read-only window vision**: `.runtime/vision.enabled` gate, single-window capture in memory (never saved to disk), private/sensitive window blocker, clear provider/model disclosure in `ReviewDialog`, and cancellation. |
+| `vision.py` | **Phase 4 opt-in read-only window vision**: `.runtime/vision.enabled` gate, `inspect_structured_first` priority wrapper, `CaptureScope` revalidation (handle/PID/process/title/bounds/topology), multi-window disambiguation, isolated `PrintWindow` capture in memory (never saved to disk), private/sensitive window blocker, and separate `run_display` gate. |
+| `screen_context.py` | **Phase 4.1 structured-first screen understanding**: Microsoft UFO UIA read-only control/text extraction, native local Windows WinRT OCR via stdin (zero temp files), and metadata-only `ObservationCache` (TTL 120s, max 4 windows, invalidates on title/bounds/foreground/topology changes). |
+| `display_manager.py` | **Phase 4.1 display topology & opt-in capture**: separate `.runtime/vision-display.enabled` gate, `list_monitors` (DPI, scale, orientation, negative coords), `topology_fingerprint`, `desktop_to_image_coords`, overlapping private-window refusal, and masked multi-monitor capture in memory. |
 | `agent_tasks.py` / `recovery.py` / `task_context.py` | 8-step cross-app compiler & validator, clause-aware `has_blocked_clause`/`has_blocked_request`, opaque-index bounded recovery (max 2 revisions), 10-min session target follow-ups, and saved Explorer project folder opening. |
 | `ai_settings.py` / `brain.py` / `planner.py` / `planner_worker.py` | Windows DPAPI per-provider key encryption (`groq`, `groq_vision`, `openrouter`, `deepseek`), local Qwen 0.5B chat & 1.5B planner worker, vision model mapping (`VISION_MODELS`). |
 | `core.py` | Offline Vosk wake-word, CPU `faster-whisper` (`_whisper_model_ready` checks required files), Windows `System.Speech` female TTS. |
@@ -36,7 +38,7 @@ Also consult [HANDOFF.md](HANDOFF.md), [ARCHITECTURE.md](ARCHITECTURE.md), and [
 ## 4. Verification Commands
 Run from `c:\Users\saima\Projects\GWEN` in PowerShell:
 ```powershell
-.\.venv\Scripts\python.exe -m unittest test_providers test_agent_tasks test_jarvis test_bridge test_planner test_integrations test_phase3 test_notch test_hygiene test_vision
+.\.venv\Scripts\python.exe -m unittest test_providers test_agent_tasks test_jarvis test_bridge test_planner test_integrations test_phase3 test_notch test_hygiene test_vision test_screen_context
 .\.venv\Scripts\python.exe test_modes.py
 .\.venv\Scripts\python.exe checks.py
 ```
@@ -88,7 +90,14 @@ Follow [PHASE_4_CHECKLIST.md](PHASE_4_CHECKLIST.md) for 4.1 through 4.6, model s
 - Reconciled local Antigravity history (`ec9d8ee`, backed up at `backup/antigravity-ec9d8ee-pre-reconcile`) with GitHub `cd2bd0c` via reviewed merge `da84de0`; pushed and verified `HEAD == origin/main`.
 - Verified separate `groq.dpapi` and `groq_vision.dpapi` credentials (distinct, valid, zero secrets printed), offline `vision_target() == None`, `.runtime/vision.enabled == False`, Ollama stopped, and pinned UFO/Jarvis revisions clean.
 - Ran live Phase 3 acceptance on `Medium` integrity desktop: Cases 1, 2, 3 (caught and fixed Win32 `SW_RESTORE` on minimized-from-maximized Notepad in `tool_bridge.py` + `test_restore_from_minimized_maximized`), 5, 6, 7, 8, 9 (positive YouTube search/click/pause/resume/list/scroll with zero screenshots/vision + negative control leaving Spotify untouched), 10, 11, 12 (OpenRouter 1 & 6, Offline 1), Windows Store Spotify fallback, both notch themes, and live `pycaw` speaker output meter (`OutputLevel`).
-- **Open blocker for E1:** Case 4 (exact Notepad closed recovery & provider repeats) is blocked solely because an open Notepad window has unsaved user work; do not close it without user action.
+- User explicitly waived exact Notepad Case 4 on 2026-12-27 to preserve unsaved Notepad work and close the Phase 3 gate (`697f27a`).
+
+### Antigravity — Phase 4.1 structured-first screen understanding (V2–V7)
+- Extended `windows_agent.py` with isolated UFO UIA read-only `inspect` verb (reusing pinned MIT Microsoft UFO `inspector.py` rev `eae3c0a8...`, skipping password/secret controls). Verified live on disposable Qt IDE fixture (`0.50s`, zero screenshots/cloud calls, exact `ApplicationContextException` + `8080` + buttons, password not leaked).
+- Added `screen_context.py`: native local Windows WinRT OCR (`Windows.Media.Ocr.OcrEngine` piped via stdin, zero temp files), `observe_window` (UFO UIA → optional approved local OCR → unresolved), and metadata-only `ObservationCache` (TTL 120s, max 4 windows, stale invalidation).
+- Added `display_manager.py`: separate `.runtime/vision-display.enabled` opt-in gate, `list_monitors` (DPI/scale/orientation/negative coordinates), `topology_fingerprint`, overlapping private-window blocking, and masked in-memory multi-monitor capture.
+- Updated `vision.py` (`CaptureScope`, multi-window disambiguation `choose`, `inspect_structured_first`, `run_display`, bounds/PID/topology revalidation), `command_router.py`, `brain.py`, `task_context.py`, `desktop.py`, and added `test_screen_context.py`.
+- Both `.runtime/vision.enabled` and `.runtime/vision-display.enabled` remain OFF by default; Ollama stopped; live Groq Qwen Vision call (`M1`/`M3`) awaits explicit user approval.
 
 ## 6. Shared execution roadmap for Antigravity and Codex
 

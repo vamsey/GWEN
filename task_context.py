@@ -13,10 +13,13 @@ class Clarify(ValueError):
 
 class Targets:
     def __init__(self):
+        self.observations = None
         self.clear()
 
     def clear(self):
-        self.recent={}
+        self.recent = {}
+        if self.observations is not None:
+            self.observations.clear()
 
     def record(self,app,media=False):
         if not app:

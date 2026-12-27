@@ -13,16 +13,20 @@ from __future__ import annotations
 import base64
 import ctypes
 from ctypes import wintypes
+from dataclasses import dataclass
 import io
 import logging
 import os
 import re
+import time
 from typing import Callable
 
 import requests
 
 import ai_settings
 from app_registry import APP_ALIASES, MANAGED_PROCESSES, PRODUCT_LABELS, ROOT, canonical_app
+import display_manager
+import screen_context
 from tools_gwen import normalize
 
 OPT_IN = ROOT / ".runtime/vision.enabled"
@@ -219,8 +223,58 @@ def enumerate_windows() -> list[tuple[int, str, str]]:
     return found
 
 
-def select_window(target: str | None) -> tuple[int, str, str]:
-    """Select a single visible window, enforcing private-content blocking and non-minimized checks."""
+@dataclass(frozen=True)
+class CaptureScope:
+    """Explicitly approved capture boundary bound before capture and transmission."""
+
+    scope: str  # "window" | "region" | "display" | "multi_display"
+    hwnd: int | None
+    pid: int | None
+    process: str
+    title: str
+    bounds: tuple[int, int, int, int] | None
+    monitor_ids: tuple[str, ...]
+    topology: tuple
+    question: str
+    destination_label: str
+    destination_model: str
+
+
+def _pid_for_hwnd(hwnd: int) -> int:
+    pid = wintypes.DWORD()
+    ctypes.windll.user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+    return int(pid.value)
+
+
+def _safe_bounds(hwnd: int) -> tuple[int, int, int, int] | None:
+    try:
+        return _window_bounds(hwnd)
+    except Exception:
+        return None
+
+
+def list_matching_windows(target: str | None) -> list[tuple[int, str, str]]:
+    """Return matching non-private visible windows, prioritizing exact registered process names."""
+    windows = enumerate_windows()
+    if not windows:
+        return []
+    if target is None:
+        return [windows[0]]
+    wanted = canonical_app(target)
+    expected_exe = MANAGED_PROCESSES.get(wanted, "").removesuffix(".exe")
+    if expected_exe:
+        matches = [w for w in windows if w[2].casefold() == expected_exe.casefold()]
+    else:
+        matches = [w for w in windows if wanted.casefold() in (w[1].casefold(), w[2].casefold())]
+    return matches
+
+
+def select_window(
+    target: str | None,
+    *,
+    choose: Callable[[list[tuple[int, str, str]]], int | None] | None = None,
+) -> tuple[int, str, str]:
+    """Select a single visible window, enforcing private-content blocking and disambiguation."""
     user32 = ctypes.windll.user32
     windows = enumerate_windows()
     if not windows:
@@ -237,8 +291,15 @@ def select_window(target: str | None) -> tuple[int, str, str]:
         else:
             matches = [w for w in windows if wanted.casefold() in (w[1].casefold(), w[2].casefold())]
         if len(matches) > 1:
-            raise VisionError("Multiple windows match. Bring the intended one forward and ask about the active window.")
-        chosen = matches[0] if matches else None
+            safe_matches = [w for w in matches if w[2] and not is_private_window(w[1], w[2])]
+            if choose is None or not safe_matches:
+                raise VisionError("Multiple windows match. Bring the intended one forward and ask about the active window.")
+            picked_hwnd = choose(safe_matches)
+            chosen = next((w for w in safe_matches if w[0] == picked_hwnd), None)
+            if chosen is None:
+                raise VisionError("Cancelled window selection.")
+        else:
+            chosen = matches[0] if matches else None
         if chosen is None:
             raise VisionError(f"I couldn't find an open {target} window to inspect.")
 
@@ -423,6 +484,9 @@ def run(
     approve: Callable[[list[str]], bool],
     cancel,
     progress: Callable[[str], None],
+    *,
+    choose: Callable[[list[tuple[int, str, str]]], int | None] | None = None,
+    cache: screen_context.ObservationCache | None = None,
 ) -> str:
     """Execute a read-only opt-in window vision request with full consent and cancellation."""
     if cancel.is_set():
@@ -442,17 +506,50 @@ def run(
 
     try:
         progress("Locating target window...")
-        selected = select_window(request.get("target"))
+        selected = (
+            select_window(request.get("target"), choose=choose)
+            if choose is not None
+            else select_window(request.get("target"))
+        )
         hwnd, title, process = selected
+        initial_bounds = _safe_bounds(hwnd)
+        initial_pid = _pid_for_hwnd(hwnd) if initial_bounds is not None else None
+        initial_topology = display_manager.topology_fingerprint() if initial_bounds is not None else ()
+        mon = display_manager.monitor_for_rect(initial_bounds) if initial_bounds is not None else None
+        question = request.get("question") or "Describe what is currently shown in this window."
+        scope = CaptureScope(
+            scope="window",
+            hwnd=hwnd,
+            pid=initial_pid,
+            process=process,
+            title=title,
+            bounds=initial_bounds,
+            monitor_ids=(mon.id,) if mon else (),
+            topology=initial_topology,
+            question=question,
+            destination_label=provider_label,
+            destination_model=model,
+        )
 
         def verify():
-            if (not is_enabled() or ai_settings.vision_target() != target_info
-                    or select_window(request.get("target")) != selected):
+            reselected = (
+                select_window(request.get("target"), choose=choose)
+                if choose is not None
+                else select_window(request.get("target"))
+            )
+            if not is_enabled() or ai_settings.vision_target() != target_info or reselected != selected:
                 raise VisionError("Window or settings changed. Please review a new request.")
+            if scope.bounds is not None:
+                if (
+                    _safe_bounds(hwnd) != scope.bounds
+                    or _pid_for_hwnd(hwnd) != scope.pid
+                    or display_manager.topology_fingerprint() != scope.topology
+                ):
+                    raise VisionError("Window or display layout changed. Please review a new request.")
+
         if cancel.is_set():
             return "Stopped."
 
-        question = request.get("question") or "Describe what is currently shown in this window."
         review_steps = [
             f"Capture single window (read-only, memory only): {title}",
             f"Question: {question}",
@@ -463,7 +560,8 @@ def run(
 
         progress("Capturing window...")
         verify()
-        if cancel.is_set():return "Stopped."
+        if cancel.is_set():
+            return "Stopped."
         image_bytes = capture_window(hwnd)
         if cancel.is_set():
             return "Stopped before sending image."
@@ -471,6 +569,23 @@ def run(
         progress(f"Inspecting with {provider_label}...")
         verify()
         answer = ask_vision(image_bytes, question, target_info, cancel)
+        if cache is not None and answer:
+            cache.record(
+                screen_context.WindowObservation(
+                    hwnd=hwnd,
+                    pid=scope.pid or 0,
+                    process=process,
+                    title=title,
+                    bounds=scope.bounds or (0, 0, 0, 0),
+                    monitor_id=scope.monitor_ids[0] if scope.monitor_ids else "unknown",
+                    topology=scope.topology,
+                    foreground_hwnd=hwnd,
+                    source="groq_vision" if provider == "groq" else "ollama_vision",
+                    summary=answer[:400],
+                    controls_count=0,
+                    captured_at=time.monotonic(),
+                )
+            )
         return answer or f"{provider_label} returned no description."
     except VisionError as exc:
         return str(exc)
@@ -485,3 +600,131 @@ def run(
     except Exception as exc:
         logging.warning("Vision failed (%s)", type(exc).__name__)
         return "I couldn't inspect that window right now."
+
+
+def inspect_structured_first(
+    request: dict,
+    approve: Callable[[list[str]], bool],
+    cancel,
+    progress: Callable[[str], None],
+    *,
+    choose: Callable[[list[tuple[int, str, str]]], int | None] | None = None,
+    cache: screen_context.ObservationCache | None = None,
+) -> str:
+    """Structured-controls-first inspection: UFO UIA -> optional local WinRT OCR -> opt-in cloud vision."""
+    if cancel.is_set():
+        return "Stopped."
+    question = request.get("question") or "Describe what is currently shown in this window."
+    try:
+        progress("Inspecting window structure...")
+        selected = (
+            select_window(request.get("target"), choose=choose)
+            if choose is not None
+            else select_window(request.get("target"))
+        )
+        hwnd, title, process = selected
+        bounds = _safe_bounds(hwnd)
+        obs_result = screen_context.observe_window(
+            hwnd,
+            title,
+            process,
+            question,
+            cancel=cancel,
+            approve_ocr=approve if not cancel.is_set() else None,
+            capture_fn=capture_window,
+            cache=cache,
+            bounds=bounds,
+            foreground_hwnd=int(ctypes.windll.user32.GetForegroundWindow() or 0),
+        )
+        if cancel.is_set() or obs_result.get("source") == "cancelled":
+            return "Stopped."
+        if obs_result.get("resolved"):
+            return obs_result["answer"]
+    except PrivateWindowError as exc:
+        return str(exc)
+    except VisionError as exc:
+        return str(exc)
+    except Exception as exc:
+        logging.warning("Structured screen inspection failed (%s)", type(exc).__name__)
+
+    # Only fall through to opt-in cloud vision when structured UIA/OCR could not resolve the request.
+    if not is_enabled():
+        return (
+            "Structured inspection couldn't resolve that window request, and Screen vision is off. "
+            "Enable Screen vision (opt-in) in the chat menu (...) to ask Qwen Vision — zero screenshots were taken."
+        )
+    return run(request, approve, cancel, progress, choose=choose, cache=cache)
+
+
+def run_display(
+    monitor_ids: list[str] | None,
+    question: str,
+    approve: Callable[[list[str]], bool],
+    cancel,
+    progress: Callable[[str], None],
+) -> str:
+    """Separately gated single-display or multi-display vision capture (never called as a fallback)."""
+    if cancel.is_set():
+        return "Stopped."
+    if not display_manager.is_display_enabled():
+        return (
+            "Full-display vision is off. Enable display capture explicitly before requesting "
+            "a display or multi-monitor capture."
+        )
+    target_info = ai_settings.vision_target()
+    if target_info is None:
+        return "Select Groq Qwen Vision in AI mode and models while online (no silent cloud fallback)."
+    provider, provider_label, model, _ = target_info
+    if provider != "ollama" and not _groq_key():
+        return f"{provider_label} needs an API key. Replace its separate key under AI mode and models > API keys."
+
+    monitors = display_manager.list_monitors()
+    if not monitors:
+        return "No displays were detected."
+    if monitor_ids:
+        wanted = set(monitor_ids)
+        selected = [m for m in monitors if m.id in wanted]
+    else:
+        selected = [m for m in monitors if m.primary] or [monitors[0]]
+    if not selected:
+        return "The requested display was not found."
+
+    expected_topology = display_manager.topology_fingerprint(monitors)
+    windows = enumerate_windows()
+    blocked = display_manager.private_windows_on_monitors(
+        selected, windows, is_private_window, _window_bounds
+    )
+    if blocked:
+        return "Display capture blocked: a private or sensitive window is visible on the selected display."
+
+    desc = ", ".join(
+        f"{m.id} ({m.bounds[2]-m.bounds[0]}x{m.bounds[3]-m.bounds[1]} @{m.scale_pct}%)"
+        for m in selected
+    )
+    review_steps = [
+        f"Capture selected display(s) (read-only, memory only): {desc}",
+        f"Question: {question}",
+        f"Send image to: {provider_label} ({model})",
+    ]
+    if not approve(review_steps) or cancel.is_set():
+        return "Cancelled. No display capture was taken."
+
+    try:
+        progress("Capturing selected display...")
+        image_bytes = display_manager.capture_displays(
+            selected,
+            expected_topology=expected_topology,
+            windows=enumerate_windows(),
+            is_private_fn=is_private_window,
+            bounds_fn=_window_bounds,
+        )
+        if cancel.is_set():
+            return "Stopped before sending image."
+        progress(f"Inspecting display with {provider_label}...")
+        answer = ask_vision(image_bytes, question, target_info, cancel)
+        return answer or f"{provider_label} returned no description."
+    except display_manager.DisplayCaptureError as exc:
+        return str(exc)
+    except requests.RequestException as exc:
+        logging.warning("Display vision request failed (%s)", type(exc).__name__)
+        return f"{provider_label} couldn't inspect that display. Check your connection, key, and rate limit."
