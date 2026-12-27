@@ -73,12 +73,12 @@ Provider references — [Groq model card](https://console.groq.com/docs/model/qw
 
 ## 4.2 — Mouse and keyboard control
 
-- [ ] **I1** Define typed actions for focus, click, double-click, right-click, scroll, text input, shortcuts and drag-and-drop. Validate exact targets and bounds. Reject arbitrary shell text and unsupported actions.
-- [ ] **I2** Prefer UI Automation invoke, selection and value patterns. Use verified pointer coordinates only when selectors fail. Recheck the target under the pointer before input.
-- [ ] **I3** Map screenshot pixels to desktop coordinates at 100%, 125%, 150% and mixed DPI. Reject stale geometry after movement, resize or scroll.
-- [ ] **I4** Detect password fields, unexpected dialogs and user input. Pause on interference. Restore modifiers and release held mouse buttons on errors or Stop.
-- [ ] **I5** Verify each effect through control state, focus, value, selection or a fresh observation. Avoid duplicate input when success is uncertain.
-- [ ] **I6 — Exit** Complete a scratch editor workflow, context-menu action and drag between disposable targets. Demonstrate that switching focus mid-action prevents input into the wrong app.
+- [x] **I1** Define typed actions for focus, click, double-click, right-click, scroll, text input, shortcuts and drag-and-drop. Validate exact targets and bounds. Reject arbitrary shell text and unsupported actions. *(Implemented `DesktopAction` & `validate_action` in `desktop_control.py`; allowlisted shortcuts only, blocks shell text/private windows/out-of-bounds coords.)*
+- [x] **I2** Prefer UI Automation invoke, selection and value patterns. Use verified pointer coordinates only when selectors fail. Recheck the target under the pointer before input. *(Added isolated UFO `invoke` verb in `windows_agent.py` + `WindowFromPoint(GA_ROOT) == expected_hwnd` check in `desktop_control.py`.)*
+- [x] **I3** Map screenshot pixels to desktop coordinates at 100%, 125%, 150% and mixed DPI. Reject stale geometry after movement, resize or scroll. *(Implemented `image_to_desktop_coords` + virtual-desktop `MOUSEEVENTF_VIRTUALDESK | MOUSEEVENTF_ABSOLUTE` + `revalidate_scope` bounds/topology checks.)*
+- [x] **I4** Detect password fields, unexpected dialogs and user input. Pause on interference. Restore modifiers and release held mouse buttons on errors or Stop. *(Password controls blocked in UFO worker; pointer movement >25px/focus change/minimized abort; `release_held_inputs()` guaranteed in `finally:`.)*
+- [x] **I5** Verify each effect through control state, focus, value, selection or a fresh observation. Avoid duplicate input when success is uncertain. *(UIA `set_value` reads back `CurrentValue`; focus verifies `GetForegroundWindow`; single-attempt execution without blind click retries.)*
+- [x] **I6 — Exit** Complete a scratch editor workflow, context-menu action and drag between disposable targets. Demonstrate that switching focus mid-action prevents input into the wrong app. *(Verified live on disposable `ScratchEditorFixture`: focus, UIA `set_value` `UIA_NOTE_42` readback, UIA `invoke` button click, right-click context menu `ctx_verified`, drag-and-drop `dropped`, and minimized/focus-loss abort. Covered by `test_desktop_control.py`.)*
 
 ## 4.3 — Intelligent browser control
 
@@ -134,5 +134,6 @@ Use one row per test run. Keep real window titles, screenshots, account identifi
 | V2/V4 (OCR) | Phase 4.1 | Local Windows WinRT OCR | Synthetic in-memory PNG with Java/Spring Boot error | Exact `ApplicationContextException`, `NullPointerException`, `8080` extracted via stdin pipe, zero temp files, zero cloud calls | Pass |
 | V3/V5/V6/V7 | Phase 4.1 | Automated + 1-display live | Disambiguation, bounds/topology abort, cache staleness, mixed DPI/neg coords/privacy | 81/81 tests passed; live `list_monitors()` returned `display-1 (0,0,1536,864) 100% 0deg`. Multi-monitor physical hardware untested | Pass (single-display live; multi-monitor mocked) |
 | M1/V8 | a418ebc | Groq `qwen/qwen3.8-27b` (`groq_vision.dpapi`) | 3 in-memory synthetic JPEGs (IDE error cold/warm, 13px metrics, DB password abstention) | Cold `0.94s` (1120/77 tok), warm `0.66s` (1120/57 tok), 13px `0.78s` (1375/36 tok), abstention `0.94s` (1120/51 tok); 100% exact; `7000` ITPM limit observed (429 recovered after cooldown) | Pass — Phase 4.1 complete |
+| I1–I6 | Phase 4.2 | UFO UIA + Win32 `SendInput` | Disposable Qt `ScratchEditorFixture` (text box, button, context menu, drag/drop) | Focus verified, UIA `set_value` readback `UIA_NOTE_42`, UIA `invoke` click verified, right-click `ctx_verified`, drag-drop `dropped`, focus-loss/minimized abort; 5/5 unit tests passed | Pass — Phase 4.2 complete |
 
 Allowed outcomes are pass, fail, blocked and untested. Record any user-approved scope changes explicitly.

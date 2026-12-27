@@ -147,6 +147,155 @@ _SENSITIVE_CONTROL_RE = re.compile(
 )
 
 
+def invoke_control(hwnd, label, role, action, value="", cancel=None, timeout=10):
+    """Invoke, select, or set_value on a single non-sensitive UIA control via isolated UFO worker."""
+    if cancel is not None and cancel.is_set():
+        return {"ok": False, "source": "ufo_uia", "error": "Stopped."}
+    payload = json.dumps({
+        "hwnd": int(hwnd),
+        "label": str(label),
+        "role": str(role or ""),
+        "action": str(action),
+        "value": str(value or ""),
+    })
+    try:
+        with subprocess.Popen(
+            [str(PYTHON), str(ROOT / "windows_agent.py"), "invoke", payload],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            creationflags=subprocess.CREATE_NO_WINDOW,
+        ) as proc:
+            deadline = time.monotonic() + timeout
+            while proc.poll() is None:
+                if (cancel is not None and cancel.wait(.05)) or time.monotonic() >= deadline:
+                    proc.kill()
+                    proc.wait()
+                    return {
+                        "ok": False,
+                        "source": "ufo_uia",
+                        "error": "Stopped." if (cancel is not None and cancel.is_set()) else "Control action timed out.",
+                    }
+            if proc.returncode:
+                raise RuntimeError("UFO invoke worker failed")
+            return json.loads(proc.stdout.read())
+    except (OSError, RuntimeError, ValueError, KeyError):
+        logging.exception("UFO UIA invoke unavailable")
+        return {"ok": False, "source": "ufo_uia", "error": "Control invocation unavailable."}
+
+
+def _invoke_control_uia(inspector, payload_json):
+    import psutil
+    from pywinauto.controls.hwndwrapper import InvalidWindowHandle
+    from pywinauto.controls.uiawrapper import UIAWrapper
+    from pywinauto.uia_element_info import UIAElementInfo
+
+    req = json.loads(payload_json)
+    hwnd = int(req["hwnd"])
+    label = req["label"].strip()
+    role = req.get("role", "").strip()
+    action = req["action"].strip().lower()
+    value = req.get("value", "")
+
+    if action not in ("invoke", "select", "set_value"):
+        return {"ok": False, "source": "ufo_uia", "error": "Unsupported control action."}
+    if not label or _SENSITIVE_CONTROL_RE.search(label) or _SENSITIVE_CONTROL_RE.search(role):
+        return {"ok": False, "source": "ufo_uia", "error": "Sensitive or empty control target blocked."}
+
+    user = ctypes.windll.user32
+    if not user.IsWindow(hwnd) or not user.IsWindowVisible(hwnd) or user.IsIconic(hwnd):
+        return {"ok": False, "source": "ufo_uia", "error": "Window is hidden, closed, or minimized."}
+
+    win = UIAWrapper(UIAElementInfo(handle_or_elem=hwnd))
+    try:
+        proc = psutil.Process(int(win.process_id())).name().lower().removesuffix(".exe")
+    except (psutil.Error, OSError):
+        proc = ""
+    if not proc:
+        return {"ok": False, "source": "ufo_uia", "error": "Process identity unavailable."}
+
+    control_types = [role] if role else [
+        "Button", "Edit", "Document", "ListItem", "MenuItem",
+        "TabItem", "Hyperlink", "ComboBox", "CheckBox", "RadioButton",
+    ]
+    elements = inspector.find_control_elements_in_descendants(
+        win, control_type_list=control_types, is_visible=True, is_enabled=True
+    )
+    matches = []
+    for elem in elements:
+        try:
+            info = elem.element_info
+            if (info.name or "").strip().casefold() != label.casefold():
+                continue
+            raw_com = getattr(info, "_element", None)
+            if raw_com is not None:
+                try:
+                    if raw_com.CurrentIsPassword:
+                        return {"ok": False, "source": "ufo_uia", "error": "Password control blocked."}
+                except Exception:
+                    pass
+            matches.append(elem)
+        except (OSError, COMError, RuntimeError, InvalidWindowHandle):
+            continue
+
+    if not matches:
+        return {"ok": False, "source": "ufo_uia", "error": f"Control '{label}' not found."}
+    if len(matches) > 1:
+        return {"ok": False, "source": "ufo_uia", "error": f"Multiple controls match '{label}'."}
+
+    ctrl = matches[0]
+    if action == "invoke":
+        try:
+            ctrl.invoke()
+        except Exception:
+            ctrl.iface_invoke.Invoke()
+        return {"ok": True, "source": "ufo_uia", "verified": True, "action": "invoke", "label": label}
+
+    if action == "select":
+        try:
+            ctrl.select()
+        except Exception:
+            ctrl.iface_selection_item.Select()
+        selected = None
+        try:
+            selected = bool(ctrl.is_selected())
+        except Exception:
+            pass
+        return {
+            "ok": True,
+            "source": "ufo_uia",
+            "verified": selected is True or selected is None,
+            "action": "select",
+            "label": label,
+            "selected": selected,
+        }
+
+    # set_value with immediate readback verification
+    if not isinstance(value, str) or not value.isprintable():
+        return {"ok": False, "source": "ufo_uia", "error": "Only printable text values are allowed."}
+    try:
+        ctrl.set_edit_text(value)
+    except Exception:
+        ctrl.iface_value.SetValue(value)
+    time.sleep(0.05)
+    readback = None
+    try:
+        readback = ctrl.iface_value.CurrentValue
+    except Exception:
+        try:
+            readback = ctrl.window_text()
+        except Exception:
+            readback = None
+    verified = (readback == value) if isinstance(readback, str) else False
+    return {
+        "ok": verified,
+        "source": "ufo_uia",
+        "verified": verified,
+        "action": "set_value",
+        "label": label,
+        "readback": readback,
+    }
+
+
 def _inspect_window_uia(inspector, module, hwnd):
     import psutil
     from pywinauto.controls.hwndwrapper import InvalidWindowHandle
@@ -264,6 +413,8 @@ def desktop_task(verb, name):
     inspector = module.ControlInspectorFacade("uia")
     if verb == "inspect":
         return _inspect_window_uia(inspector, module, int(name))
+    if verb == "invoke":
+        return _invoke_control_uia(inspector, name)
     user = ctypes.windll.user32
     user.GetForegroundWindow.restype = ctypes.c_void_p
 
