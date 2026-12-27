@@ -47,7 +47,7 @@ Commit changes to main. Publish releases only on request.
 - [x] User confirmed Spotify sign-in, playlist and playback commands on their Premium account.
 - [x] User confirmed Chrome extension connection.
  
-## Phase 3 cross-app execution (optional Phase 2 integrations deferred)
+## Phase 3 cross-app execution (core complete, optional Phase 2 integrations deferred)
 
 - [x] Route compound requests before individual commands from both interfaces.
 - [x] Adapt the Jarvis tool loop for ordered batches, dynamic planning and local result handling.
@@ -56,7 +56,7 @@ Commit changes to main. Publish releases only on request.
 - [x] Recover from delayed windows and audio sessions. Offer to launch a missing focus target with approval.
 - [x] Test cancellation, invalid proposals, offline model planning and simulated five-step workflow.
 - [x] User verified the five-step Spotify, Windows mixer, app and timer workflow, plus switching to an open YouTube tab and pausing playback.
-- [ ] Extend recovery beyond known cases and validate multi-tool proposals with live Groq.
+- [ ] Follow-up beyond Phase 3 core: open-ended replanning after unfamiliar failures.
 - [ ] Add IntelliJ, VS Code and GitHub workflows. Verify project identity and run results.
 
 ## 5. Personal memory and voice
@@ -80,5 +80,5 @@ Use Stop desktop task in the chat menu or tray. The worker has a 12-second deadl
 ## Cloud model selection
 
 - [x] Use one selected provider for chat and planning. Preserve offline mode and existing Groq credentials.
-- [x] Test Groq GPT-OSS 120B, Gemini 3.6 Flash and DeepSeek Flash API requests with mocks.
-- [ ] Confirm live chat, tool calls, latency and plan quality across all three with configured keys.
+- [x] Test Groq GPT-OSS 120B and DeepSeek Flash API requests with mocks.
+- [ ] Confirm live chat, tool calls, latency and plan quality across Groq and DeepSeek via OpenRouter with configured keys.

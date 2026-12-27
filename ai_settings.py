@@ -11,7 +11,6 @@ PLAN = "openai/gpt-oss-120b"
 CHAT = PLAN
 PROVIDERS = {
     "groq": ("Groq GPT-OSS 120B", PLAN, "https://api.groq.com/openai/v1", "console.groq.com/keys"),
-    "gemini": ("Gemini 3.6 Flash", "gemini-3.6-flash", "https://generativelanguage.googleapis.com/v1beta/openai", "aistudio.google.com/apikey"),
     "openrouter": ("DeepSeek V4.1 Flash via OpenRouter", "deepseek/deepseek-v4.1-flash", "https://openrouter.ai/api/v1", "openrouter.ai/settings/keys"),
     "deepseek": ("DeepSeek V4.1 Flash", "deepseek-flash", "https://api.deepseek.com", "platform.deepseek.com/api_keys"),
 }

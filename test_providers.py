@@ -18,7 +18,7 @@ class Providers(unittest.TestCase):
         self.enterContext(patch.object(planner,"session_key",None))
         self.enterContext(patch.dict(os.environ,{}))
         self.keys={p:prefix+"example"*5 for p,prefix in
-                   [("groq","gsk_"),("gemini","AIza"),("openrouter","sk-or-v1-"),("deepseek","sk-")]}
+                   [("groq","gsk_"),("openrouter","sk-or-v1-"),("deepseek","sk-")]}
         for name,key in self.keys.items():
             settings.save(key,name)
 
@@ -29,6 +29,12 @@ class Providers(unittest.TestCase):
             settings.save(self.keys["deepseek"],"openrouter")
         self.assertEqual(settings.PROVIDERS["openrouter"][1:3],
                          ("deepseek/deepseek-v4.1-flash","https://openrouter.ai/api/v1"))
+
+    def test_retired_provider_stays_offline(self):
+        settings.MODE.write_bytes(b"gemini")
+        self.assertFalse(settings.restore())
+        self.assertEqual(os.environ["GWEN_PROVIDER"],"local")
+        self.assertIsNone(planner.session_key)
 
     def test_restore(self):
         settings.MODE.write_bytes(b"online")
