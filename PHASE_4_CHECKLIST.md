@@ -10,6 +10,33 @@ Use this file as the shared task list for Codex and Antigravity. Work in order f
 - [ ] **E2** Verify normal desktop permissions, one running instance, the local Jarvis extension and pinned UFO checkout. Reconcile primary Git history with GitHub without overwriting either agent's work.
 - [ ] **E3** Run the regression commands in AGENTS.md. Record commit, OS, display layout, device resources and provider availability without keys, screen content or personal facts.
 
+## Phase 4 recommended AI stack
+
+| Responsibility | Model |
+|---|---|
+| 🧠 Primary reasoning | Groq GPT-OSS 120B |
+| 👁️ Screen understanding | Groq Qwen 3.8 27B |
+| 💻 Coding and complex reasoning | DeepSeek V4.1 Flash |
+| 🔄 Alternative reasoning | Direct DeepSeek |
+| 🔒 Offline vision | Ollama Qwen3-VL 4B |
+| 📴 Offline reasoning | Existing local Qwen |
+| 🖱️ Computer interaction | Microsoft UFO + Jarvis + Win32 |
+
+These are recommended roles pending benchmarks. Preserve the user's provider choice. On memory-constrained machines, load local vision on demand and measure responsiveness with the user's normal apps running.
+
+## Integration instructions for Antigravity and Codex
+
+Build on the existing GWEN adapters. Keep upstream checkouts pinned and unmodified.
+
+| Component | Reuse or evaluate | GWEN must verify |
+|---|---|---|
+| Microsoft UFO | Existing Windows inspector and accessibility control discovery | Process identity, window handle, focus and resulting control state |
+| Jarvis | Chrome bridge, tab IDs, media tools, Spotify and local model transport patterns | Origin, target tab, permissions and actual playback state. Exclude whole-desktop capture helpers. |
+| Windows UI Automation and Win32 | Native control patterns, window geometry and targeted input | Current display scaling, bounds, focus and independent readback |
+| GWEN | Router, task context, plan validator, review dialog, Stop and recovery | Approval scope, cancellation and completion evidence for every side effect |
+
+For each borrowed capability, record its source revision and license, check for an existing adapter, and add a focused regression test. Prefer structured controls before requesting an image. Never enable cloud vision automatically when local inference is slow.
+
 ## Model selection and routing
 
 | Job | First candidate | Decision rule |
