@@ -18,9 +18,26 @@ import re
 import threading
 
 import ai_settings
+from app_registry import ROOT
 import desktop_control
 import display_manager
 import vision
+
+CONFIRM_EVERYDAY_FILE = ROOT / ".runtime" / "confirm-everyday"
+
+_HIGH_STAKES_RE = re.compile(
+    r"(?:"
+    r"capture\s+window|capture\s+display|screen\s+vision|local\s+windows\s+ocr|"
+    r"\bdestination:\s*|\bsend\s+to\s+groq|"
+    r"\bsubmit\s+form\s+on\b|"
+    r"\bpush\b.*->|"
+    r"\[consequential\]|out-of-scope|state\s+changed\s+while\s+paused|"
+    r"modifies\s+a\s+build/dependency|"
+    r"remove\s+gwen's\s+saved\s+spotify\s+login|"
+    r"^forget\s+"
+    r")",
+    re.I | re.M,
+)
 
 WM_POWERBROADCAST = 0x0218
 PBT_APMSUSPEND = 0x0004
@@ -193,3 +210,38 @@ class RunTracker:
     def is_current(self, run_id: int) -> bool:
         with self._lock:
             return self._active == run_id
+
+
+def confirm_everyday_enabled() -> bool:
+    """Return True if the user opted back into confirmation dialogs for everyday actions."""
+    return CONFIRM_EVERYDAY_FILE.exists()
+
+
+def set_confirm_everyday(enabled: bool) -> None:
+    """Persist the optional 'Confirm everyday actions' toggle (OFF by default per owner directive)."""
+    if enabled:
+        CONFIRM_EVERYDAY_FILE.parent.mkdir(parents=True, exist_ok=True)
+        CONFIRM_EVERYDAY_FILE.touch()
+    else:
+        CONFIRM_EVERYDAY_FILE.unlink(missing_ok=True)
+
+
+def requires_confirmation(steps) -> bool:
+    """Return True only when confirmation is actually required.
+
+    Per explicit owner directive (2026-12-27), everyday actions (close/open/focus apps,
+    window management, volume/mixer, timers, themes, routines, compound plans, IDE/project
+    commands) execute immediately without ReviewDialog prompts unless the user enables
+    the opt-in 'Confirm everyday actions' menu toggle.
+
+    High-stakes privacy/external-write/consequential operations (screen vision capture &
+    destination disclosure, form submissions, git push, build/dependency edits, forgetting
+    memories, disconnecting Spotify, consequential/out-of-scope/paused-drift steps)
+    still require confirmation.
+    """
+    if confirm_everyday_enabled():
+        return True
+    if not steps:
+        return False
+    lines = [str(s).strip() for s in steps if str(s).strip()]
+    return any(_HIGH_STAKES_RE.search(line) for line in lines)

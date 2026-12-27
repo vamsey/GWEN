@@ -568,6 +568,11 @@ class Notch(QWidget):
         dialog.deleteLater()
 
     def approve_plan(self, steps):
+        import safety_guard
+        if self.desktop_stop.is_set():
+            return False
+        if not safety_guard.requires_confirmation(steps):
+            return True
         answer = {"done": threading.Event(), "approved": False}
         self.review_requested.emit(steps, answer)
         while not answer["done"].wait(0.1):

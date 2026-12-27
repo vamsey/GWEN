@@ -154,6 +154,11 @@ class Chat(QWidget):
         import vision
         self.vision_action.setChecked(vision.is_enabled())
         self.vision_action.triggered.connect(self.toggle_vision)
+        self.confirm_everyday_action = menu.addAction("Confirm everyday actions")
+        self.confirm_everyday_action.setCheckable(True)
+        import safety_guard
+        self.confirm_everyday_action.setChecked(safety_guard.confirm_everyday_enabled())
+        self.confirm_everyday_action.triggered.connect(self.toggle_confirm_everyday)
         menu.addAction("Revoke vision & stop", lambda: self.n.emergency_stop_and_revoke("menu_revoke"))
         menu.addAction("Check permissions", lambda: self.submit("check permissions"))
         menu.addAction("Connect Spotify", self.spotify_setup)
@@ -354,6 +359,14 @@ class Chat(QWidget):
         if badge:
             status_text += "   ·   " + badge
         self.status.setText(status_text)
+
+    def toggle_confirm_everyday(self, enabled):
+        import safety_guard
+        try:
+            safety_guard.set_confirm_everyday(enabled)
+        except OSError:
+            self.confirm_everyday_action.setChecked(safety_guard.confirm_everyday_enabled())
+            QMessageBox.warning(self, "GWEN", "Could not save the confirmation preference.")
 
     def sync_vision_state(self):
         import vision

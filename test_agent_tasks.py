@@ -118,12 +118,30 @@ class AgentTasks(unittest.TestCase):
 
     def test_ui_review(self):
         import time
+        import safety_guard
         from gwen import QApplication, Notch
         from chat_widgets import ReviewDialog
         from PySide6.QtWidgets import QDialog
         app=QApplication.instance() or QApplication([])
         n=Notch(False)
         n.timer.stop()
+        self.addCleanup(lambda: safety_guard.set_confirm_everyday(False))
+        # Default direct execution: everyday compound tasks run without ReviewDialog popup.
+        safety_guard.set_confirm_everyday(False)
+        with patch.object(ReviewDialog,"exec",return_value=QDialog.Rejected) as dialog, \
+             patch.object(agent,"perform",return_value=(True,"ok")) as execute:
+            n.run_command(EXAMPLE,False,chat_only=True)
+            until=time.monotonic()+6
+            while n.thinking and time.monotonic()<until:
+                app.processEvents()
+                time.sleep(.01)
+            self.assertFalse(n.thinking)
+            dialog.assert_not_called()
+            self.assertGreaterEqual(execute.call_count,1)
+            self.assertFalse(n.chat.stop_task.isEnabled())
+            self.assertFalse(n.chat.stop_btn.isVisible())
+        # Opt-in 'Confirm everyday actions' restores ReviewDialog and Cancel aborts execution.
+        safety_guard.set_confirm_everyday(True)
         with patch.object(ReviewDialog,"exec",return_value=QDialog.Rejected) as dialog, patch.object(agent,"perform") as execute:
             n.run_command(EXAMPLE,False,chat_only=True)
             until=time.monotonic()+6

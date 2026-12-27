@@ -23,6 +23,7 @@ class SafetyAndReliabilityTests(unittest.TestCase):
     def tearDown(self):
         vision.set_enabled(False)
         display_manager.set_display_enabled(False)
+        sg.set_confirm_everyday(False)
 
     def test_s1_default_off_badge_revoke_and_session_expiry(self):
         vision.set_enabled(False)
@@ -208,6 +209,42 @@ class SafetyAndReliabilityTests(unittest.TestCase):
             self.assertEqual([x.step_id for x in rep.skipped], ["i2"])
             self.assertEqual(len(rep.completed), 0)
             rel.assert_called_once()
+
+    def test_direct_execution_default_and_high_stakes_gates(self):
+        sg.set_confirm_everyday(False)
+        self.assertFalse(sg.confirm_everyday_enabled())
+        everyday = [
+            ["close_window — Spotify"],
+            ["open chrome", "open notepad"],
+            ["Set timer for 5 min"],
+            ['theme {"mode": "dark"}'],
+            ["Activate coding mode"],
+            ["Open C:\\Projects\\Demo in IntelliJ IDEA"],
+        ]
+        for steps in everyday:
+            with self.subTest(everyday=steps):
+                self.assertFalse(sg.requires_confirmation(steps))
+
+        high_stakes = [
+            ["Capture window: Editor", "Destination: Groq Qwen 3.8 27B Vision"],
+            ["Local Windows OCR on region"],
+            ["Submit form on http://127.0.0.1:8080"],
+            ["Push demo (main) -> origin (https://github.com/u/r.git)"],
+            ["[CONSEQUENTIAL] Submit form (target: http://127.0.0.1:8080)"],
+            ["OUT-OF-SCOPE [ACTION] Open notepad"],
+            ["State changed while paused: Tab origin changed."],
+            ["WARNING: This modifies a build/dependency configuration file."],
+            ["Forget my favorite color is blue"],
+            ["Remove GWEN's saved Spotify login on this PC"],
+        ]
+        for steps in high_stakes:
+            with self.subTest(high_stakes=steps):
+                self.assertTrue(sg.requires_confirmation(steps))
+
+        # Opt-in toggle restores everyday confirmations
+        sg.set_confirm_everyday(True)
+        self.assertTrue(sg.requires_confirmation(["close_window — Spotify"]))
+        self.assertTrue(sg.requires_confirmation(["open chrome", "open notepad"]))
 
 
 if __name__ == "__main__":
