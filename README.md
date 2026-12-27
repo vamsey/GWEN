@@ -96,24 +96,22 @@ From the project root on Windows run the following tests.
 
 The benchmark runs ten local planning requests twice without executing actions.
 
-## Fast commands and Groq
+## Fast commands and model selection
 
 Explicit chains such as "List apps and check File Explorer" now go straight to review.
 Use "Plan: ..." to force model planning. Windows media queries and controls run locally.
 Try "What's playing?", "pause Spotify", "resume music" or "Spotify volume to 30".
 Windows must grant media session and audio mixer access. Song search is still search only.
 
-Choose Online in the header and enter a key from https://console.groq.com/keys.
-GWEN saves the key with Windows DPAPI for the current Windows user under .runtime/groq.dpapi.
-This ignored directory can sync through OneDrive as encrypted data. A key is required again
-if the file is deleted or your Windows account cannot decrypt it. The last selected mode
-is restored at startup. Offline keeps the key saved. Forget Groq key deletes the local copy.
-Switching clears the model's conversation context. Offline refers to model inference only.
-Use test_modes.py for a dummy-key persistence test.
-Groq receives conversational text with the preceding chat exchange and model-planned
-requests. API charges and rate limits may apply. Chat uses openai/gpt-oss-20b
-with streaming and read-only time/date tools. Planning uses openai/gpt-oss-120b
-with the same local validation and confirmation as other providers. No keys in Git.
+Select the header model menu and choose Offline, Groq GPT-OSS 120B, Gemini 3.6 Flash or DeepSeek V4.1 Flash.
+Enter keys only in the masked dialog. Manage each key under API keys.
+Groq uses openai/gpt-oss-120b, Gemini uses gemini-3.6-flash and DeepSeek uses the rolling deepseek-flash alias.
+The selected provider handles streaming chat and model planning. No automatic fallback to another provider.
+It receives conversational text with the preceding exchange and requests requiring model planning.
+Usage limits and charges may apply. Switching clears model context. Offline refers to model inference only.
+Each key is encrypted using Windows DPAPI under .runtime, which may sync via OneDrive.
+The selection persists across restarts. Offline retains saved keys. Forget deletes the selected local key.
+Previous Online settings still load Groq. Run test_modes.py and test_providers.py for dummy-key checks.
 
 ### Attribution
 
@@ -140,7 +138,7 @@ Try "what is my CPU usage", "maximize Chrome", "snap Chrome left", "volume to 30
 Notes and screenshots use the ignored .runtime folder, which may sync via OneDrive.
 Check the target in the approval dialog before accepting. Window matching can be fuzzy.
 Raw typing and shortcuts are direct requests only. No generic shell or file deletion
-tools are exposed. Jarvis tool results return directly without another Groq call.
+tools are exposed. Jarvis tool results return directly without another model call.
 Run test_bridge.py to check routing, denied actions and registry boundaries.
 
 ## Local commands and optional accounts
@@ -153,7 +151,7 @@ Quit from the tray and launch the desktop shortcut. Use the chat menu (...) for 
 * **Chrome setup** copies the pinned Jarvis Control directory after confirmation. Enable Developer mode at chrome://extensions and Load unpacked using that path. This extension has broad access to sites. The local bridge listens on 127.0.0.1 port 47815 when requested. Try "Chrome status", "List tabs", "Switch to YouTube tab", "Scroll down", "Read selected text" and "Pause YouTube video" on the active tab. Remove the extension in Chrome to disconnect.
 * **Connect Spotify** uses the public Client ID from https://developer.spotify.com/dashboard with redirect URI http://127.0.0.1:8888/callback and browser consent. Never paste a secret. Open Spotify on a playback device. Playback control requires Premium. Try "Play my workout playlist", "List my playlists", "Show my queue" and "Like this song". Without a login, ordinary song requests open search. Disconnect Spotify removes the local token. Revoke access separately in Spotify account settings.
 
-Windows DPAPI protects saved facts, routines and Spotify tokens in .runtime for your Windows account. The public client ID is stored separately. These integrations use direct commands and are excluded from Groq tool schemas.
+Windows DPAPI protects saved facts, routines and Spotify tokens in .runtime for your Windows account. The public client ID is stored separately. These integrations use direct commands and are excluded from direct cloud tool schemas.
 
 ## Cross-app tasks
 
@@ -162,7 +160,7 @@ Use the desktop Spotify client for the Windows app mixer. Remote Spotify devices
 Use "then" between actions if speech recognition drops punctuation. Prefix an unusual request with "Agent" to request planning.
 
 GWEN translates common sequences locally. For unfamiliar phrasing, the selected planner can propose steps from the request.
-Online mode sends the request to Groq. The executor keeps the resulting desktop observations local.
+Online mode sends the request to the selected provider. The executor keeps the resulting desktop observations local.
 The plan is limited to eight steps. Check the proposed titles, targets, numbers and order before approving.
 Some actions such as settings changes ask again. Stop desktop task prevents later steps and does not reverse completed changes.
 A running external call may finish before cancellation takes effect. The two-minute execution budget is checked between steps.

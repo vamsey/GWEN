@@ -7,7 +7,7 @@ import os
 from typing import Callable
 
 import requests
-from ai_settings import CHAT
+from ai_settings import PROVIDERS, options
 
 from .base import LLMProvider, ToolCall, ToolResult, Turn
 
@@ -19,6 +19,7 @@ class OpenAICompatProvider(LLMProvider):
         super().__init__(**kw)
         self.base_url = base_url.rstrip("/")
         self.model = model
+        self.provider_id=next((p for p,v in PROVIDERS.items() if v[2]==self.base_url),"groq")
         key = os.environ.get(api_key_env) if api_key_env else None
         self.headers = {"Authorization": f"Bearer {key or 'not-needed'}"}
         self._tool_defs = [{"type": "function", "function": t} for t in self.tools]
@@ -46,7 +47,9 @@ class OpenAICompatProvider(LLMProvider):
                 data = line[5:].strip()
                 if data == "[DONE]":
                     break
-                choices = json.loads(data).get("choices") or [{}]
+                packet=json.loads(data)
+                if packet.get("error"):raise ValueError("Stream failed")
+                choices = packet.get("choices") or [{}]
                 delta = choices[0].get("delta") or {}
                 if delta.get("content"):
                     content.append(delta["content"])
@@ -69,7 +72,7 @@ class OpenAICompatProvider(LLMProvider):
             "model": self.model,
             "messages": [{"role": "system", "content": self.system_prompt}] + self.messages,
             "temperature": self.temperature,
-            "max_completion_tokens": 1024,
+            **options(self.provider_id),
         }
         if use_tools and self._tool_defs:
             body["tools"] = self._tool_defs
@@ -119,9 +122,11 @@ class ChatAgent:
                           "parameters":{"type":"object","properties":{"steps":{"type":"array","items":{"type":"string"},"minItems":1,"maxItems":8}},
                                         "required":["steps"],"additionalProperties":False}})
         self.allowed={t["name"] for t in tools}
+        provider=os.getenv("GWEN_PROVIDER","groq")
+        _,model,url,_=PROVIDERS[provider]
         self.provider = OpenAICompatProvider(
-            base_url="https://api.groq.com/openai/v1", model=CHAT,
-            api_key_env="GROQ_API_KEY", tools=tools,
+            base_url=url, model=model,
+            api_key_env=provider.upper()+"_API_KEY", tools=tools,
             system_prompt="You are Gwen. Answer briefly in plain English. Call a provided tool only for an explicit matching request. Never claim to have operated the desktop.")
         import planner
         if planner.session_key:

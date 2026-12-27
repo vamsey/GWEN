@@ -608,7 +608,7 @@ if __name__ == "__main__":
         restored=ai_settings.restore()
         widget = Notch()
         if not restored:
-            widget.tray.showMessage("GWEN is offline","Could not read your saved Groq key. Replace it in AI mode.")
+            widget.tray.showMessage("GWEN is offline","Could not read your saved model key. Replace it in AI mode.")
         widget.show()
         if "--notch-only" not in sys.argv:
             widget.chat.reveal()

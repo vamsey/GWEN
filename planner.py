@@ -90,7 +90,7 @@ class PlanningWorker:
                 self.child = subprocess.Popen([str(HOST), str(ROOT / "planner_worker.py")],
                     cwd=SOURCE, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                     stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW,
-                    env={**os.environ, **({"GROQ_API_KEY":session_key} if session_key else {}), "PYTHONUTF8":"1", "HF_HUB_OFFLINE":"1"})
+                    env={**os.environ, **({os.environ["GWEN_PROVIDER"].upper()+"_API_KEY":session_key} if session_key else {}), "PYTHONUTF8":"1", "HF_HUB_OFFLINE":"1"})
                 self.replies = queue.Queue()
                 threading.Thread(target=self.read,args=(self.child,self.replies),daemon=True).start()
             try:

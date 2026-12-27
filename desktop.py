@@ -219,12 +219,12 @@ class Chat(QWidget):
         self.mic.setStyleSheet("color:#147455;" if active else "color:#9d3061;")
         self.hint.setText("Say “Hey Gwen” or type a message." if active else "Type a message or turn on the mic to talk.")
         self.mic_status=text
-        cloud=os.getenv("GWEN_PROVIDER")=="groq"
+        cloud=os.getenv("GWEN_PROVIDER") in ai_settings.PROVIDERS
         provider=os.getenv("GWEN_PROVIDER","local")
-        label={"groq":"Online","local":"Offline","ollama":"Ollama","remote":"Remote"}.get(provider,"Offline")
+        label="Online" if cloud else {"ollama":"Ollama","remote":"Remote"}.get(provider,"Offline")
         self.mode.setText(label+"  ▾")
         self.mode.setStyleSheet("background:#ffe2ef;color:#a71758;" if cloud else "")
-        models="Groq  ·  GPT-OSS 20B" if cloud else "Qwen 0.5B"
+        models=ai_settings.PROVIDERS[provider][0] if cloud else "Qwen 0.5B"
         self.status.setText(models+"   ·   "+text)
 
     def spotify_setup(self):
@@ -260,36 +260,47 @@ class Chat(QWidget):
     def choose_mode(self):
         menu=QMenu(self)
         provider=os.getenv("GWEN_PROVIDER","local")
-        for name,model,online in [
-            ("Offline","Qwen 0.5B chat  /  1.5B planning",False),
-            ("Online · Groq","GPT-OSS 20B chat  /  120B planning",True)]:
-            action=menu.addAction(name+"    "+model)
+        modes={"local":"Offline    Qwen",**{k:v[0] for k,v in ai_settings.PROVIDERS.items()}}
+        for key,label in modes.items():
+            action=menu.addAction(label)
             action.setCheckable(True)
-            action.setChecked(provider==("groq" if online else "local"))
-            action.triggered.connect(lambda checked=False,v=online:self.switch_mode(v))
+            action.setChecked(provider==key)
+            action.triggered.connect(lambda checked=False,p=key:self.switch_mode(p!="local",provider=p))
         menu.addSeparator()
-        exists=ai_settings.KEY.exists()
-        menu.addAction("Replace Groq key..." if exists else "Save Groq key...",
-                       lambda:self.switch_mode(True,True))
-        if exists:
-            menu.addAction("Forget Groq key...",self.forget_key)
+        keys=menu.addMenu("API keys")
+        for key,(label,_,_,_) in ai_settings.PROVIDERS.items():
+            exists=ai_settings.key_path(key).exists()
+            keys.addAction(("Replace " if exists else "Save ")+label+" and select...",
+                           lambda checked=False,p=key:self.switch_mode(True,True,p))
+            if exists:
+                keys.addAction("Forget "+label+" key...",lambda checked=False,p=key:self.forget_key(p))
         menu.exec(self.mode.mapToGlobal(self.mode.rect().bottomLeft()))
         menu.deleteLater()
 
-    def switch_mode(self,online,replace=False):
+    def switch_mode(self,online,replace=False,provider="groq"):
         from PySide6.QtWidgets import QInputDialog,QMessageBox
         if self.n.thinking:
             QMessageBox.information(self,"GWEN","Wait for the current task to finish.")
             return
         try:
-            if online and (replace or not ai_settings.KEY.exists()):
-                key,ok=QInputDialog.getText(self,"Online · Groq",
-                    "Groq receives chat and planning text. Usage limits and charges may apply.\n"
-                    "Save your API key encrypted for this Windows account and go online.\n"
-                    "Get a key at console.groq.com/keys",QLineEdit.Password)
-                if not ok:return
-                ai_settings.save(key.strip())
-            ai_settings.activate(online)
+            if online and (replace or not ai_settings.key_path(provider).exists()):
+                label,_,_,site=ai_settings.PROVIDERS[provider]
+                dialog=QInputDialog(self)
+                dialog.setWindowTitle(label)
+                dialog.setStyleSheet("QInputDialog {background:#fff5fa;} QLabel,QLineEdit,QPushButton {color:#241a30;} QLineEdit,QPushButton {background:white;padding:8px;}")
+                dialog.setLabelText(f"{label} receives chat and planning text. Charges may apply.\n"
+                    f"Get a key at {site}\nSave encrypted for this Windows account and select this model.")
+                dialog.setTextEchoMode(QLineEdit.Password)
+                dialog.setTextValue("")
+                if not dialog.exec():
+                    dialog.deleteLater()
+                    return
+                key=dialog.textValue().strip()
+                dialog.setTextValue("")
+                dialog.deleteLater()
+                if self.n.thinking:return
+                ai_settings.save(key,provider)
+            ai_settings.activate(online,provider=provider)
             self.n.brain.history.clear()
             self.set_mic(self.mic_status)
         except ValueError as exc:
@@ -297,16 +308,20 @@ class Chat(QWidget):
         except Exception:
             QMessageBox.warning(self,"GWEN","Could not access the saved settings. Try replacing the key.")
 
-    def forget_key(self):
+    def forget_key(self,provider="groq"):
         from PySide6.QtWidgets import QMessageBox
         if self.n.thinking:return
-        if QMessageBox.question(self,"GWEN","Remove the saved key and switch to Offline?",
+        active=os.getenv("GWEN_PROVIDER")==provider
+        prompt="Remove the saved "+ai_settings.PROVIDERS[provider][0]+" key"
+        if QMessageBox.question(self,"GWEN",prompt+(" and switch to Offline?" if active else "?"),
             QMessageBox.Yes|QMessageBox.Cancel,QMessageBox.Cancel)!=QMessageBox.Yes:return
         try:
-            ai_settings.activate(False)
-            self.n.brain.history.clear()
-            self.set_mic(self.mic_status)
-            ai_settings.KEY.unlink(missing_ok=True)
+            if self.n.thinking:return
+            if active:
+                ai_settings.activate(False)
+                self.n.brain.history.clear()
+                self.set_mic(self.mic_status)
+            ai_settings.key_path(provider).unlink(missing_ok=True)
         except Exception:
             QMessageBox.warning(self,"GWEN","Could not remove the saved key.")
 

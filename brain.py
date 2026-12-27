@@ -19,21 +19,24 @@ class Brain:
         self.history = []
 
     def answer(self,text,on_text=None,approve=None,notify=None,cancel=None,progress=None):
-        if os.getenv("GWEN_PROVIDER") == "groq":
+        from ai_settings import PROVIDERS
+        provider=os.getenv("GWEN_PROVIDER")
+        if provider in PROVIDERS:
+            label=PROVIDERS[provider][0]
             import planner
-            if not (planner.session_key or os.getenv("GROQ_API_KEY")):
-                return "Groq needs an API key. Use the chat menu to connect.",""
+            if not (planner.session_key or os.getenv(provider.upper()+"_API_KEY")):
+                return f"{label} needs an API key. Use the chat menu to connect.",""
             try:
                 from jarvis_tools.cloud import ChatAgent
                 agent=ChatAgent(self.history,text,approve,notify,cancel,progress)
                 reply=agent._run(text, on_text).strip()
                 if agent.used_tool:return reply,""
                 if not reply:
-                    return "Groq returned no answer.",""
+                    return f"{label} returned no answer.",""
                 self.history=[{"role":"user","content":text},{"role":"assistant","content":reply}]
                 return reply,""
             except Exception:
-                return "Groq couldn't reply. Check the connection, key and rate limit.",""
+                return f"{label} couldn't reply. Check the connection, key and rate limit.",""
         user = re.sub(r"<\|.*?\|>","",text)[:450]
         if re.search(r"\b(want|need|let's|let me|like to|help me|start|switch|change|launch|take me|show me|bring|go to|use)\b",user,re.I):
             from llama_cpp import LlamaGrammar

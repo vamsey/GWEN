@@ -6,7 +6,7 @@ import os
 import sys
 from urllib.parse import urlparse
 
-from ai_settings import PLAN
+from ai_settings import PROVIDERS, options
 from planner import COMMANDS, MODEL, ROOT, SOURCE, validate
 
 SYSTEM = """Make an ordered Windows plan. Return only JSON {"plan":["command",...]}.
@@ -53,11 +53,12 @@ item ::= "\"" [a-zA-Z0-9 .%'-]+ "\""
                     max_tokens=192 if cross else 48, grammar=grammar)
         return result["choices"][0]["message"]["content"]
     import requests
-    if provider == "groq":
-        response = requests.post("https://api.groq.com/openai/v1/chat/completions",
-            headers={"Authorization":"Bearer "+os.environ["GROQ_API_KEY"]},
-            json={"model":PLAN, "messages":messages, "temperature":0,
-                  "max_completion_tokens":1024, "response_format":{"type":"json_object"}},
+    if provider in PROVIDERS:
+        _,model,url,_=PROVIDERS[provider]
+        response = requests.post(url+"/chat/completions",
+            headers={"Authorization":"Bearer "+os.environ[provider.upper()+"_API_KEY"]},
+            json={"model":model, "messages":messages, "temperature":0,
+                  **options(provider), "response_format":{"type":"json_object"}},
             timeout=(5,35), allow_redirects=False)
         response.raise_for_status()
         return response.json()["choices"][0]["message"]["content"]
@@ -83,7 +84,7 @@ item ::= "\"" [a-zA-Z0-9 .%'-]+ "\""
 
 
 async def plan(request):
-    if os.getenv("GWEN_PROVIDER") == "groq":
+    if os.getenv("GWEN_PROVIDER") in PROVIDERS:
         messages = [{"role":"system","content":SYSTEM},{"role":"user","content":request}]
         return json.loads(complete(messages))["plan"]
     sys.path.insert(0, str(SOURCE))

@@ -76,3 +76,9 @@ No model or external service is called by these desktop checks. Only recognized 
 Process visibility varies by Windows session. A missing match is inconclusive.
 Try "What apps are open?", "Is Notepad open?" or "Switch to Notepad".
 Use Stop desktop task in the chat menu or tray. The worker has a 12-second deadline.
+
+## Cloud model selection
+
+- [x] Use one selected provider for chat and planning. Preserve offline mode and existing Groq credentials.
+- [x] Test Groq GPT-OSS 120B, Gemini 3.6 Flash and DeepSeek Flash API requests with mocks.
+- [ ] Confirm live chat, tool calls, latency and plan quality across all three with configured keys.
