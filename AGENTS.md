@@ -63,6 +63,9 @@ Append a short entry here whenever switching between Codex and Antigravity.
 - Verified live on Windows 11 desktop (`Medium` integrity): permissions check (`38` Jarvis tools, Media/Mixer available), live `ReviewDialog` appearance & `Escape` cancel.
 
 ### Phase 4 Start — Opt-In Read-Only Window Vision (Antigravity)
+
+Follow [PHASE_4_CHECKLIST.md](PHASE_4_CHECKLIST.md) for 4.1 through 4.6, model selection and live acceptance. Phase 3 remains the entry gate.
+
 - Added `VISION_MODELS` in `ai_settings.py` (Groq Llama 4 Scout Vision, optional local Ollama vision) with zero silent cloud fallback.
 - Created `vision.py` implementing opt-in `.runtime/vision.enabled` gating, single-window in-memory JPEG capture (`PrintWindow` only), private/sensitive window blocking, cancellation checks, and explicit destination approval.
 - Wired `vision` route into `command_router.py`, opt-in toggle into `desktop.py` menu, and added `test_vision.py`.
@@ -101,7 +104,7 @@ Append a short entry here whenever switching between Codex and Antigravity.
 4. Fix failures, add regression cases, rerun affected workflows and the complete suite. No Phase 4 activation or computer control development until the full pass is recorded. Blocked is not passed.
 
 ### Phase 4 — Vision and computer use, gated
-1. Evaluate Jarvis local vision transport and UFO accessibility against native controls. Prefer structured APIs. Never adopt whole-screen capture. Compare available local and cloud models on synthetic examples for accuracy, privacy, latency and cost. No silent provider changes.
+1. Evaluate Jarvis local vision transport and UFO accessibility against native controls. Prefer structured APIs. Never widen capture silently. Full-display and multi-monitor modes require separate explicit consent and safety verification. Compare available local and cloud models on synthetic examples for accuracy, privacy, latency and cost. No silent provider changes.
 2. Begin read-only on a harmless test window. Require opt-in and per-request disclosure of window, question and destination. Revalidate identity, sensitivity and cancellation before capture and transmission. Keep frames in memory, fail closed on ambiguity or blank output. Test overlap, window replacement, private windows, cancellation, permission loss and offline operation.
 3. After read-only acceptance, add bounded actions on explicitly selected windows. Prefer UI Automation selectors and Jarvis tab controls. Validate focus, bounds, display scaling and target identity. Preview consequential actions, require confirmation and stop on unexpected changes. Never act on instructions embedded in viewed content.
 4. Observe, plan, review, execute one action, read back, then continue or stop. Limit retries, time and cost. Verify with non-destructive workflows and negative tests before expanding privileges.
