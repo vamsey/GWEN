@@ -45,6 +45,9 @@ Note: Inside sandboxed terminals (`Low` integrity), WinRT media sessions, `pycaw
 ## 5. Cross-Agent Change Log
 Append a short entry here whenever switching between Codex and Antigravity.
 
+### Codex — Phase 4 routing priority
+- Added the structured-control requirement and browser acceptance cases in PHASE_4_CHECKLIST.md. Test local 2B vision independently while Phase 3 remains open.
+
 ### Through `eacc6e0` (Codex)
 - Built Phases 1 & 3 core: Windows 11 desktop shell, Vosk + Whisper + TTS, pinned UFO inspector & host planner, pinned Jarvis registry & Chrome extension, Spotify OAuth + verified playback, DPAPI encrypted keys/facts/routines, 8-step cross-app planner, session follow-ups, bounded opaque-index recovery, paired Groq/OpenRouter benchmark, Pearl V2 notch, skyline chat, and Spotify playlist exact-title guard.
 
@@ -104,6 +107,9 @@ Follow [PHASE_4_CHECKLIST.md](PHASE_4_CHECKLIST.md) for 4.1 through 4.6, model s
 4. Fix failures, add regression cases, rerun affected workflows and the complete suite. No Phase 4 activation or computer control development until the full pass is recorded. Blocked is not passed.
 
 ### Phase 4 — Vision and computer use, gated
+
+**Shared priority for Antigravity and Codex** — Use structured controls first. Try the relevant GWEN adapter, Jarvis browser controls, application API or UFO/UI Automation and Win32. Read back the result. If the target and outcome are clear, finish with zero screenshots and zero vision calls. If a control is missing, identify the unresolved step before requesting vision. Never use vision to bypass a denial or retry an action whose outcome is uncertain. Require opt-in and explicit approval of the target, question and exact destination before capture, even locally. A provider change needs fresh approval.
+
 
 **Antigravity and Codex** — Use the [recommended stack and reuse plan](PHASE_4_CHECKLIST.md#phase-4-recommended-ai-stack). Extend GWEN's existing Microsoft UFO, Jarvis and Win32 adapters before adding new automation dependencies. Keep approval, cancellation and verification in GWEN. Document the upstream revision, license and test evidence for each borrowed capability.
 1. Evaluate Jarvis local vision transport and UFO accessibility against native controls. Prefer structured APIs. Never widen capture silently. Full-display and multi-monitor modes require separate explicit consent and safety verification. Compare available local and cloud models on synthetic examples for accuracy, privacy, latency and cost. No silent provider changes.

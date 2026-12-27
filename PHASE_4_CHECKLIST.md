@@ -18,13 +18,18 @@ Use this file as the shared task list for Codex and Antigravity. Work in order f
 | 👁️ Screen understanding | Groq Qwen 3.8 27B |
 | 💻 Coding and complex reasoning | DeepSeek V4.1 Flash |
 | 🔄 Alternative reasoning | Direct DeepSeek |
-| 🔒 Offline vision | Ollama Qwen3-VL 4B |
+| 🔒 Offline vision | Ollama Qwen3-VL 2B trial, 4B comparison |
 | 📴 Offline reasoning | Existing local Qwen |
 | 🖱️ Computer interaction | Microsoft UFO + Jarvis + Win32 |
 
 These are recommended roles pending benchmarks. Preserve the user's provider choice. On memory-constrained machines, load local vision on demand and measure responsiveness with the user's normal apps running.
 
 ## Integration instructions for Antigravity and Codex
+
+**Shared priority for Antigravity and Codex** — Use structured controls first. Try the relevant GWEN adapter, Jarvis browser controls, application API or UFO/UI Automation and Win32. Read back the result. If the target and outcome are clear, finish with zero screenshots and zero vision calls. If a control is missing, identify the unresolved step before requesting vision. Never use vision to bypass a denial or retry an action whose outcome is uncertain. Require opt-in and explicit approval of the target, question and exact destination before capture, even locally. A provider change needs fresh approval.
+
+- [ ] Test Chrome search for Spring Boot tutorials and play the first video. Verify the selected title and playback through the browser. Assert zero capture and vision requests when structured controls succeed.
+- [ ] Simulate missing controls and cancel the fallback prompt. Assert zero captures, zero transmissions and no further actions. Repeat with a disabled vision setting.
 
 Build on the existing GWEN adapters. Keep upstream checkouts pinned and unmodified.
 
@@ -43,7 +48,7 @@ For each borrowed capability, record its source revision and license, check for 
 |---|---|---|
 | Direct commands | Local GWEN router, Jarvis and UFO | Use a verified structured result first. Skip model calls when sufficient. |
 | Cloud visual interpretation | Groq `qwen/qwen3.8-27b` (preview) | Test image comprehension, small text, control selection and abstention. Require explicit destination approval. |
-| Offline visual interpretation | Ollama `qwen3-vl:4b` | Measure RAM, startup and latency on the Windows laptop. Try 8B only if resources permit. Never route offline requests to cloud. |
+| Offline visual interpretation | Ollama `qwen3-vl:2b` and `qwen3-vl:4b` | Measure RAM, startup and latency on the Windows laptop. Try 8B only if resources permit. Never route offline requests to cloud. |
 | Planning and recovery | Groq GPT-OSS 120B, OpenRouter DeepSeek V4.1 Flash or direct DeepSeek | Respect the selected text provider. Send only approved, minimal observations. Never forward a screenshot automatically. |
 | Offline text | Existing local Qwen chat and planner | Keep available independently of Ollama. Ask for clarification if the plan fails validation. |
 | Execution | GWEN's validated tools | Models propose. Local code checks scope, permissions, action arguments and results. |
