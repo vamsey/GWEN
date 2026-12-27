@@ -142,3 +142,15 @@ Check the target in the approval dialog before accepting. Window matching can be
 Raw typing and shortcuts are direct requests only. No generic shell or file deletion
 tools are exposed. Jarvis tool results return directly without another Groq call.
 Run test_bridge.py to check routing, denied actions and registry boundaries.
+
+## Local commands and optional accounts
+
+Install requirements.txt and run setup_jarvis.py with the GWEN virtual environment.
+Quit from the tray and launch the desktop shortcut. Use the chat menu (...) for setup.
+
+* **Saved memories** supports "Remember that my project is PlacementSheet", "Recall project", "List memories" and "Forget project". Recall matches words locally. Saved facts are not injected into model prompts.
+* **Routines** lists coding mode and study mode. Try "Save routine focus as open notepad then timer 25" and "Activate focus". Review up to six steps before saving or running. Allowed steps are planner.COMMANDS and timers in minutes. Stop prevents later steps. Keep GWEN running for timers.
+* **Chrome setup** copies the pinned Jarvis Control directory after confirmation. Enable Developer mode at chrome://extensions and Load unpacked using that path. This extension has broad access to sites. The local bridge listens on 127.0.0.1 port 47815 when requested. Try "Chrome status", "List tabs", "Switch to YouTube tab", "Scroll down", "Read selected text" and "Pause YouTube video" on the active tab. Remove the extension in Chrome to disconnect.
+* **Connect Spotify** uses the public Client ID from https://developer.spotify.com/dashboard with redirect URI http://127.0.0.1:8888/callback and browser consent. Never paste a secret. Open Spotify on a playback device. Playback control requires Premium. Try "Play my workout playlist", "List my playlists", "Show my queue" and "Like this song". Without a login, ordinary song requests open search. Disconnect Spotify removes the local token. Revoke access separately in Spotify account settings.
+
+Windows DPAPI protects saved facts, routines and Spotify tokens in .runtime for your Windows account. The public client ID is stored separately. These integrations use direct commands and are excluded from Groq tool schemas.

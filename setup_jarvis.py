@@ -17,6 +17,6 @@ if __name__ == "__main__":
         git("init")
         git("fetch","--depth=1",URL,REV)
         git("checkout","--detach",REV)
-    if git("rev-parse","HEAD") != REV or git("status","--porcelain","--","jarvis","config.yaml"):
+    if git("rev-parse","HEAD") != REV or git("status","--porcelain","--","jarvis","config.yaml","extension/chrome"):
         raise SystemExit("Unexpected Jarvis checkout. No changes made.")
     print("Pinned Jarvis source ready",REV)

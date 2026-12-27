@@ -102,6 +102,11 @@ class Chat(QWidget):
         menu.addAction("Hide chat",self.hide)
         menu.addAction("AI mode and models",self.choose_mode)
         menu.addAction("Check permissions",lambda:self.submit("check permissions"))
+        menu.addAction("Connect Spotify",self.spotify_setup)
+        menu.addAction("Disconnect Spotify",lambda:self.submit("disconnect spotify"))
+        menu.addAction("Chrome setup",self.chrome_setup)
+        menu.addAction("Saved memories",lambda:self.submit("list memories"))
+        menu.addAction("Routines",lambda:self.submit("list routines"))
         menu.addAction("Show commands",lambda:self.submit("Help"))
         menu.addSeparator()
         menu.addAction("Quit GWEN",n.close)
@@ -221,6 +226,36 @@ class Chat(QWidget):
         self.mode.setStyleSheet("background:#ffe2ef;color:#a71758;" if cloud else "")
         models="Groq  ·  GPT-OSS 20B" if cloud else "Qwen 0.5B"
         self.status.setText(models+"   ·   "+text)
+
+    def spotify_setup(self):
+        import re, integrations
+        from PySide6.QtWidgets import QInputDialog,QMessageBox
+        path=integrations.DATA/"spotify.id"
+        if not (integrations.DATA/"spotify.dpapi").exists():
+            value,ok=QInputDialog.getText(self,"Spotify sign-in",
+                "Create an app at developer.spotify.com/dashboard with redirect URI\n"
+                "http://127.0.0.1:8888/callback\nEnter the public Client ID only. Never enter a secret.",
+                text=path.read_text() if path.exists() else os.getenv("SPOTIFY_CLIENT_ID",""))
+            if not ok:return
+            if not re.fullmatch("[a-fA-F0-9]{32}",value.strip()):
+                QMessageBox.warning(self,"Spotify","Expected a 32-character Spotify Client ID.")
+                return
+            path.write_text(value.strip())
+        self.submit("connect spotify")
+
+    def chrome_setup(self):
+        import integrations
+        from PySide6.QtWidgets import QMessageBox
+        if not (integrations.EXTENSION/"manifest.json").is_file():
+            QMessageBox.warning(self,"Chrome","Run setup_jarvis.py first.")
+            return
+        if QMessageBox.question(self,"Chrome setup",
+                "Jarvis Control can read and change pages on all sites. Install only if you trust it.\n\n"
+                "In chrome://extensions enable Developer mode, choose Load unpacked and paste the folder path.\n\n"
+                "Copy the path to the clipboard and start the local bridge?") == QMessageBox.Yes:
+            QApplication.clipboard().setText(str(integrations.EXTENSION.resolve()))
+            (integrations.DATA/"chrome.enabled").touch()
+            self.submit("chrome status")
 
     def choose_mode(self):
         menu=QMenu(self)

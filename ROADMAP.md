@@ -25,7 +25,7 @@ Commit changes to main. Publish releases only on request.
 
 ## 3. Windows control
 
-- [x] Pin the complete Jarvis source and load 27 selected registry tools, with a smaller request-specific Groq tool list.
+- [x] Pin the complete Jarvis source and load selected registry tools, with a smaller request-specific Groq tool list.
 - [x] Add permission diagnostics and approval prompts. Verify a live Groq CPU query and a cancelled Bluetooth change.
 - [x] Add direct routes for window management, targeted typing, settings, notes and timers.
 - [ ] Verify actions on the normal desktop and measure hardware support. Registry availability alone does not guarantee execution.
@@ -37,10 +37,14 @@ Commit changes to main. Publish releases only on request.
 
 - [x] Adapt Jarvis media routing, Windows sessions, app mixer and streaming client. Test routing and simulated playback.
 - [x] Add Groq chat and planning options. Measure direct two-step request to review at 0.11 s in a live UI trial.
-- [ ] Verify Windows playback and mixer access outside the restricted session. Validate live Groq chat and planning.
+- [x] User confirmed the desktop media and volume checks passed.
+- [x] Add encrypted explicit memory and reviewed local routines. Test persistence, denial and early stop.
+- [x] Connect Chrome tab, page and video commands. Test bridge origin filtering and simulated tabs.
+- [ ] Test the unpacked extension against real Chrome tabs and video.
 
 - [ ] Add Playwright and verified YouTube playback.
-- [ ] Add Spotify playback and check actual playback state.
+- [x] Add Spotify sign-in, encrypted tokens and playback state checks with simulated Spotify responses.
+- [ ] Verify OAuth, playlists and playback against a linked Spotify account.
 - [ ] Add IntelliJ, VS Code and GitHub workflows. Verify project identity and run results.
 
 ## 5. Personal memory and voice

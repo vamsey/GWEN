@@ -38,8 +38,10 @@ def registry():
                             screenshots_dir=str(ROOT/".runtime/screenshots"),
                             search_dirs=[str(Path.home()/x) for x in
                                          ("Desktop","Documents","Downloads","OneDrive/Documents")])
-        box = ToolBox(cfg)
-        box.tools = {k:v for k,v in box.tools.items() if k in SUPPORTED|DIRECT_ONLY}
+        from jarvis.tools import chrome, memory_tools, spotify_tools
+        import integrations
+        box = ToolBox(cfg,context={"memory":integrations.configure(cfg)})
+        box.tools = {k:v for k,v in box.tools.items() if k in SUPPORTED|DIRECT_ONLY|integrations.EXTRA}
         return box
     except Exception:
         logging.exception("Jarvis integration unavailable")
@@ -91,7 +93,7 @@ def route(text):
     if cmd in ("list timers","show timers","my timers"):return "list_timers",{}
     if cmd.startswith(("set ","turn ","mute ","unmute ","increase ","decrease ")) and re.search(r"\b(spotify|chrome|discord|vlc|firefox|edge|music)\b",cmd):
         return None
-    plan=router.route(cmd,box)
+    plan=router.route(cmd,{k:True for k in SUPPORTED})
     if plan and plan[0][0]=="get_datetime":return None
     if plan and len(plan)==1 and plan[0][0] in box.tools:
         return plan[0]
@@ -145,7 +147,7 @@ def run(name,args,approve,notify,request,*,model=False):
         from jarvis.tools import windows
         box=registry()
         tool=box.get(name)
-        if not tool or (model and (name in DIRECT_ONLY or not tool.allowed_for(request))):
+        if name not in SUPPORTED|DIRECT_ONLY or not tool or (model and (name in DIRECT_ONLY or not tool.allowed_for(request))):
             return "That tool isn't enabled for this request."
         args=dict(args)
         target=args.pop("target",None) if name=="press_keys" else None

@@ -458,6 +458,19 @@ class Notch(QWidget):
             QTimer.singleShot(1250,lambda:self.verify_calc(spoken))
             return
         self.desktop_stop.clear()
+        import integrations
+        box=tool_bridge.registry()
+        task=integrations.route(text,box) if box else None
+        if task:
+            self.thinking=True
+            self.show_progress("Working...")
+            self.chat.stop_task.setEnabled(task[0]=="routine")
+            def run_integration():
+                reply=integrations.run(task,box,self.approve_plan,self.timer_notice.emit,
+                                       self.desktop_stop,self.task_progress.emit)
+                self.answered.emit(reply,"",spoken)
+            threading.Thread(target=run_integration,daemon=True).start()
+            return
         diagnostic = normalize(text) in ("check permissions","windows diagnostics")
         command = None if planner.requested(text) else tool_bridge.route(text)
         if command or diagnostic:
