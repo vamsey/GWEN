@@ -460,13 +460,20 @@ class Notch(QWidget):
             return
         self.desktop_stop.clear()
         import agent_tasks
+        from task_context import Clarify
+        targets=self.brain.targets
+        try:
+            text=targets.resolve(text)
+        except Clarify as exc:
+            self.finish(str(exc),"",spoken)
+            return
         if agent_tasks.requested(text):
             self.thinking=True
             self.chat.stop_task.setEnabled(True)
             self.show_progress("Planning actions...")
             def run_agent():
                 reply=agent_tasks.run(text,self.desktop_stop,self.task_progress.emit,
-                                      self.approve_plan,self.timer_notice.emit)
+                                      self.approve_plan,self.timer_notice.emit,targets=targets)
                 self.answered.emit(reply,"",spoken)
             threading.Thread(target=run_agent,daemon=True).start()
             return
@@ -480,6 +487,7 @@ class Notch(QWidget):
             def run_integration():
                 reply=integrations.run(task,box,self.approve_plan,self.timer_notice.emit,
                                        self.desktop_stop,self.task_progress.emit)
+                targets.observed(task[0],task[1],report=reply)
                 self.answered.emit(reply,"",spoken)
             threading.Thread(target=run_integration,daemon=True).start()
             return
@@ -491,6 +499,8 @@ class Notch(QWidget):
             def run_tool():
                 reply=(tool_bridge.diagnostics() if diagnostic else tool_bridge.run(
                     *command,self.approve_plan,self.timer_notice.emit,text))
+                if command and command[0]=="window_action" and reply=="Window updated.":
+                    targets.observed(*command,report=reply)
                 self.answered.emit(reply,"",spoken)
             threading.Thread(target=run_tool,daemon=True).start()
             return
@@ -504,7 +514,8 @@ class Notch(QWidget):
                 tool,params=media_plan[0]
                 try:
                     handler=media.control if tool=="media_control" else appvolume.control
-                    _,reply=handler(**params)
+                    ok,reply=handler(**params)
+                    if ok:targets.observed(tool,params,report=reply)
                 except Exception as exc:
                     if isinstance(exc,PermissionError) or getattr(exc,"hresult",0)==-2147024891:
                         reply="Windows denied audio access. Quit GWEN from the tray, then try your desktop shortcut."
@@ -524,6 +535,8 @@ class Notch(QWidget):
             def check_windows():
                 message = (planner.run(text, self.desktop_stop, self.task_progress.emit, self.approve_plan)
                            if planning else windows_agent.execute(task,self.desktop_stop))
+                if not planning and windows_agent.verified(task,message):
+                    targets.observed("desktop",{}," ".join(task),message)
                 self.answered.emit(message,"",spoken)
             threading.Thread(target=check_windows,daemon=True).start()
             return

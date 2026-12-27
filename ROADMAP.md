@@ -47,7 +47,7 @@ Commit changes to main. Publish releases only on request.
 - [x] User confirmed Spotify sign-in, playlist and playback commands on their Premium account.
 - [x] User confirmed Chrome extension connection.
  
-## Phase 3 cross-app execution (core complete, optional Phase 2 integrations deferred)
+## Phase 3 cross-app execution (complete for supported actions, optional Phase 2 integrations deferred)
 
 - [x] Route compound requests before individual commands from both interfaces.
 - [x] Adapt the Jarvis tool loop for ordered batches, dynamic planning and local result handling.
@@ -56,7 +56,10 @@ Commit changes to main. Publish releases only on request.
 - [x] Recover from delayed windows and audio sessions. Offer to launch a missing focus target with approval.
 - [x] Test cancellation, invalid proposals, offline model planning and simulated five-step workflow.
 - [x] User verified the five-step Spotify, Windows mixer, app and timer workflow, plus switching to an open YouTube tab and pausing playback.
-- [ ] Follow-up beyond Phase 3 core: open-ended replanning after unfamiliar failures.
+- [x] Replan after failures using local observations and constrained model choices. Review changes and exclude completed steps.
+- [x] Resolve follow-ups from recent verified app and media targets and explicit saved project locations.
+- [x] Exercise recovery with synthetic prompts on Groq, OpenRouter DeepSeek and local Qwen. Validate cancellation and skipped dependencies.
+- [ ] Future extension beyond Phase 3: discover new actions outside the supported tool set.
 - [ ] Add IntelliJ, VS Code and GitHub workflows. Verify project identity and run results.
 
 ## 5. Personal memory and voice

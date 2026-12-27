@@ -81,7 +81,7 @@ class PlanningWorker:
             if self.timer is threading.current_thread():
                 self.close()
 
-    def ask(self, text, cancel, timeout, *, cross_app=False):
+    def ask(self, text, cancel, timeout, *, cross_app=False, recovery=False):
         with self.lock:
             if self.timer:
                 self.timer.cancel()
@@ -94,7 +94,7 @@ class PlanningWorker:
                 self.replies = queue.Queue()
                 threading.Thread(target=self.read,args=(self.child,self.replies),daemon=True).start()
             try:
-                self.child.stdin.write(json.dumps({"request":text[:450],"cross_app":cross_app}).encode()+b"\n")
+                self.child.stdin.write(json.dumps({"request":text[:450],"cross_app":cross_app,"recovery":recovery}).encode()+b"\n")
                 self.child.stdin.flush()
                 end = time.monotonic()+timeout
                 while not cancel.is_set():

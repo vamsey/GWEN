@@ -32,6 +32,11 @@ Example: Launch Chrome and Notepad then give me a twenty minute timer
 {"plan":["open chrome","open notepad","start a 20 minute timer"]}"""
 
 
+RECOVERY_SYSTEM = """Replan after a failed action. Return JSON {"plan":["1","2"]} with only the quoted indices
+of independent pending actions still useful despite the failure, in original order. If option 0 is offered and repairs the failure, prefer ["0"] alone. Do not generate commands.
+Return {"plan":[]} if nothing is safe. Never assume the failed action succeeded."""
+
+
 def complete(messages):
     provider = os.getenv("GWEN_PROVIDER", "local").lower()
     if provider == "local":
@@ -43,7 +48,7 @@ def complete(messages):
         grammar = LlamaGrammar.from_string(
             'root ::= "{\\"plan\\":[" (item ("," item)? ("," item)? ("," item)? ("," item)?)? "]}"\nitem ::= ' + choices,
             verbose=False)
-        cross = messages[0]["content"] == CROSS_SYSTEM
+        cross = messages[0]["content"] in (CROSS_SYSTEM,RECOVERY_SYSTEM)
         if cross:
             grammar = LlamaGrammar.from_string(
                 r"""root ::= "{\"plan\":[" (item ("," item){0,7})? "]}"
@@ -130,10 +135,10 @@ if __name__ == "__main__":
         with contextlib.redirect_stdout(sys.stderr):
             try:
                 payload=json.loads(line)
-                if payload.get("cross_app"):
+                if payload.get("cross_app") or payload.get("recovery"):
                     if os.getenv("GWEN_PROVIDER","local")=="local":
                         sys.path.append(str(ROOT/".venv/Lib/site-packages"))
-                    messages=[{"role":"system","content":CROSS_SYSTEM},
+                    messages=[{"role":"system","content":RECOVERY_SYSTEM if payload.get("recovery") else CROSS_SYSTEM},
                               {"role":"user","content":payload["request"]}]
                     output={"steps":json.loads(complete(messages))["plan"]}
                 else:

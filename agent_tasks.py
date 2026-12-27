@@ -6,6 +6,8 @@ import logging
 from dataclasses import dataclass
 
 import integrations
+import recovery
+import task_context
 import planner
 import tool_bridge
 from tools_gwen import ALIASES, normalize
@@ -21,6 +23,7 @@ def requested(text):
         return True
     if re.match(r"^(?:hey gwen,\s*)?(?:open|launch|play|set|pause|focus|check|start|switch)\b",text,re.I) and re.search(r"[,;]\s*(?:and )?(?:then )?"+VERB+r"\b",re.sub(r"^hey gwen,\s*","",text,flags=re.I),re.I):
         return True
+    if cmd=="open my coding project":return True
     if cmd.startswith(("agent ", "plan ", "agent:", "plan:")):
         return True
     if cmd.startswith(("save routine ", "remember ", "type ", "copy ", "take a note ", "note ")):
@@ -56,6 +59,9 @@ def compile_step(part, box):
         return Step("desktop",{},part)
     if not box:
         raise ValueError
+    if part=="open my coding project":
+        folder=task_context.project_folder(box)
+        return Step("project",{"folder":folder},f"Open project folder in Explorer: {folder}")
     if part in ("time","current time","what time is it","date","current date"):
         return Step("clock",{}, "date" if "date" in part else "time")
     m = re.fullmatch(r"(?:(?:start|set) )?(?:a )?(?:timer (?:for )?)?(\d{1,4})[- ](seconds?|minutes?|hours?)(?: timer)?", part)
@@ -107,6 +113,7 @@ def compile_plan(parts,box):
     if not isinstance(parts,list) or not 1 <= len(parts) <= LIMIT:
         raise ValueError
     steps=[]
+    implied=task_context.Targets()
     for part in parts:
         if not isinstance(part,str) or not 1 <= len(part) <= 160 or re.search(BLOCK,part,re.I):
             raise ValueError
@@ -121,7 +128,16 @@ def compile_plan(parts,box):
                     command+=" minutes"
                 steps.append(compile_step(command,box))
         else:
-            steps.append(compile_step(part,box))
+            resolved=implied.resolve(part)
+            step=compile_step(resolved,box)
+            steps.append(step)
+            # A later clause is reachable only if its prerequisite verifies.
+            if step.tool=="spotify_play":
+                implied.record("spotify",True)
+            elif step.tool=="chrome_video":
+                implied.record("youtube" if step.args.get("youtube") else "chrome",True)
+            else:
+                implied.observed(step.tool,step.args,step.label)
     if len(steps)>LIMIT:
         raise ValueError
     return steps
@@ -140,8 +156,10 @@ def propose(text,box,cancel):
     parts=re.split(r"\s+(?:and then|and|then|afterwards|followed by)\s+",cmd)
     try:
         return compile_plan(parts,box)
+    except task_context.Clarify:
+        raise
     except ValueError:
-        if len(parts)>LIMIT or re.search(r"\b(?:recall|memories|remember|clipboard|password|secret|routine)\b",cmd):
+        if len(parts)>LIMIT or re.search(r"\b(?:recall|memories|remember|clipboard|password|secret|routine|project)\b",cmd):
             raise
     if cancel.is_set():
         raise InterruptedError
@@ -154,7 +172,7 @@ def propose(text,box,cancel):
 def validate_proposal(proposed,text,box,minimum=1):
     if re.search(BLOCK,text,re.I) or not isinstance(proposed,list) or len(proposed)<minimum:
         raise ValueError
-    if any(not isinstance(p,str) or normalize(p).startswith("activate ") for p in proposed):
+    if any(not isinstance(p,str) or normalize(p).startswith(("activate ","open my coding project")) for p in proposed):
         raise ValueError
     steps=compile_plan(proposed,box)
     for step in steps:
@@ -167,7 +185,7 @@ def validate_proposal(proposed,text,box,minimum=1):
             raise ValueError
         if step.tool=="timer" and not re.search(r"\b(timer|countdown|remind|alarm|minute|minutes|seconds|hours)\b",request):
             raise ValueError
-        if step.tool in ("recall","list_memories") or step.label.startswith("activate "):
+        if step.tool in ("project","recall","list_memories") or step.label.startswith("activate "):
             raise ValueError
         if step.tool=="spotify_play" and step.args["query"].lower() not in normalize(text):
             raise ValueError
@@ -176,6 +194,10 @@ def validate_proposal(proposed,text,box,minimum=1):
 
 def perform(step,box,cancel,approve,notify):
     name,args=step.tool,step.args
+    if name=="project":
+        return task_context.open_project(args["folder"],cancel)
+    if name=="store_spotify":
+        return recovery.alternative_launch(cancel)
     if name=="clock":
         from tools_gwen import local
         return True,local(step.label)
@@ -221,7 +243,7 @@ def perform(step,box,cancel,approve,notify):
             ready,report=appvolume.control(args["app"],"get")
             if ready:
                 return appvolume.control(**args)
-        return False,report
+        return False,"No mixer session. "+report
     if name=="media":
         from jarvis_tools import media
         return media.control(**args)
@@ -319,7 +341,7 @@ def model_steps(calls,text,box):
     return steps
 
 
-def run(text,cancel,progress,approve,notify,*,calls=None):
+def run(text,cancel,progress,approve,notify,*,calls=None,targets=None):
     reports=[]
     try:
         progress("Planning actions...")
@@ -328,30 +350,52 @@ def run(text,cancel,progress,approve,notify,*,calls=None):
         if cancel.is_set() or not approve([s.label for s in steps]):
             return "Cancelled. No steps ran."
         deadline=time.monotonic()+120
-        for index,step in enumerate(steps,1):
+        completed=[]
+        remaining=list(steps)
+        revisions=0
+        index=0
+        total=len(steps)
+        while remaining:
+            step=remaining.pop(0)
+            index+=1
             if cancel.is_set() or time.monotonic()>deadline:
                 reports.append("Stopped." if cancel.is_set() else "Task timed out.")
                 break
-            progress(f"{index}/{len(steps)}  {step.label}")
+            progress(f"{index}/{total}  {step.label}")
             try:
                 ok,report=perform(step,box,cancel,approve,notify)
             except Exception as exc:
                 logging.warning("Step %s failed (%s)",step.tool,type(exc).__name__)
                 ok,report=False,f"Could not verify {step.label}."
             reports.append(report)
-            if not ok and report.startswith("YouTube isn't open"):
-                if index<len(steps) and steps[index].tool=="chrome_video":
+            if ok:
+                completed.append(step)
+                if targets is not None:
+                    targets.observed(step.tool,step.args,step.label,report)
+                continue
+            if report.startswith("YouTube isn't open"):
+                if remaining and remaining[0].tool=="chrome_video":
                     reports[-1]="YouTube isn't open in Chrome, so there's no video to control."
-                if index+1<len(steps):
-                    reports.append("Remaining steps skipped.")
+                if len(remaining)>1:reports.append("Remaining steps skipped.")
                 break
-            if not ok and not cancel.is_set() and report not in ("Cancelled.","Cancelled recovery."):
-                reports.append("Unverified step: "+step.label+".")
-            if not ok:
-                if index<len(steps):
-                    reports.append(f"Stopped before {steps[index].label}.")
-                break
+            revised=None
+            if revisions<2 and not cancel.is_set() and time.monotonic()<deadline:
+                progress("Checking recovery options...")
+                try:
+                    revised=recovery.revise(step,report,remaining,completed,cancel,deadline,approve)
+                except Exception as exc:
+                    logging.warning("Recovery unavailable (%s)",type(exc).__name__)
+            if revised:
+                revisions+=1
+                reports.append("Continuing with the revised plan.")
+                remaining=revised
+                total=index+len(remaining)
+                continue
+            if remaining:reports.append("Stopped before "+remaining[0].label+".")
+            break
         return "\n".join(reports)
+    except task_context.Clarify as exc:
+        return str(exc)
     except InterruptedError:
         return "Stopped before execution."
     except TimeoutError:

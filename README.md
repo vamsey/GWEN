@@ -108,7 +108,7 @@ For an OpenRouter key choose **DeepSeek V4.1 Flash via OpenRouter**. GWEN reques
 Enter keys only in the masked dialog. Manage each key under API keys.
 Groq uses openai/gpt-oss-120b and DeepSeek uses the rolling deepseek-flash alias.
 The selected provider handles streaming chat and model planning. No automatic fallback to another provider.
-It receives conversational text with the preceding exchange and requests requiring model planning.
+It receives conversational text with up to four preceding chat exchanges and requests requiring model planning.
 Usage limits and charges may apply. Switching clears model context. Offline refers to model inference only.
 Each key is encrypted using Windows DPAPI under .runtime, which may sync via OneDrive.
 The selection persists across restarts. Offline retains saved keys. Forget deletes the selected local key.
@@ -166,4 +166,18 @@ The plan is limited to eight steps. Check the proposed titles, targets, numbers 
 Some actions such as settings changes ask again. Stop desktop task prevents later steps and does not reverse completed changes.
 A running external call may finish before cancellation takes effect. The two-minute execution budget is checked between steps.
 If verification fails, GWEN can recheck a window, wait for the mixer or Chrome, or ask before opening a missing focus target.
-Other failures stop the plan. Sensitive commands including sending, deleting and arbitrary scripts are unavailable in a plan.
+After other failures GWEN can propose a revised plan for approval. Sensitive commands including sending, deleting and arbitrary scripts are unavailable in a plan.
+
+### Follow-ups and recovery
+
+After verified Spotify playback, try "Reduce its volume to 20%" or "Pause it". After opening Notepad, try "Minimize it".
+Voice, notch and chat share recent app and media targets for ten minutes. New chat and model switching clear them.
+To open a saved project folder, first type "Remember that my coding project is C:\Projects\PlacementSheet" with a real local directory.
+Then say "Open my coding project". GWEN asks before opening the folder in Explorer and checks for an Explorer window.
+No IDE run is implied. Multiple saved paths need clarification.
+
+Recovery is limited to two proposed revisions and the original execution budget. GWEN may suggest an alternate Spotify
+launch, opening a missing app, moving a mixer step after playback, or continuing independent work. Every change requires review.
+For unfamiliar failures the planner receives task categories, recognized app names, completed count and numbered options.
+It cannot add arbitrary commands, change step arguments or replay completed steps. A skipped step remains incomplete.
+Denying recovery stops the remaining work. Earlier effects stay in place.

@@ -103,7 +103,8 @@ class OpenAICompatProvider(LLMProvider):
 
 class ChatAgent:
     """Adapted Jarvis loop. Tool results stay local."""
-    def __init__(self, history, request="", approve=None, notify=None, cancel=None, progress=None):
+    def __init__(self, history, request="", approve=None, notify=None, cancel=None, progress=None, targets=None):
+        self.targets=targets
         import threading, re
         self.cancel=cancel or threading.Event()
         self.progress=progress or (lambda _:None)
@@ -165,7 +166,7 @@ class ChatAgent:
                 self.used_tool=True
                 if any(call.name not in self.allowed for call in turn.tool_calls):
                     return "That plan includes an unavailable tool. No steps ran."
-                return agent_tasks.run(text,self.cancel,self.progress,self.approve,self.notify,calls=turn.tool_calls)
+                return agent_tasks.run(text,self.cancel,self.progress,self.approve,self.notify,calls=turn.tool_calls,targets=self.targets)
             results = [self._execute(call) for call in turn.tool_calls]
             p.add_tool_results(results)
             direct = self._direct_reply(results)

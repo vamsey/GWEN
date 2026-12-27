@@ -288,7 +288,7 @@ class Chat(QWidget):
                 dialog=QInputDialog(self)
                 dialog.setWindowTitle(label)
                 dialog.setStyleSheet("QInputDialog {background:#fff5fa;} QLabel,QLineEdit,QPushButton {color:#241a30;} QLineEdit,QPushButton {background:white;padding:8px;}")
-                dialog.setLabelText(f"{label} receives chat and planning text. Charges may apply.\n"
+                dialog.setLabelText(f"{label} receives up to four prior chat exchanges and planning text. Charges may apply.\n"
                     f"Get a key at {site}\nSave encrypted for this Windows account and select this model.")
                 dialog.setTextEchoMode(QLineEdit.Password)
                 dialog.setTextValue("")
@@ -301,6 +301,7 @@ class Chat(QWidget):
                 if self.n.thinking:return
                 ai_settings.save(key,provider)
             ai_settings.activate(online,provider=provider)
+            self.n.brain.targets.clear()
             self.n.brain.history.clear()
             self.set_mic(self.mic_status)
         except ValueError as exc:
@@ -319,6 +320,7 @@ class Chat(QWidget):
             if self.n.thinking:return
             if active:
                 ai_settings.activate(False)
+                self.n.brain.targets.clear()
                 self.n.brain.history.clear()
                 self.set_mic(self.mic_status)
             ai_settings.key_path(provider).unlink(missing_ok=True)
@@ -360,6 +362,7 @@ class Chat(QWidget):
         if self.n.thinking:return
         while self.feed.count()>3:
             self.feed.takeAt(3).widget().deleteLater()
+        self.n.brain.targets.clear()
         self.n.brain.history.clear()
         self.input.clear()
         self.n.hide_panel()
