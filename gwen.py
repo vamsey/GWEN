@@ -21,116 +21,477 @@ if sys.stdout is None:
 if sys.stderr is None:
     sys.stderr = open(os.devnull,"w")
 
-from PySide6.QtGui import QPainter, QPainterPath, QPixmap, QColor, QPen, QLinearGradient
-from PySide6.QtCore import QRectF
+from PySide6.QtGui import (QPainter, QPainterPath, QPixmap, QColor, QPen,
+                           QLinearGradient, QRadialGradient, QFont, QBrush)
+from PySide6.QtCore import QRectF, QPointF
+import math
 
-class GlassPanel(QWidget):
-    def __init__(self,parent):
-        super().__init__(parent)
+# Spider-Gwen Pearl UI Palette (75% minimalist Apple / 25% Spider-Verse)
+GWEN_BG = QColor("#FFF9FC")
+GWEN_PINK = QColor("#FF287F")
+GWEN_SOFT_PINK = QColor("#FFD6E8")
+GWEN_INK = QColor("#20142E")
+GWEN_CYAN = QColor("#37DDE5")
+GWEN_MINT = QColor("#24DFA1")
+GWEN_CORAL = QColor("#FF5C6C")
+
+PAD_X = 12
+PAD_B = 14
+CLOSED_W = 178
+CLOSED_H = 38
+EXPANDED_W = 436
 
 
-        self.frost=QPixmap()
-        self.wall_key=None
-        self.refresh_wallpaper()
-        self.wall_timer=QTimer(self)
-        self.wall_timer.timeout.connect(self.refresh_wallpaper)
-        self.wall_timer.start(15000)
+def _alpha(color, a):
+    c = QColor(color)
+    c.setAlphaF(max(0.0, min(1.0, a)))
+    return c
 
-    def refresh_wallpaper(self):
-        # Read only the wallpaper. Never capture open windows or save the image.
-        path=ctypes.create_unicode_buffer(32768)
-        screen=QApplication.primaryScreen().size()
-        try:
-            if not ctypes.windll.user32.SystemParametersInfoW(115,len(path),path,0):
-                raise OSError
-            key=(path.value,os.stat(path.value).st_mtime_ns,screen)
-        except OSError:
-            key=None
-        if key==self.wall_key:
-            return
-        self.wall_key=key
-        self.frost=QPixmap()
-        if key:
-            wall=QPixmap(path.value)
-            if not wall.isNull():
-                # Map the screen's top center to the corresponding Windows Fill crop.
-                scale=max(screen.width()/wall.width(),screen.height()/wall.height())
-                crop=QRectF((wall.width()-150/scale)/2,
-                            (wall.height()-screen.height()/scale)/2,150/scale,38/scale)
-                self.frost=QPixmap(16,4)
-                painter=QPainter(self.frost)
-                painter.setRenderHint(QPainter.SmoothPixmapTransform)
-                painter.drawPixmap(QRectF(0,0,16,4),wall,crop)
-                painter.end()
-        self.update()
 
-    def paintEvent(self,event):
-        w,h=self.width(),self.height()
-        painter=QPainter(self)
-        painter.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform)
-        shape=QPainterPath()
-        shape.addRoundedRect(QRectF(.5,-22,w-1,h+21.5),20,20)
-        painter.setClipPath(shape)
-        progress=max(0.,min(1.,(w-150)/280))
-        if not self.frost.isNull():
-            painter.setOpacity(.34)
-            painter.drawPixmap(self.rect(),self.frost)
-        painter.setOpacity(1.)
-        glass=QLinearGradient(0,0,0,h)
-        glass.setColorAt(0,QColor(94,110,134,125))
-        glass.setColorAt(.24,QColor(34,44,62,153))
-        glass.setColorAt(.83,QColor(16,23,38,168))
-        glass.setColorAt(1,QColor(42,54,72,161))
-        painter.fillRect(self.rect(),glass)
-        if progress:
-            painter.fillRect(self.rect(),QColor(8,15,28,int(116*progress)))
-        painter.setClipping(False)
-        rim=QLinearGradient(0,0,w,h)
-        for pos,alpha in [(0,176),(.32,53),(.75,66),(1,157)]:
-            rim.setColorAt(pos,QColor(220,241,255,alpha))
-        painter.setPen(QPen(rim,1))
-        painter.drawPath(shape)
-        painter.end()
+def draw_spider_crest(painter, cx, cy, size, color, stroke_width=1.35):
+    """Minimal geometric Spider-Woman crest rendered crisply at any DPI."""
+    s = size / 24.0
+    painter.save()
+    painter.translate(cx, cy)
+    painter.scale(s, s)
+    painter.setPen(QPen(color, stroke_width, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+    painter.setBrush(color)
+
+    # Sleek diamond abdomen + tiny head
+    abdomen = QPainterPath()
+    abdomen.moveTo(0, -2.5)
+    abdomen.lineTo(3.1, 2.2)
+    abdomen.lineTo(0, 8.6)
+    abdomen.lineTo(-3.1, 2.2)
+    abdomen.closeSubpath()
+    painter.drawPath(abdomen)
+
+    head = QPainterPath()
+    head.moveTo(0, -7.8)
+    head.lineTo(2.1, -4.2)
+    head.lineTo(0, -2.3)
+    head.lineTo(-2.1, -4.2)
+    head.closeSubpath()
+    painter.drawPath(head)
+
+    # Symmetric angular legs (Spider-Gwen silhouette)
+    painter.setBrush(Qt.NoBrush)
+    legs = [
+        [(-1.8, -4.8), (-6.2, -9.2), (-9.2, -6.4)],
+        [(-2.4, -2.4), (-8.4, -4.6), (-11.0, -0.6)],
+        [(-2.6, 0.8), (-8.6, 1.8), (-10.4, 7.2)],
+        [(-2.0, 3.8), (-5.8, 6.8), (-6.8, 10.6)],
+    ]
+    for side in (-1, 1):
+        for pts in legs:
+            path = QPainterPath(QPointF(pts[0][0] * side, pts[0][1]))
+            for x, y in pts[1:]:
+                path.lineTo(x * side, y)
+            painter.drawPath(path)
+    painter.restore()
+
 
 def mic_icon(active):
-    icon=QPixmap(48,48)
+    icon = QPixmap(48, 48)
     icon.fill(Qt.transparent)
-    pen=QPainter(icon)
+    pen = QPainter(icon)
     pen.setRenderHint(QPainter.Antialiasing)
-    pen.scale(2,2)
-    pen.setPen(QPen(QColor("#8df4e6" if active else "#ffadc7"),1.8,Qt.SolidLine,Qt.RoundCap))
-    pen.drawRoundedRect(QRectF(9,2,6,12),3,3)
-    pen.drawArc(QRectF(5,4,14,14),180*16,180*16)
-    pen.drawLine(12,18,12,22)
-    pen.drawLine(9,22,15,22)
+    pen.scale(2, 2)
+    color = QColor("#FF287F") if active else QColor("#8D7A96")
+    pen.setPen(QPen(color, 1.9, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+    pen.drawRoundedRect(QRectF(9, 2.5, 6, 11.5), 3, 3)
+    pen.drawArc(QRectF(5.5, 4.5, 13, 13), 180 * 16, 180 * 16)
+    pen.drawLine(12, 17.5, 12, 21.5)
+    pen.drawLine(9, 21.5, 15, 21.5)
     if not active:
-        pen.drawLine(3,3,21,21)
+        pen.setPen(QPen(QColor("#A38CA8"), 1.9, Qt.SolidLine, Qt.RoundCap))
+        pen.drawLine(4, 4, 20, 20)
     pen.end()
     return QIcon(icon)
 
-class MicLight(QWidget):
-    active=False
 
-    def paintEvent(self,event):
-        from PySide6.QtGui import QRadialGradient
-        p=QPainter(self)
+def send_arrow_icon():
+    """Crisp rounded upward arrow icon for the pink send button."""
+    icon = QPixmap(48, 48)
+    icon.fill(Qt.transparent)
+    p = QPainter(icon)
+    p.setRenderHint(QPainter.Antialiasing)
+    p.scale(2, 2)
+    p.setPen(QPen(QColor("#FFFFFF"), 2.4, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+    p.drawLine(QPointF(12, 18.2), QPointF(12, 6.2))
+    p.drawLine(QPointF(6.8, 11.2), QPointF(12, 5.8))
+    p.drawLine(QPointF(17.2, 11.2), QPointF(12, 5.8))
+    p.end()
+    return QIcon(icon)
+
+
+def hide_notch_icon():
+    """Minimal power-chevron icon for hiding the notch (keeps GWEN running)."""
+    icon = QPixmap(48, 48)
+    icon.fill(Qt.transparent)
+    p = QPainter(icon)
+    p.setRenderHint(QPainter.Antialiasing)
+    p.scale(2, 2)
+    p.setPen(QPen(QColor("#785E80"), 2.0, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+    # Clean open power arc + stem (signals toggling off the overlay)
+    p.drawArc(QRectF(5.5, 6.0, 13, 13), 125 * 16, 290 * 16)
+    p.drawLine(QPointF(12, 4.2), QPointF(12, 11.2))
+    p.end()
+    return QIcon(icon)
+
+
+class MicLight(QWidget):
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.active = False
+        self.phase = 0.0
+
+    def paintEvent(self, event):
+        p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         p.setPen(Qt.NoPen)
+        cx, cy = self.width() / 2.0, self.height() / 2.0
         if self.active:
-            glow=QRadialGradient(10,10,10)
-            glow.setColorAt(0,QColor(58,255,159,145))
-            glow.setColorAt(1,QColor(58,255,159,0))
-            p.fillRect(self.rect(),glow)
-        lens=QRadialGradient(9,8.5,5)
-        colors=("#d5ffeb","#53f4ad","#11ae75") if self.active else ("#d3d8e1","#9da7b8","#677183")
-        for pos,color in zip((0,.42,1),colors):
-            lens.setColorAt(pos,QColor(color))
+            pulse = 0.5 + 0.5 * math.sin(self.phase)
+            glow_r = 6.2 + 2.8 * pulse
+            glow = QRadialGradient(cx, cy, glow_r)
+            glow.setColorAt(0, _alpha(GWEN_MINT, 0.55 + 0.25 * pulse))
+            glow.setColorAt(0.55, _alpha(GWEN_MINT, 0.18 + 0.12 * pulse))
+            glow.setColorAt(1, _alpha(GWEN_MINT, 0.0))
+            p.fillRect(self.rect(), glow)
+            lens = QRadialGradient(cx - 0.8, cy - 1.0, 4.2)
+            lens.setColorAt(0, QColor("#C8FFEC"))
+            lens.setColorAt(0.45, GWEN_MINT)
+            lens.setColorAt(1, QColor("#0EA977"))
+        else:
+            lens = QRadialGradient(cx - 0.7, cy - 0.9, 4.0)
+            lens.setColorAt(0, QColor("#DDD5E2"))
+            lens.setColorAt(0.5, QColor("#B7ACC0"))
+            lens.setColorAt(1, QColor("#8E8099"))
         p.setBrush(lens)
-        p.drawEllipse(QRectF(6.5,6.5,7,7))
+        r = 3.55 if self.active else 3.2
+        p.drawEllipse(QRectF(cx - r, cy - r, r * 2, r * 2))
         p.end()
+
+
+class GlassPanel(QWidget):
+    """Pearl-white Spider-Gwen notch surface with subtle comic-minimal accents."""
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.progress = 0.0
+        self.ui_state = "idle"
+        self.mic_active = False
+        self.phase = 0.0
+        self.flash_color = None
+        self.flash_until = 0.0
+        self.bubble_rect = QRectF()
+        self.show_tail = False
+        self.wall_key = None
+
+        self.anim = QTimer(self)
+        self.anim.setInterval(40)
+        self.anim.timeout.connect(self._tick)
+        self.anim.start()
+
+    def set_state(self, state):
+        if state in ("success", "error"):
+            self.flash_color = GWEN_MINT if state == "success" else GWEN_CORAL
+            self.flash_until = time.monotonic() + 1.15
+            self.ui_state = "idle"
+        else:
+            self.ui_state = state
+        if not self.anim.isActive() and self.isVisible():
+            self.anim.start()
+        self.update()
+
+    def _tick(self):
+        if not self.isVisible():
+            self.anim.stop()
+            return
+        now = time.monotonic()
+        flashing = now < self.flash_until
+        active_fx = self.ui_state in ("listening", "thinking", "speaking") or flashing
+        self.phase += 0.16 if active_fx else 0.075
+        if self.phase > math.tau * 100:
+            self.phase = 0.0
+        dot = getattr(self.parent(), "dot", None)
+        if dot is not None and dot.isVisible() and dot.active:
+            dot.phase = self.phase
+            dot.update()
+        if not active_fx and not self.mic_active and self.progress < 0.02:
+            # No idle motion needed when muted & closed.
+            self.anim.stop()
+        self.update()
+
+    def wake_anim(self):
+        if not self.anim.isActive() and self.isVisible():
+            self.anim.start()
+
+    def paintEvent(self, event):
+        w, h = self.width(), self.height()
+        t = max(0.0, min(1.0, self.progress))
+        now = time.monotonic()
+        flash_t = max(0.0, min(1.0, (self.flash_until - now) / 1.15)) if self.flash_color else 0.0
+
+        painter = QPainter(self)
+        painter.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform)
+
+        # Panel bounds sit flush at y=0 (attached to top edge of screen).
+        rect = QRectF(0.6, -24, w - 1.2, h + 23.4)
+        radius = 19.0 + 5.0 * t
+        shape = QPainterPath()
+        shape.addRoundedRect(rect, radius, radius)
+
+        # Base pearl-white surface with whisper-soft pink gradient.
+        painter.save()
+        painter.setClipPath(shape)
+        bg = QLinearGradient(0, 0, 0, h)
+        bg.setColorAt(0.0, QColor("#FFFFFF"))
+        bg.setColorAt(0.55, GWEN_BG)
+        bg.setColorAt(1.0, QColor("#FFF1F7"))
+        painter.fillRect(self.rect(), bg)
+
+        # Delicate top-left cyan pearl sheen (Spider-Gwen suit nod).
+        cyan_glow = QRadialGradient(QPointF(w * 0.14, h * 0.08), max(w * 0.48, 80))
+        cyan_glow.setColorAt(0.0, _alpha(GWEN_CYAN, 0.08 + 0.05 * t))
+        cyan_glow.setColorAt(1.0, _alpha(GWEN_CYAN, 0.0))
+        painter.fillRect(self.rect(), cyan_glow)
+
+        # Soft pink blush from bottom-right.
+        pink_glow = QRadialGradient(QPointF(w * 0.90, h * 0.96), max(w * 0.54, 90))
+        pink_glow.setColorAt(0.0, _alpha(GWEN_SOFT_PINK, 0.30))
+        pink_glow.setColorAt(1.0, _alpha(GWEN_SOFT_PINK, 0.0))
+        painter.fillRect(self.rect(), pink_glow)
+
+        # Halftone dots: whisper-quiet corner accent, gently animated when thinking.
+        self._draw_halftones(painter, w, h, t)
+
+        # Closed notch: ultra-faint spiderweb corner curves (barely there, 75/25).
+        if t < 0.75:
+            self._draw_web_corner(painter, w, h, (1.0 - t / 0.75))
+
+        # Expanded notch: subtle diagonal speed lines near right edge only.
+        if t > 0.15:
+            self._draw_speed_lines(painter, w, h, (t - 0.15) / 0.85)
+
+        # Expanded notch: refined Spider-Woman crest sitting in open header space.
+        if t > 0.35:
+            fade_in = (t - 0.35) / 0.65
+            crest_x, crest_y = 122.0, 23.0
+            if self.ui_state == "speaking":
+                pulse = 1.0 + 0.16 * math.sin(self.phase * 1.5)
+                halo = QRadialGradient(QPointF(crest_x, crest_y), 20.0 * pulse)
+                halo.setColorAt(0.0, _alpha(GWEN_PINK, 0.28))
+                halo.setColorAt(0.55, _alpha(GWEN_CYAN, 0.14))
+                halo.setColorAt(1.0, _alpha(GWEN_CYAN, 0.0))
+                painter.fillRect(QRectF(crest_x - 24, crest_y - 24, 48, 48), halo)
+                draw_spider_crest(painter, crest_x, crest_y, 16.5 * pulse, _alpha(GWEN_PINK, 0.92 * fade_in), 1.6)
+            else:
+                draw_spider_crest(painter, crest_x, crest_y, 14.5, _alpha(GWEN_PINK, 0.42 * fade_in), 1.45)
+
+        # Listening waveform strip inside expanded notch.
+        if t > 0.55 and self.ui_state == "listening":
+            self._draw_waveform(painter, w, (t - 0.55) / 0.45)
+
+        # Inner top specular rim (Apple glass polish).
+        painter.setPen(QPen(QColor(255, 255, 255, 230), 1.0))
+        painter.drawLine(QPointF(radius * 0.6, 1.0), QPointF(w - radius * 0.6, 1.0))
+
+        # Speech-bubble reply card when expanded.
+        if t > 0.35 and not self.bubble_rect.isEmpty():
+            self._draw_speech_bubble(painter, (t - 0.35) / 0.65, flash_t)
+
+        # Subtle brief flash wash on success/error.
+        if flash_t > 0.0:
+            wash = QLinearGradient(0, h, 0, 0)
+            wash.setColorAt(0.0, _alpha(self.flash_color, 0.14 * flash_t))
+            wash.setColorAt(1.0, _alpha(self.flash_color, 0.0))
+            painter.fillRect(self.rect(), wash)
+
+        painter.restore()
+
+        # Crisp outer outline (soft pink idle, hot-pink/cyan gradient when active).
+        if flash_t > 0.0:
+            border_pen = QPen(_alpha(self.flash_color, 0.35 + 0.58 * flash_t), 1.45)
+        elif self.ui_state == "listening":
+            rim = QLinearGradient(0, 0, w, h)
+            rim.setColorAt(0.0, _alpha(GWEN_CYAN, 0.85))
+            rim.setColorAt(0.5, _alpha(GWEN_PINK, 0.82))
+            rim.setColorAt(1.0, _alpha(GWEN_CYAN, 0.72))
+            border_pen = QPen(rim, 1.4)
+        elif self.ui_state == "thinking":
+            rim = QLinearGradient(0, 0, w, h)
+            shift = 0.5 + 0.5 * math.sin(self.phase)
+            rim.setColorAt(0.0, _alpha(GWEN_PINK, 0.45 + 0.35 * shift))
+            rim.setColorAt(0.55, _alpha(GWEN_CYAN, 0.35 + 0.35 * (1 - shift)))
+            rim.setColorAt(1.0, _alpha(GWEN_PINK, 0.58))
+            border_pen = QPen(rim, 1.3)
+        elif t > 0.1:
+            rim = QLinearGradient(0, 0, w, h)
+            rim.setColorAt(0.0, _alpha(GWEN_PINK, 0.42))
+            rim.setColorAt(0.6, _alpha(GWEN_SOFT_PINK, 0.95))
+            rim.setColorAt(1.0, _alpha(GWEN_CYAN, 0.50))
+            border_pen = QPen(rim, 1.2)
+        else:
+            rim = QLinearGradient(0, 0, w, h)
+            rim.setColorAt(0.0, _alpha(GWEN_PINK, 0.46))
+            rim.setColorAt(0.7, _alpha(GWEN_PINK, 0.30))
+            rim.setColorAt(1.0, _alpha(GWEN_CYAN, 0.36))
+            border_pen = QPen(rim, 1.15)
+        painter.setPen(border_pen)
+        painter.setBrush(Qt.NoBrush)
+        painter.drawPath(shape)
+        painter.end()
+
+    def _draw_halftones(self, painter, w, h, t):
+        spacing = 7.5 if t < 0.3 else 9.0
+        thinking = self.ui_state == "thinking"
+        painter.save()
+        painter.setPen(Qt.NoPen)
+        # Top-right subtle halftone fade (kept strictly away from text center)
+        max_cols = 8 if t < 0.3 else 12
+        max_rows = 4 if t < 0.3 else 7
+        for row in range(max_rows):
+            y = 5.0 + row * spacing
+            if y > h - 4:
+                break
+            for col in range(max_cols):
+                x = w - 8.0 - col * spacing + (spacing * 0.5 if row % 2 else 0)
+                dx = col / max(max_cols, 1)
+                dy = row / max(max_rows, 1)
+                falloff = max(0.0, 1.0 - math.hypot(dx * 1.15, dy * 1.15))
+                if falloff <= 0.05:
+                    continue
+                if thinking:
+                    wave = 0.5 + 0.5 * math.sin(self.phase * 1.6 - (col + row) * 0.55)
+                    r = 1.0 + 1.45 * falloff * (0.45 + 0.65 * wave)
+                    color = _alpha(GWEN_CYAN if (col + row) % 4 == 0 else GWEN_PINK,
+                                   (0.09 + 0.22 * wave) * falloff)
+                else:
+                    r = 0.75 + 1.15 * falloff
+                    color = _alpha(GWEN_PINK, (0.075 + 0.055 * t) * falloff)
+                painter.setBrush(color)
+                painter.drawEllipse(QPointF(x, y), r, r)
+
+        # Expanded bottom-left whisper cluster
+        if t > 0.4:
+            fade_t = (t - 0.4) / 0.6
+            for row in range(5):
+                y = h - 7.0 - row * 9.0
+                for col in range(7):
+                    x = 9.0 + col * 9.0 + (4.5 if row % 2 else 0)
+                    falloff = max(0.0, 1.0 - math.hypot(col / 7.0, row / 5.0))
+                    if falloff <= 0.08:
+                        continue
+                    r = 0.7 + 1.05 * falloff
+                    painter.setBrush(_alpha(GWEN_PINK, 0.08 * falloff * fade_t))
+                    painter.drawEllipse(QPointF(x, y), r, r)
+        painter.restore()
+
+    def _draw_web_corner(self, painter, w, h, alpha):
+        """Ultra-delicate geometric spiderweb arcs in the closed pill right edge."""
+        painter.save()
+        origin = QPointF(w - 2, -2)
+        painter.setPen(QPen(_alpha(GWEN_PINK, 0.11 * alpha), 0.75))
+        for ang_deg in (112, 134, 156):
+            rad = math.radians(ang_deg)
+            painter.drawLine(origin, QPointF(origin.x() + math.cos(rad) * 34, origin.y() + math.sin(rad) * 34))
+        for r in (13, 23):
+            painter.drawArc(QRectF(origin.x() - r, origin.y() - r, r * 2, r * 2), 192 * 16, 68 * 16)
+        painter.restore()
+
+    def _draw_speed_lines(self, painter, w, h, alpha):
+        """Minimal diagonal comic speed lines tucked cleanly into the far right edge."""
+        painter.save()
+        shift = (math.sin(self.phase * 0.7) * 2.5) if self.ui_state == "listening" else 0.0
+        for i, (offset, length, is_cyan) in enumerate([(18, 34, False), (32, 26, True), (48, 22, False), (66, 18, False)]):
+            y1 = offset + shift
+            x1 = w + 4
+            color = GWEN_CYAN if is_cyan else GWEN_PINK
+            painter.setPen(QPen(_alpha(color, (0.055 if i else 0.075) * alpha), 1.0, Qt.SolidLine, Qt.RoundCap))
+            painter.drawLine(QPointF(x1, y1), QPointF(x1 - length, y1 + length * 0.42))
+        painter.restore()
+
+    def _draw_waveform(self, painter, w, alpha):
+        """Smooth pink + cyan animated equalizer bars while listening."""
+        painter.save()
+        bars = 15
+        bar_w = 3.0
+        gap = 4.2
+        total_w = bars * bar_w + (bars - 1) * gap
+        start_x = (w - total_w) / 2.0
+        cy = 104.0
+        painter.setPen(Qt.NoPen)
+        for i in range(bars):
+            dist = abs(i - (bars - 1) / 2.0) / ((bars - 1) / 2.0)
+            envelope = 1.0 - 0.55 * dist
+            amp = 0.25 + 0.75 * abs(math.sin(self.phase * 1.85 + i * 0.52) * math.cos(self.phase * 0.65 - i * 0.22))
+            bh = 4.0 + 13.0 * amp * envelope
+            mix = i / max(bars - 1, 1)
+            color = QColor(
+                round(GWEN_PINK.red() * (1 - mix) + GWEN_CYAN.red() * mix),
+                round(GWEN_PINK.green() * (1 - mix) + GWEN_CYAN.green() * mix),
+                round(GWEN_PINK.blue() * (1 - mix) + GWEN_CYAN.blue() * mix),
+            )
+            color.setAlphaF(0.88 * alpha)
+            painter.setBrush(color)
+            painter.drawRoundedRect(QRectF(start_x + i * (bar_w + gap), cy - bh / 2.0, bar_w, bh), 1.5, 1.5)
+        painter.restore()
+
+    def _draw_speech_bubble(self, painter, alpha, flash_t):
+        r = self.bubble_rect
+        painter.save()
+        bubble = QPainterPath()
+        bubble.addRoundedRect(r, 14, 14)
+
+        # Tiny subtle speech-bubble pointer on the top-left toward Gwen's mask
+        if self.show_tail:
+            tail = QPainterPath()
+            tail.moveTo(r.left() + 18, r.top() + 0.6)
+            tail.lineTo(r.left() + 24, r.top() - 5.2)
+            tail.lineTo(r.left() + 31, r.top() + 0.6)
+            tail.closeSubpath()
+            bubble = bubble.united(tail)
+
+        painter.setOpacity(alpha)
+        # Soft inner shadow lift
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(_alpha(GWEN_INK, 0.04))
+        painter.save()
+        painter.translate(0, 1.5)
+        painter.drawPath(bubble)
+        painter.restore()
+
+        painter.setBrush(QColor(255, 255, 255, 240))
+        if flash_t > 0.0:
+            stroke = _alpha(self.flash_color, 0.25 + 0.55 * flash_t)
+        elif self.ui_state == "thinking":
+            stroke = _alpha(GWEN_CYAN, 0.62)
+        else:
+            stroke = _alpha(GWEN_SOFT_PINK, 0.95)
+        painter.setPen(QPen(stroke, 1.1))
+        painter.drawPath(bubble)
+
+        # Minimal cyan or mint left vertical whisper accent inside the bubble
+        accent = self.flash_color if flash_t > 0.05 else (GWEN_CYAN if self.ui_state in ("thinking", "speaking") else GWEN_PINK)
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(_alpha(accent, 0.68))
+        painter.drawRoundedRect(QRectF(r.left() + 7, r.top() + 9, 2.6, max(10, r.height() - 18)), 1.3, 1.3)
+
+        # Three animated thinking dots when busy
+        if self.ui_state == "thinking":
+            for i in range(3):
+                dy = math.sin(self.phase * 2.0 - i * 0.7) * 2.4
+                dot_c = [GWEN_PINK, GWEN_CYAN, GWEN_INK][i]
+                painter.setBrush(_alpha(dot_c, 0.78))
+                painter.drawEllipse(QPointF(r.right() - 28 + i * 8, r.center().y() + dy), 2.4, 2.4)
+        painter.restore()
+
 
 class Notch(QWidget):
     status = Signal(str)
+    ui_state_changed = Signal(str)
     review_requested = Signal(object, object)
     timer_notice = Signal(str)
     task_progress = Signal(str)
@@ -144,60 +505,84 @@ class Notch(QWidget):
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setAttribute(Qt.WA_ShowWithoutActivating)
         self.setStyleSheet("""
-            QWidget {color:#f6f5ff; font: 14px 'Segoe UI';}
-            #logo {font: 700 12px 'Segoe UI'; letter-spacing:3px;}
-            QPushButton {border:none; color:#f6f8ff; font-size:12px; border-radius:12px;}
-            QPushButton:hover {background:rgba(255,255,255,30);}
-            #entry {background:rgba(5,12,24,95);border:1px solid rgba(237,245,255,57);
-                    border-radius:16px;padding-left:14px;padding-right:52px;font-size:15px;}
-            #entry:focus {border-color:rgba(164,228,242,170);}
-            #send {background:#ffadd3;color:#182536;border-radius:16px;font:bold 19px 'Segoe UI';}
-            #send:hover {background:#ffd4e9;}
-            #reply {color:#f1f6fc;font-size:14px;}
+            QWidget {color:#20142E; font: 13px 'Segoe UI';}
+            #logo {font: italic 800 12px 'Segoe UI'; letter-spacing:2.4px; color:#20142E;
+                   background:transparent; border:none; padding:0;}
+            #logo:hover {color:#FF287F;}
+            QPushButton {border:none; color:#4A3458; font-size:12px; border-radius:12px;}
+            QPushButton:hover {background:rgba(255,40,127,22);}
+            #entry {background:#FFFFFF; border:1.4px solid #FFC4DE; color:#20142E;
+                    border-radius:17px; padding-left:15px; padding-right:46px; font-size:14px;
+                    selection-background-color:#FFD6E8; selection-color:#20142E;}
+            #entry:focus {border:1.6px solid #FF287F;}
+            #send {background:qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 #FF3D8E,stop:1 #E0146A);
+                   color:#FFFFFF; border-radius:15px; font:700 17px 'Segoe UI'; border:none;}
+            #send:hover {background:qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 #FF569E,stop:1 #FF287F);}
+            #send:disabled {background:#F1C5D8; color:#FFF9FC;}
+            #reply {color:#20142E; font: 13px 'Segoe UI'; background:transparent;}
+            #micpill {background:#FFF0F7; color:#6D4D76; border:1px solid #FFD6E8;
+                      border-radius:11px; padding:0 9px; font:600 11px 'Segoe UI';}
+            #micpill:hover {background:#FFE2EF; color:#C81663; border-color:#FFAAD0;}
+            #iconbtn {background:#F7EFF5; border:1px solid #EBDCE8; border-radius:13px; padding:0;}
+            #iconbtn:hover {background:#FFE3F0; border-color:#FF9DC8;}
+            #hidebtn {background:#F7EFF5; border:1px solid #EBDCE8; border-radius:13px; padding:0;}
+            #hidebtn:hover {background:#FFE4E9; border-color:#FF8C9C;}
         """)
         self.body = GlassPanel(self)
-        self.wave=QPushButton(self.body)
+        self.wave = QPushButton(self.body)
         self.wave.setIcon(QIcon(str(ASSETS/"gwen.ico")))
-        self.wave.setIconSize(QSize(30,30))
+        self.wave.setIconSize(QSize(26, 26))
         self.wave.setToolTip("Open GWEN chat")
-        self.wave.clicked.connect(lambda:self.chat.reveal())
+        self.wave.clicked.connect(lambda: self.chat.reveal())
         self.wave.setCursor(Qt.PointingHandCursor)
         self.wave.setStyleSheet("""
-            QPushButton {background:transparent; border:0; padding:0; border-radius:16px;}
-            QPushButton:hover {background:rgba(255,255,255,42);}
+            QPushButton {background:transparent; border:0; padding:0; border-radius:13px;}
+            QPushButton:hover {background:rgba(255,40,127,20);}
         """)
-        self.logo = QPushButton("GWEN",self.body,objectName="logo")
-        self.logo.clicked.connect(lambda:self.chat.reveal())
+        self.logo = QPushButton("GWEN", self.body, objectName="logo")
+        self.logo.clicked.connect(lambda: self.chat.reveal())
         self.logo.setCursor(Qt.PointingHandCursor)
-        self.dot=MicLight(self.body)
-        self.dot.setGeometry(115,9,20,20)
-        self.symbol=QPushButton(self.body)
-        self.symbol.setIconSize(QSize(17,17))
+        self.mini_crest = QLabel(self.body)
+        self._crest_pix = QPixmap(28, 28)
+        self._crest_pix.fill(Qt.transparent)
+        _cp = QPainter(self._crest_pix)
+        _cp.setRenderHint(QPainter.Antialiasing)
+        draw_spider_crest(_cp, 14, 14, 19, _alpha(GWEN_PINK, 0.72), 1.6)
+        _cp.end()
+        self.mini_crest.setPixmap(self._crest_pix)
+        self.mini_crest.setScaledContents(True)
+        self.mini_crest.setAttribute(Qt.WA_TransparentForMouseEvents)
+
+        self.dot = MicLight(self.body)
+        self.dot.setGeometry(148, 9, 20, 20)
+        self.symbol = QPushButton(self.body, objectName="iconbtn")
+        self.symbol.setIconSize(QSize(15, 15))
         self.symbol.setCursor(Qt.PointingHandCursor)
         self.symbol.clicked.connect(self.toggle)
-        self.mic = QPushButton("Starting mic…",self.body)
-        self.mic.setGeometry(120,9,157,28)
-        self.mic.setStyleSheet("text-align:right;padding-right:5px;color:#e0eaf4;")
+        self.mic = QPushButton("Starting mic…", self.body, objectName="micpill")
         self.mic.clicked.connect(self.toggle)
         self.mic.setToolTip("Turn local voice activation on or off")
-        self.closeButton=QPushButton("Turn off notch",self.body)
-        self.closeButton.setGeometry(318,9,101,28)
-        self.closeButton.setStyleSheet("QPushButton{background:rgba(255,255,255,20);color:#f5dbea;border-radius:14px;} QPushButton:hover{background:rgba(255,130,190,60);}")
-        self.closeButton.setToolTip("Hide only the notch. Voice settings stay unchanged.")
+        self.closeButton = QPushButton(self.body, objectName="hidebtn")
+        self.closeButton.setIcon(hide_notch_icon())
+        self.closeButton.setIconSize(QSize(15, 15))
+        self.closeButton.setToolTip("Hide notch (keeps GWEN running)")
+        self.closeButton.setAccessibleName("Hide notch")
         self.closeButton.clicked.connect(self.turn_off_notch)
-        self.entry = QLineEdit(self.body,objectName="entry")
-        self.entry.setGeometry(14,48,402,46)
+        self.entry = QLineEdit(self.body, objectName="entry")
         self.entry.setPlaceholderText("Ask Gwen anything…")
+        pal = self.entry.palette()
+        pal.setColor(pal.ColorRole.PlaceholderText, QColor("#9C82A3"))
+        self.entry.setPalette(pal)
         self.entry.returnPressed.connect(self.submit)
-        self.send = QPushButton("↑",self.body,objectName="send")
-        self.send.setGeometry(377,55,32,32)
+        self.send = QPushButton(self.body, objectName="send")
+        self.send.setIcon(send_arrow_icon())
+        self.send.setIconSize(QSize(16, 16))
+        self.send.setAccessibleName("Send")
         self.send.clicked.connect(self.submit)
-        self.reply = QLabel("Try “open settings” or “what time is it?”",self.body,objectName="reply")
-        self.transcript = QLabel("",self.body)
-        self.transcript.setGeometry(22,100,386,21)
-        self.transcript.setStyleSheet("color:#ffc0dc;font-size:12px;")
+        self.reply = QLabel("Try “open settings” or “what time is it?”", self.body, objectName="reply")
+        self.transcript = QLabel("", self.body)
+        self.transcript.setStyleSheet("color:#D81E6E; font:600 11.5px 'Segoe UI'; background:transparent;")
         self.transcript.setTextFormat(Qt.PlainText)
-        self.reply.setGeometry(22,124,386,78)
         self.reply.setWordWrap(True)
         self.reply.setAlignment(Qt.AlignLeft | Qt.AlignTop)
         self.desktop_stop = threading.Event()
@@ -209,72 +594,142 @@ class Notch(QWidget):
         self.answered.connect(self.finish)
         self.entry.setMaxLength(450)
         self.reply.setTextFormat(Qt.PlainText)
-        for button in (self.mic,self.send,self.closeButton):
+        for button in (self.mic, self.send, self.closeButton):
             button.setCursor(Qt.PointingHandCursor)
         self.worker = None
         self.busy = threading.Event()
         self.hold = 0
         self.ignore_hover = False
         self.status.connect(self.update_mic)
+        self.ui_state_changed.connect(self.body.set_state)
         self.heard.connect(self.voice)
-        self.chat=Chat(self)
+        self.chat = Chat(self)
         self.fragment.connect(self.stream_reply)
-        self.timer_notice.connect(lambda text:self.tray.showMessage('GWEN',text))
-        self.tray=QSystemTrayIcon(QIcon(str(ASSETS/"gwen.ico")),self)
-        self.menu=QMenu(self)
-        self.menu.addAction("Open chat",self.chat.reveal)
-        self.menu.addAction("Stop desktop task",self.desktop_stop.set)
-        self.menu.addAction("Show notch",self.restore_notch)
-        self.tray_mic=self.menu.addAction("Microphone",self.toggle)
+        self.timer_notice.connect(lambda text: self.tray.showMessage('GWEN', text))
+        self.tray = QSystemTrayIcon(QIcon(str(ASSETS/"gwen.ico")), self)
+        self.menu = QMenu(self)
+        self.menu.addAction("Open chat", self.chat.reveal)
+        self.menu.addAction("Stop desktop task", self.desktop_stop.set)
+        self.menu.addAction("Show notch", self.restore_notch)
+        self.tray_mic = self.menu.addAction("Microphone", self.toggle)
         self.menu.addSeparator()
-        self.menu.addAction("Quit GWEN",self.close)
+        self.menu.addAction("Quit GWEN", self.close)
         self.tray.setContextMenu(self.menu)
         self.tray.activated.connect(self.tray_clicked)
-        if audio:self.tray.show()
-        self.calc=Calculator()
-        self.motion=QVariantAnimation(self)
-        self.motion.setEasingCurve(QEasingCurve.OutCubic)
+        if audio:
+            self.tray.show()
+        self.calc = Calculator()
+        self.motion = QVariantAnimation(self)
         self.motion.valueChanged.connect(self.shape)
-        self.expanded=False
-        self.shape(0.)
+        self.expanded = False
+        self.progress = 0.0
+        self.shape(0.0)
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.check)
         self.timer.start(90)
-        self.esc = QShortcut(QKeySequence("Escape"),self)
+        self.esc = QShortcut(QKeySequence("Escape"), self)
         self.esc.activated.connect(self.hide_panel)
-        self.mute_file=ROOT/".runtime/muted"
+        self.mute_file = ROOT/".runtime/muted"
         if audio and not self.mute_file.exists():
             self.toggle()
         else:
             self.update_mic("Mic off")
 
-    def display(self,expanded):
-        if self.expanded==expanded or (expanded and self.isHidden()):return
-        self.expanded=expanded
+    def paintEvent(self, event):
+        """Render soft diffused outer drop shadow into the transparent margin."""
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        br = self.body.geometry()
+        t = max(0.0, min(1.0, self.progress))
+        radius = 19.0 + 5.0 * t
+        active = self.body.ui_state in ("listening", "thinking", "speaking")
+        # Layered soft shadow (cool comic ink + hint of pink when active)
+        layers = [(9, 5, 11, GWEN_INK), (5, 3, 13, GWEN_INK), (2, 1, 16, GWEN_INK)]
+        if active:
+            layers.append((7, 3, 28, GWEN_PINK))
+        for spread, dy, alpha, col in layers:
+            path = QPainterPath()
+            r = QRectF(br.x() - spread * 0.55, -24, br.width() + spread * 1.1, br.height() + 24 + dy)
+            path.addRoundedRect(r, radius + spread * 0.4, radius + spread * 0.4)
+            c = QColor(col)
+            c.setAlpha(alpha)
+            p.setPen(Qt.NoPen)
+            p.setBrush(c)
+            p.drawPath(path)
+        p.end()
+
+    def display(self, expanded):
+        if self.expanded == expanded or (expanded and self.isHidden()):
+            return
+        self.expanded = expanded
         self.motion.stop()
         self.motion.setStartValue(self.progress)
         self.motion.setEndValue(float(expanded))
-        self.motion.setDuration(265 if expanded else 215)
+        if expanded:
+            curve = QEasingCurve(QEasingCurve.OutBack)
+            curve.setOvershoot(0.85)
+            self.motion.setEasingCurve(curve)
+            self.motion.setDuration(290)
+        else:
+            self.motion.setEasingCurve(QEasingCurve.OutCubic)
+            self.motion.setDuration(200)
+        self.body.wake_anim()
         self.motion.start()
         self.shape(self.progress)
 
-    def shape(self,t):
-        self.progress=t
-        area=QApplication.primaryScreen().geometry()
-        lines=self.reply.fontMetrics().boundingRect(0,0,386,1000,Qt.TextWordWrap,self.reply.text()).height()
-        top=124 if self.transcript.text() else 109
-        self.reply.setGeometry(22,top,386,max(23,lines+3))
-        w,h=round(150+280*t),round(38+(top+max(23,lines+3)+15-38)*t)
-        self.setGeometry(area.x()+(area.width()-w)//2,area.y(),w,h)
-        self.body.setGeometry(0,0,w,h)
-        y=3+round(4*t)
-        self.wave.setGeometry(13,y,32,32)
-        self.logo.setGeometry(49,y,66,32)
-        self.symbol.setGeometry(280,y+2,28,28)
-        self.symbol.setVisible(self.expanded)
+    def shape(self, t):
+        self.progress = t
+        ct = max(0.0, min(1.0, t))
+        self.body.progress = ct
+        area = QApplication.primaryScreen().geometry()
+        # Allow a tiny elastic overshoot on the outer dimensions while clamping child layout.
+        pw = max(CLOSED_W, round(CLOSED_W + (EXPANDED_W - CLOSED_W) * t))
+        wave_pad = 22 if self.body.ui_state == "listening" else 0
+        inner_w = EXPANDED_W - 60
+        lines = self.reply.fontMetrics().boundingRect(0, 0, inner_w, 1000, Qt.TextWordWrap, self.reply.text()).height()
+        reply_h = max(22, lines + 4)
+        bubble_top = 124 + wave_pad if self.transcript.text() else 107 + wave_pad
+        bubble_h = reply_h + 18
+        expanded_h = bubble_top + bubble_h + 14
+        ph = max(CLOSED_H, round(CLOSED_H + (expanded_h - CLOSED_H) * t))
+
+        win_w = pw + PAD_X * 2
+        win_h = ph + PAD_B
+        self.setGeometry(area.x() + (area.width() - win_w) // 2, area.y(), win_w, win_h)
+        self.body.setGeometry(PAD_X, 0, pw, ph)
+
+        # Header items
+        y = 6 + round(4 * ct)
+        self.wave.setGeometry(13, y, 26, 26)
+        self.wave.setIconSize(QSize(24 + round(3 * ct), 24 + round(3 * ct)))
+        self.logo.setGeometry(43, y, 60, 26)
+        self.mini_crest.setGeometry(pw - 44, y + 6, 14, 14)
+        self.mini_crest.setVisible(not self.expanded)
+        self.dot.setGeometry(pw - 26, y + 3, 20, 20)
         self.dot.setVisible(not self.expanded)
-        for widget in (self.mic,self.closeButton,self.entry,self.send,self.reply,self.transcript):
+
+        # Expanded header controls (compact, balanced right cluster)
+        mic_label = self.mic.text()
+        mic_w = 104 if len(mic_label) > 8 else 72
+        self.mic.setGeometry(EXPANDED_W - 80 - mic_w, y + 1, mic_w, 24)
+        self.symbol.setGeometry(EXPANDED_W - 72, y, 26, 26)
+        self.closeButton.setGeometry(EXPANDED_W - 40, y, 26, 26)
+
+        # Composer row
+        self.entry.setGeometry(14, 48, EXPANDED_W - 28, 44)
+        self.send.setGeometry(EXPANDED_W - 52, 54, 32, 32)
+
+        # Transcript + Speech bubble reply
+        self.transcript.setGeometry(20, 99 + wave_pad, EXPANDED_W - 40, 18)
+        bubble_right_pad = 36 if self.body.ui_state == "thinking" else 16
+        self.body.bubble_rect = QRectF(14, bubble_top, EXPANDED_W - 28, bubble_h)
+        self.body.show_tail = bool(self.transcript.text()) or self.reply.text() != ""
+        self.reply.setGeometry(30, bubble_top + 9, EXPANDED_W - 46 - bubble_right_pad, reply_h)
+
+        for widget in (self.mic, self.symbol, self.closeButton, self.entry, self.send, self.reply, self.transcript):
             widget.setVisible(self.expanded)
+        self.body.update()
+        self.update()
 
     def tray_clicked(self,reason):
         if reason==QSystemTrayIcon.Trigger:
@@ -283,7 +738,8 @@ class Notch(QWidget):
     def turn_off_notch(self):
         self.timer.stop()
         self.motion.stop()
-        self.expanded=False
+        self.body.anim.stop()
+        self.expanded = False
         self.shape(0.)
         self.hide()
         self.chat.set_notch_visible(False)
@@ -291,6 +747,7 @@ class Notch(QWidget):
     def restore_notch(self):
         self.show()
         self.raise_()
+        self.body.wake_anim()
         self.timer.start()
         self.chat.set_notch_visible(True)
 
@@ -305,7 +762,9 @@ class Notch(QWidget):
         self.display(False)
 
     def check(self):
-        if self.geometry().contains(QCursor.pos()):
+        # Match hover against the visible pill rect rather than the transparent shadow margin.
+        pill_rect = self.body.geometry().translated(self.pos())
+        if pill_rect.contains(QCursor.pos()):
             if not self.expanded and not self.ignore_hover:
                 self.display(True)
             self.hold = max(self.hold,time.monotonic()+.45)
@@ -320,10 +779,17 @@ class Notch(QWidget):
         active=text.startswith(("Listening","Transcribing"))
         label="Mic off" if text.startswith("Mic off") else text
         if "unavailable" in label:label="Mic unavailable"
+        if label=="Listening for Hey Gwen":label="Mic on"
+        elif label.startswith("Transcribing"):label="Transcribing…"
         self.mic.setText(label)
+        if hasattr(self, "progress"):
+            self.shape(self.progress)
         self.chat.set_mic(text)
         tip="Mute microphone" if active else "Enable microphone"
         self.dot.active=active
+        self.body.mic_active=active
+        if active:
+            self.body.wake_anim()
         self.dot.update()
         self.dot.setToolTip(text)
         self.tray.setToolTip("GWEN - "+label)
@@ -331,7 +797,16 @@ class Notch(QWidget):
         self.symbol.setIcon(mic_icon(active))
         self.symbol.setToolTip(tip)
         self.symbol.setAccessibleName(tip)
+        self.symbol.setStyleSheet(
+            "QPushButton{background:#FFE3F0;border:1px solid #FF8CBD;border-radius:13px;padding:0;}"
+            "QPushButton:hover{background:#FFD1E6;border-color:#FF287F;}"
+            if active else ""
+        )
         self.mic.setToolTip(tip)
+        if text.startswith("Transcribing"):
+            self.body.set_state("thinking")
+        elif not active and self.body.ui_state == "listening":
+            self.body.set_state("idle")
 
     def toggle(self):
         if self.worker and self.worker.is_alive():
@@ -371,34 +846,43 @@ class Notch(QWidget):
                 self.chat.add(retry)
             else:
                 self.display(True)
+                self.body.set_state("listening")
                 self.hold=time.monotonic()+7
                 self.transcript.setText("Listening again")
                 self.reply.setText(retry)
+                self.shape(self.progress)
             return
         if not text:
             if in_chat:return
             self.display(True)
+            self.body.set_state("listening")
             self.hold = time.monotonic()+7
             self.transcript.setText('Hey Gwen')
             QTimer.singleShot(7100,self.timeout)
             self.reply.setText("Listening…")
+            self.shape(self.progress)
         else:
             self.run_command(text,True,chat_only=in_chat or self.isHidden())
 
     def timeout(self):
         if self.transcript.text()=="Hey Gwen" and time.monotonic() >= self.hold-.5:
+            self.body.set_state("idle")
             self.reply.setText("Say Hey Gwen to start again.")
+            self.shape(self.progress)
 
     def stream_reply(self,fragment):
         self.chat.stream(fragment)
         if not self.chat_only:
             self.reply.setText(self.chat.partial.text())
+            self.shape(self.progress)
 
     def show_progress(self,text):
         if self.thinking:
+            self.body.set_state("thinking")
             self.chat.input.setPlaceholderText(text)
             if not self.chat_only:
                 self.reply.setText(text)
+                self.shape(self.progress)
 
     def review(self,steps,result):
         if self.desktop_stop.is_set():
@@ -409,7 +893,7 @@ class Notch(QWidget):
         box.setWindowTitle("GWEN")
         box.setTextFormat(Qt.PlainText)
         box.setText("Approve these actions?")
-        box.setStyleSheet("QMessageBox {background:#fff5fa;} QLabel {color:#241a30;} QPushButton {background:#ffe2ef;color:#241a30;padding:8px 18px;border-radius:12px;}")
+        box.setStyleSheet("QMessageBox {background:#FFF9FC;} QLabel {color:#20142E;} QPushButton {background:#FFE4F0;color:#20142E;border:1px solid #FFC4DE;padding:7px 18px;border-radius:12px;font-weight:600;} QPushButton:hover {background:#FFD0E5;border-color:#FF287F;}")
         box.setInformativeText("\n".join(f"{i}. {step}" for i,step in enumerate(steps,1)))
         box.setStandardButtons(QMessageBox.Yes | QMessageBox.Cancel)
         box.setDefaultButton(QMessageBox.Cancel)
@@ -551,7 +1035,10 @@ class Notch(QWidget):
         self.entry.setReadOnly(True)
         self.send.setEnabled(False)
         self.chat.stop_task.setEnabled(True)
-        if not chat_only:self.reply.setText("Thinking...")
+        if not chat_only:
+            self.body.set_state("thinking")
+            self.reply.setText("Thinking...")
+            self.shape(self.progress)
         def process():
             try:
                 answer,action = self.brain.answer(text,self.fragment.emit,self.approve_plan,self.timer_notice.emit,self.desktop_stop,self.task_progress.emit)
@@ -589,16 +1076,29 @@ class Notch(QWidget):
             else:
                 message="Try typing " + action + "."
         self.chat.add(message)
+        lowered = message.lower()
+        is_error = any(k in lowered for k in (
+            "couldn't", "unavailable", "denied", "timed out", "failed", "error", "stopped", "cancelled"
+        ))
         if not self.chat_only:
             self.reply.setText(message)
-            if self.expanded:self.shape(self.progress)
             self.reply.setToolTip(message)
             self.hold = time.monotonic()+max(5,len(message)/14)
+            if spoken:
+                self.body.set_state("speaking")
+            else:
+                self.body.set_state("error" if is_error else "success")
+            if self.expanded:
+                self.shape(self.progress)
         if spoken:
             self.busy.set()
-            threading.Thread(target=speak,args=(message,self.busy,self.status.emit),daemon=True).start()
+            def speak_and_reset():
+                speak(message, self.busy, self.status.emit)
+                self.ui_state_changed.emit("error" if is_error else "idle")
+            threading.Thread(target=speak_and_reset,daemon=True).start()
 
     def closeEvent(self,event):
+        self.body.anim.stop()
         self.desktop_stop.set()
         if self.worker:
             self.stop.set()
