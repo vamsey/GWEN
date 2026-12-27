@@ -68,3 +68,7 @@ Chrome uses the pinned Jarvis Control extension and a loopback WebSocket on port
 - [setup_jarvis.py](setup_jarvis.py) pins [Jarvis](https://github.com/Theycallmeinsane/jarvis/tree/f23879c35472bfdbb8fc49ecb7333ee0539d8980). The ignored checkout supplies the registry and extension. Keep GWEN changes in tracked adapters and preserve [the upstream license](jarvis_tools/LICENSE).
 - [setup_ufo.py](setup_ufo.py) and [setup_planner.py](setup_planner.py) prepare the Windows inspector and planning host. The legacy desktop planner uses a narrower five-command schema. The cross-app worker has its own prompt and validation. GWEN does not enable unrestricted UFO desktop execution.
 - For a new tool, define the permitted inputs, review policy, observable success condition and recovery behavior. Add direct and compound tests as applicable. Prefer application APIs, structured browser controls and UI Automation before visual fallback.
+
+## Relocation and notch
+
+The launcher resolves its own directory. Repoint pyvenv.cfg and activation paths for .venv, .runtime/phase1/host and .runtime/phase1/venv after moving. Check sys.base_prefix in each. Use the same Windows account for DPAPI and load the unpacked extension from the new checkout. The notch in gwen.py paints the pearl surface, animated crest, microphone halo and waveform. It measures wrapped text at the label width, leaving room for thinking dots.

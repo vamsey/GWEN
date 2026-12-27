@@ -254,7 +254,7 @@ class GlassPanel(QWidget):
 
         # Delicate top-left cyan pearl sheen (Spider-Gwen suit nod).
         cyan_glow = QRadialGradient(QPointF(w * 0.14, h * 0.08), max(w * 0.48, 80))
-        cyan_glow.setColorAt(0.0, _alpha(GWEN_CYAN, 0.08 + 0.05 * t))
+        cyan_glow.setColorAt(0.0, _alpha(GWEN_CYAN, 0.045 + 0.025 * t))
         cyan_glow.setColorAt(1.0, _alpha(GWEN_CYAN, 0.0))
         painter.fillRect(self.rect(), cyan_glow)
 
@@ -263,6 +263,14 @@ class GlassPanel(QWidget):
         pink_glow.setColorAt(0.0, _alpha(GWEN_SOFT_PINK, 0.30))
         pink_glow.setColorAt(1.0, _alpha(GWEN_SOFT_PINK, 0.0))
         painter.fillRect(self.rect(), pink_glow)
+
+        if self.mic_active and t > 0.8:
+            pulse = (1 + math.sin(self.phase)) / 2
+            center = QPointF(EXPANDED_W - 59, 19 + round(4 * t))
+            glow = QRadialGradient(center, 19 + 4 * pulse)
+            glow.setColorAt(0.55, _alpha(GWEN_PINK, .20 + .22 * pulse))
+            glow.setColorAt(1, _alpha(GWEN_PINK, 0))
+            painter.fillRect(self.rect(), glow)
 
         # Halftone dots: whisper-quiet corner accent, gently animated when thinking.
         self._draw_halftones(painter, w, h, t)
@@ -685,7 +693,8 @@ class Notch(QWidget):
         # Allow a tiny elastic overshoot on the outer dimensions while clamping child layout.
         pw = max(CLOSED_W, round(CLOSED_W + (EXPANDED_W - CLOSED_W) * t))
         wave_pad = 22 if self.body.ui_state == "listening" else 0
-        inner_w = EXPANDED_W - 60
+        bubble_right_pad = 36 if self.body.ui_state == "thinking" else 16
+        inner_w = EXPANDED_W - 46 - bubble_right_pad
         lines = self.reply.fontMetrics().boundingRect(0, 0, inner_w, 1000, Qt.TextWordWrap, self.reply.text()).height()
         reply_h = max(22, lines + 4)
         bubble_top = 124 + wave_pad if self.transcript.text() else 107 + wave_pad
@@ -710,7 +719,7 @@ class Notch(QWidget):
 
         # Expanded header controls (compact, balanced right cluster)
         mic_label = self.mic.text()
-        mic_w = 104 if len(mic_label) > 8 else 72
+        mic_w = min(184, max(72, self.mic.fontMetrics().horizontalAdvance(mic_label) + 26))
         self.mic.setGeometry(EXPANDED_W - 80 - mic_w, y + 1, mic_w, 24)
         self.symbol.setGeometry(EXPANDED_W - 72, y, 26, 26)
         self.closeButton.setGeometry(EXPANDED_W - 40, y, 26, 26)
@@ -721,10 +730,9 @@ class Notch(QWidget):
 
         # Transcript + Speech bubble reply
         self.transcript.setGeometry(20, 99 + wave_pad, EXPANDED_W - 40, 18)
-        bubble_right_pad = 36 if self.body.ui_state == "thinking" else 16
         self.body.bubble_rect = QRectF(14, bubble_top, EXPANDED_W - 28, bubble_h)
         self.body.show_tail = bool(self.transcript.text()) or self.reply.text() != ""
-        self.reply.setGeometry(30, bubble_top + 9, EXPANDED_W - 46 - bubble_right_pad, reply_h)
+        self.reply.setGeometry(30, bubble_top + 9, inner_w, reply_h)
 
         for widget in (self.mic, self.symbol, self.closeButton, self.entry, self.send, self.reply, self.transcript):
             widget.setVisible(self.expanded)

@@ -49,3 +49,24 @@ Run from the configured repository root in PowerShell.
 For deterministic unfamiliar-failure coverage, run `.\.venv\Scripts\python.exe -m unittest test_phase3.PhaseThree.test_new_failure`. For context reset, use `test_phase3.PhaseThree.test_desktop_chat`. Keep personal data and real account operations out of automated tests.
 
 **Exit criterion:** Record each live outcome and any blocked branch in this file. Fix reproducible regressions, rerun the affected tests and commit. Move to opt-in vision only after acceptance. Refresh this handoff whenever the next task changes.
+
+## Local migration and acceptance checkpoint, 2026-12-27
+
+The installed UI was preserved at 5d36aa1. A temporary local copy passed 48 unit tests, test_modes and checks, including speech fixtures and UFO. All three Python environments used the relocated Python 3.12 runtime. The permanent Projects folder and desktop shortcut still need verification in the normal user session. Preserve OneDrive. Reconnect the unpacked Chrome extension from the new Jarvis checkout before retiring the old path. Do not migrate temporary acceptance facts into personal memory.
+
+| Case | Staged result with typed input on Groq unless specified |
+|---|---|
+| 1 | Partial. Five correct steps in review. Cancelled before playback because the mixer was inaccessible. |
+| 2 | Blocked. No active Spotify device or usable mixer. |
+| 3 | Passed. One Notepad window went through minimized, restored and maximized states by Win32 readback. |
+| 4 | Partial. Approved recovery offered launch and retry. Notepad received focus. Chrome was reported open. Initial review cancellation was tested. Denial at the recovery dialog remains open. |
+| 5 | Blocked. Two steps reviewed only. Mixer COM access failed. |
+| 6 | Partial. Spotify reported no device and Windows denied URI launch. After explicit skip approval Notepad opened and GWEN reported one five-minute timer. Independent timer count remains to check. Test process exited. |
+| 7 | Passed. Java persisted across two separate processes using the temporary vault. |
+| 8 | Blocked. Correct folder reviewed. Windows denied Explorer access and GWEN reported verification failure. |
+| 9 | Partial. Extension connected after waiting and returned tabs. No YouTube tab available. Playback, negative targeting and scroll still pending. |
+| 10 | Passed. Cancel reported no steps. Stop during a separate Notepad-first plan prevented Chrome and Calculator. |
+| 11 | Partial. New chat prompted for a media app. Mixer readback unavailable. |
+| 12 | Partial. OpenRouter and offline showed the correct five-step review. Remaining executions pending. Original OpenRouter preference retained. |
+
+Repeat incomplete cases in the interactive desktop. Keep Phase 4 gated.
