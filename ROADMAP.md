@@ -1,6 +1,6 @@
 # GWEN development roadmap
 
-**Current milestone · Phase 4.1 · Screen understanding.** Phase 3 gate closed on 2026-12-27 (11/12 cases passed live on `697f27a`; exact Notepad Case 4 explicitly waived by user to preserve unsaved Notepad work). Start with [HANDOFF.md](HANDOFF.md) and [PHASE_4_CHECKLIST.md](PHASE_4_CHECKLIST.md). See [ARCHITECTURE.md](ARCHITECTURE.md) for module boundaries and [README.md](README.md) for setup.
+**Current milestone · Phase 4.2 / 4.3 · Desktop & browser control.** Phase 3 gate closed (Case 4 user-waived) and **Phase 4.1 (`V1–V8`, `M1`) complete** as of 2026-12-27. Start with [HANDOFF.md](HANDOFF.md) and [PHASE_4_CHECKLIST.md](PHASE_4_CHECKLIST.md). See [ARCHITECTURE.md](ARCHITECTURE.md) for module boundaries and [README.md](README.md) for setup.
 
 A check mark records the specific implementation or test stated. Only mark a live check complete after observing its result. Update this file when a milestone changes, commit meaningful changes to main and publish releases only on request.
 
