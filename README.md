@@ -1,5 +1,7 @@
 # GWEN 0.3 for Windows 11
 
+For development, start with [HANDOFF.md](HANDOFF.md), [ROADMAP.md](ROADMAP.md) and [ARCHITECTURE.md](ARCHITECTURE.md).
+
 Double-click Start-GWEN.cmd on the configured laptop. Hover at the top center,
 click to type, use Enter to submit and Escape to fold. Closing chat leaves the
 notch running. The compact dot is green while listening and gray otherwise.
@@ -12,8 +14,8 @@ Say "Hey Gwen, could you open Discord for me?" or say "Hey Gwen" and finish
 a command within seven seconds. Try "open VS Code", "search YouTube for Java",
 "what time is it", "I need something to do calculations", or a short question.
 If a suggested command appears, click the text field and press Enter to run it.
-Direct commands launch immediately. Spotify opens search. Wallpaper and theme
-commands open Windows settings. They do not change preferences automatically.
+Some direct commands launch immediately. Linked Spotify supports playback.
+Wallpaper opens settings. Supported theme changes ask for approval.
 
 Vosk listens locally. Whisper base.en transcribes after wake detection, with tiny.en as an installation fallback.
 For unclear commands, repeat the command within seven seconds of the retry prompt.
@@ -57,17 +59,19 @@ after 60 seconds. The chat menu and tray can stop an active desktop task.
 Completed actions are not reversed. Check the proposed steps before accepting,
 especially if a spoken request was mistranscribed.
 
-The planner handles up to five open, focus, check and list operations. An unsupported
+The legacy desktop planner handles up to five open, focus, check and list operations. An unsupported
 action cannot execute through this interface. A failed verification stops the plan.
 Only a read-only check can be retried after a transient failure. A window's presence
 does not prove that an app has completed an internal operation such as playback.
 
+The cross-app planner supports eight initial steps and reviewed recovery. See [Cross-app tasks](#cross-app-tasks).
+
 ### Models and privacy
 
-The default planner runs Qwen2.5-1.5B-Instruct Q4_K_M with llama.cpp. Setup downloads
+The offline planner runs Qwen2.5-1.5B-Instruct Q4_K_M with llama.cpp. Setup downloads
 about 1.12 GB of model weights from Qwen. The original lightweight chat model stays
-separate. Set environment variables before starting GWEN and fully quit via the tray
-before switching. The settings affect planning only.
+separate. Use the header menu for normal model switching. The table below describes legacy
+planning options. A saved UI selection can override environment settings at startup.
 
 | GWEN_PROVIDER | Additional settings | Destination |
 | --- | --- | --- |
@@ -99,9 +103,9 @@ The benchmark runs ten local planning requests twice without executing actions.
 ## Fast commands and model selection
 
 Explicit chains such as "List apps and check File Explorer" now go straight to review.
-Use "Plan: ..." to force model planning. Windows media queries and controls run locally.
+Use "Plan: ..." to request a plan. Exact requests can bypass the model. Windows media queries and controls run locally.
 Try "What's playing?", "pause Spotify", "resume music" or "Spotify volume to 30".
-Windows must grant media session and audio mixer access. Song search is still search only.
+Windows must grant media session and audio mixer access. Without a Spotify login, ordinary song requests open search.
 
 Select the header model menu and choose Offline, Groq GPT-OSS 120B or DeepSeek V4.1 Flash.
 For an OpenRouter key choose **DeepSeek V4.1 Flash via OpenRouter**. GWEN requests deepseek/deepseek-v4.1-flash for both chat and planning. The direct DeepSeek option uses a separate key.

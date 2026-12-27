@@ -1,87 +1,70 @@
-# GWEN implementation checklist
+# GWEN development roadmap
 
-Update after verified changes. Keep the existing voice, chat, memory and notch independent of the engine.
-Commit changes to main. Publish releases only on request.
+**Current milestone · Phase 3 live acceptance.** Implementation is complete for supported actions. The full 12-case desktop pass is still open. Start with [HANDOFF.md](HANDOFF.md). See [ARCHITECTURE.md](ARCHITECTURE.md) for module boundaries and [README.md](README.md) for setup.
 
-## 1. Integrate Microsoft UFO directly and measure feasibility (in progress)
+A check mark records the specific implementation or test stated. Only mark a live check complete after observing its result. Update this file when a milestone changes, commit meaningful changes to main and publish releases only on request.
 
-- [x] Pin Microsoft UFO at eae3c0a8d168c47cb10df0652e293e092eda1078. Install only its Windows inspector dependencies in a separate environment.
-- [x] Route supported commands through GWEN. List recognized applications, check open windows, launch and switch using UI Automation and Win32.
-- [x] Verify first live results through GWEN on Windows 11. File Explorer detected, Notepad opened in 2.94 s and switched to in 1.72 s. Single trials on 2026-12-26.
-- [x] Exercise task cancellation and timeout. Stop ends the worker, without reversing completed actions.
-- [x] Integrate UFO HostLLMInteractionStrategy with a local Qwen2.5 1.5B planning model, separate from chat.
-- [x] Add replaceable Ollama and HTTPS chat-completion adapters and test request/response formats using mocks.
-- [ ] Validate live Ollama and remote providers. No running Ollama server or remote credentials were available.
-- [x] Benchmark local planning with benchmark_planner.py. 20/20 exact matches on ten prompts repeated twice. First 22.92 s, warm median 3.84 s, peak working set 1021 MiB, total CPU time 241.58 s. These are planning measurements only.
-- [x] Test read-only recovery, rejection of unsupported steps, stopping, denial and no automatic retry of launches.
-- [x] Live chat smoke test listed apps then checked File Explorer. Four other plans cancelled at review. Deletion request blocked.
-- [ ] Evaluate varied end-to-end desktop workflows before allowing broader automation.
+## Phase 1 · Foundation delivered
 
-## 2. Agent bridge
+- [x] Windows 11 desktop shortcut, chat, independent notch, tray, voice and text input.
+- [x] Local Vosk wake detection, Whisper transcription and Windows speech output.
+- [x] Integrate the pinned UFO inspector for recognized windows, launching, focus and checks. Exercise worker timeout and cancellation.
+- [x] Integrate the UFO host strategy in the original desktop planner. Validate local Qwen planning and mock Ollama and HTTPS planning adapters.
+- [x] Pin Jarvis, adapt the streaming client, filter the registry and add direct Windows, media, mixer, file search, clipboard, screenshot, note and timer commands.
+- [x] Support encrypted per-provider keys, local inference, Groq and DeepSeek. Retire Gemini from the selector.
+- [x] User confirmed Chrome connection, Spotify Premium playback and playlist commands, Windows media and volume controls.
 
-- [x] Run bounded desktop tasks off the UI thread and return results to the originating interface.
-- [x] Add planning and step progress, whole-plan approval, timeout and cancellation.
-- [ ] Add separate per-action approvals before introducing sensitive actions. Currently unavailable actions are blocked.
+Historical measurements from the first implementation include a 2.94 s Notepad launch and a 1.72 s focus switch on 2026-12-26. The original local planner matched 20/20 expected plans across ten prompts repeated twice. Cold planning took 22.92 s, warm median 3.84 s, peak working set 1021 MiB and total CPU time 241.58 s. These figures are from different tests than the cloud comparison below.
 
-## 3. Windows control
+## Phase 2 · Optional integrations deferred
 
-- [x] Pin the complete Jarvis source and load selected registry tools, with a smaller request-specific Groq tool list.
-- [x] Add permission diagnostics and approval prompts. Verify a live Groq CPU query and a cancelled Bluetooth change.
-- [x] Add direct routes for window management, targeted typing, settings, notes and timers.
-- [ ] Verify actions on the normal desktop and measure hardware support. Registry availability alone does not guarantee execution.
-- [ ] Complete integration of browser, external accounts, routines, long-term memory, vision and MCP.
+Keep existing integrations working. The user chose to prioritize Phase 3. These items are not prerequisites for Phase 4.
 
-- [ ] Extend verified interactions to app controls, settings, files and folders. Prefer APIs and UI Automation. Retry only safe steps.
+- [ ] Extended file management, service controls, advanced hardware diagnostics, web information and VLC.
+- [ ] GitHub, Google services, external MCP tools and broader browser actions.
+- [ ] Project-aware IntelliJ and VS Code workflows with verified run results. The current saved-project action opens a folder in Explorer.
+- [ ] Live validation of legacy Ollama and generic HTTPS planning if requested.
 
-## 4. Application tools
+## Phase 3 · Supported workflows implemented
 
-- [x] Adapt Jarvis media routing, Windows sessions, app mixer and streaming client. Test routing and simulated playback.
-- [x] Add Groq chat and planning options. Measure direct two-step request to review at 0.11 s in a live UI trial.
-- [x] User confirmed the desktop media and volume checks passed.
-- [x] Add encrypted explicit memory and reviewed local routines. Test persistence, denial and early stop.
-- [x] Connect Chrome tab, page and video commands. Test bridge origin filtering and simulated tabs.
-- [ ] Test the unpacked extension against real Chrome tabs and video.
+- [x] Route compound voice and typed commands ahead of single actions. Compile exact chains locally and validate model-proposed plans.
+- [x] Review ordered steps, show progress, support cancellation and gate sensitive operations.
+- [x] Verify supported desktop, playback, mixer, timer, tab and video outcomes. Test delayed windows and blocked operations.
+- [x] User demonstrated a five-step workflow with Chrome, Notepad, Spotify playback, app volume and a timer. User also confirmed switching to an open YouTube tab and pausing its video.
+- [x] Add local encrypted facts, reviewed routines, recent verified targets, conversational context and saved project folder resolution.
+- [x] Add bounded replanning with approved alternatives, prerequisite repair and independent pending steps. Exercise synthetic recovery prompts on Groq, OpenRouter DeepSeek and local Qwen.
+- [x] Compare online chat, tool selection and plan generation with both configured providers.
+- [ ] Run the [12-case acceptance pass](HANDOFF.md#run-the-acceptance-pass) on the latest build. Record evidence for context reset, project folder verification, mixer reordering, failure recovery and provider switching.
+- [ ] Verify the alternate Spotify launch if the Windows Store edition is present. Record unavailable branches separately from passes.
 
-- [ ] Add Playwright and verified YouTube playback.
-- [x] Add Spotify sign-in, encrypted tokens and playback state checks with simulated Spotify responses.
-- [x] User confirmed Spotify sign-in, playlist and playback commands on their Premium account.
-- [x] User confirmed Chrome extension connection.
- 
-## Phase 3 cross-app execution (complete for supported actions, optional Phase 2 integrations deferred)
+## Paired model benchmark
 
-- [x] Route compound requests before individual commands from both interfaces.
-- [x] Adapt the Jarvis tool loop for ordered batches, dynamic planning and local result handling.
-- [x] Review up to eight steps together. Validate model suggestions locally and gate sensitive actions.
-- [x] Check desktop, media, mixer, timer, Chrome tab and video outcomes. Stop on unverified changes.
-- [x] Recover from delayed windows and audio sessions. Offer to launch a missing focus target with approval.
-- [x] Test cancellation, invalid proposals, offline model planning and simulated five-step workflow.
-- [x] User verified the five-step Spotify, Windows mixer, app and timer workflow, plus switching to an open YouTube tab and pausing playback.
-- [x] Replan after failures using local observations and constrained model choices. Review changes and exclude completed steps.
-- [x] Resolve follow-ups from recent verified app and media targets and explicit saved project locations.
-- [x] Exercise recovery with synthetic prompts on Groq, OpenRouter DeepSeek and local Qwen. Validate cancellation and skipped dependencies.
-- [ ] Future extension beyond Phase 3: discover new actions outside the supported tool set.
-- [ ] Add IntelliJ, VS Code and GitHub workflows. Verify project identity and run results.
+Historical live measurements from 2026-12-27, transcribed from the development session. One run per prompt per provider with alternating order. Synthetic prompts used a fresh chat agent. Tool calls and plans were evaluated without performing the proposed actions.
 
-## 5. Personal memory and voice
+| Measurement | Groq GPT-OSS 120B | DeepSeek V4.1 Flash via OpenRouter |
+|---|---:|---:|
+| First text, median of five chats | 0.650 s | 1.747 s |
+| Complete reply, median of five chats | 0.657 s | 1.941 s |
+| Tool selection, median of two requests | 0.589 s | 1.268 s |
+| Plan generation, median of three requests | 0.774 s | 1.748 s |
+| Correct time and date tools | 2/2 | 2/2 |
+| Correct validated plans | 3/3 | 3/3 |
+| Requests completed | 10/10 | 10/10 |
 
-- [ ] Add editable SQLite preferences, project locations, conversation context and voice refinements.
+Groq was faster in this sample. Direct model planning bypassed fast routing. Network time is included. Voice and desktop execution are excluded. This small comparison does not establish overall reasoning quality.
 
-## 6. Advanced autonomy
+## Phase 4 · Vision and computer use
 
-- [ ] Add reusable cross-app tasks, scheduling, recovery and opt-in visual fallback.
+- [ ] Evaluate Jarvis vision and UFO capabilities against a vision-capable provider. Keep screen capture opt-in and make the destination clear.
+- [ ] Begin with a selected window and read-only explanations. Test missing permissions, private content handling and cancellation.
+- [ ] Add visual fallback only where structured tools fall short. Verify effects and require approval for sensitive actions.
 
-## Running the first integration
+## Phase 5 · Voice quality
 
-On an existing GWEN installation run .venv\Scripts\python.exe setup_ufo.py once with Git available.
-The installer fetches Microsoft UFO under .runtime/phase1. Its MIT license remains with the checkout.
-The adapter loads the pinned inspector directly to avoid pulling in unrelated model and screenshot modules.
-No model or external service is called by these desktop checks. Only recognized windows are listed.
-Process visibility varies by Windows session. A missing match is inconclusive.
-Try "What apps are open?", "Is Notepad open?" or "Switch to Notepad".
-Use Stop desktop task in the chat menu or tray. The worker has a 12-second deadline.
+- [ ] Measure wake and recognition errors independently of command routing. Improve Indian English and evaluate Telugu-English speech.
+- [ ] Evaluate natural female speech, interruption, audio ducking and follow-up conversations.
 
-## Cloud model selection
+## Phase 6 · Personal intelligence
 
-- [x] Use one selected provider for chat and planning. Preserve offline mode and existing Groq credentials.
-- [x] Test Groq GPT-OSS 120B and DeepSeek Flash API requests with mocks.
-- [ ] Confirm live chat, tool calls, latency and plan quality across Groq and DeepSeek via OpenRouter with configured keys.
+- [ ] Add editable preferences, project awareness and richer opt-in memory with review and deletion.
+- [ ] Extend routines with scheduling, reminders and user-controlled proactive assistance.

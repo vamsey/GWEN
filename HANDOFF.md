@@ -1,0 +1,51 @@
+# GWEN handoff
+
+**Start here.** Updated 2026-12-27 against [54d2e9c](https://github.com/vamsey/GWEN/commit/54d2e9c). Phase 3 is implemented for the supported actions. **Live acceptance of the latest build is pending.** Start with the user's results or screenshots. Fix failures before starting Phase 4.
+
+Read [ROADMAP.md](ROADMAP.md) for scope, [ARCHITECTURE.md](ARCHITECTURE.md) for code boundaries and [README.md](README.md) for installation. Open only the relevant sections and source files. Check the current Git revision and working changes before editing.
+
+## What the next session needs to know
+
+- Windows 11, Python 3.12, PySide6. Preserve the white and pink GWEN interface, transparent mask, independent glass notch, female voice, wake phrase and typed input. Chat replies should stay in chat.
+- Work directly in [vamsey/GWEN](https://github.com/vamsey/GWEN). Commit meaningful changes to main, verify the remote, and update these notes. No release, tag or version ZIP unless explicitly requested. Never commit credentials, private facts, logs or screenshots.
+- Reuse the pinned Jarvis and UFO integrations. Optional Phase 2 services are deferred by choice. Keep model output behind local validation and preserve approval for sensitive operations.
+- Groq GPT-OSS 120B was fastest in the [paired benchmark](ROADMAP.md#paired-model-benchmark). DeepSeek V4.1 Flash via OpenRouter and local Qwen also worked. Preserve the user's selected provider. Gemini was retired. Enter keys only in GWEN.
+- Earlier live evidence includes the five-step workflow, Spotify and mixer controls, Chrome connection, and switching to an open YouTube tab to pause it. These predate the final context and recovery changes.
+- At the implementation checkpoint, 48 unit tests passed, plus settings and desktop smoke checks. The new recovery branches and project opening used simulated app responses. Synthetic recovery prompts reached Groq, OpenRouter and Qwen. The two cloud models selected both eligible steps and Qwen selected one. Review any proposed omissions.
+
+## Run the acceptance pass
+
+Quit GWEN from its tray menu. Closing chat leaves the old process running. Launch the desktop shortcut or `Start-GWEN.cmd` in the normal Windows session. Use **Check permissions** in the chat menu if audio fails. The earlier working session reported Medium integrity and available media sessions and mixer. A test process may report port 47815 busy while the desktop app owns the Chrome bridge.
+
+Start with typed input on Groq to isolate speech errors. Use a comfortable speaker level, a signed-in Spotify desktop client, and the linked Chrome profile. Save open work before closing apps. Record pass, fail or blocked for each row, the provider, the actual result and any discrepancy. Check Windows or the target app as well as GWEN's message.
+
+| # | Test | Pass condition |
+|---|---|---|
+| 1 | “Open Chrome and Notepad, play After Hours by The Weeknd on Spotify, reduce Spotify volume to 25% and start a 30-minute timer.” | Review shows five steps. Both windows open, the requested track plays, the app mixer reads 25%, and exactly one new timer appears. |
+| 2 | “Play After Hours by The Weeknd.” Then separately “Reduce its volume to 15%”, “Pause it”, “Resume it”, “Mute it”. | Each affects Spotify. Unmute it afterward. |
+| 3 | “Open Notepad”, then “Minimize it”, “Restore it”, “Maximize it”. | Each targets the same Notepad window. |
+| 4 | With Notepad closed, “Focus Notepad then open Chrome”. | First deny recovery and confirm later work stops. Repeat and approve. Verify launch, focus and continuation. |
+| 5 | Quit Spotify fully. “Set Spotify volume to 20% then play After Hours by The Weeknd”. | If the mixer session is absent, GWEN asks before moving playback first. Verify the final level if playback starts. If the session already exists, record that recovery was not exercised. |
+| 6 | “Play my nonexistentxyz987 playlist then open Notepad and start a 5-minute timer”. | If playback fails, review the proposed independent actions and skipped work. No unapproved or repeated steps. A fuzzy playlist match can prevent this failure. Use the deterministic test below too. |
+| 7 | “Remember that my favourite programming language is Java”. Quit, relaunch, then “What is my favourite programming language?” | Java is recalled after restart. Remove only the test fact if desired. |
+| 8 | “Remember that my coding project is C:\Projects\PlacementSheet”, substituting an existing local folder. Then “Open my coding project”. | Confirm the exact path. Explorer opens and GWEN verifies it. Multiple saved folders should prompt clarification. This does not run IntelliJ. |
+| 9 | With a video playing in another Chrome tab, “Switch to YouTube tab and pause YouTube video”. Then “Resume YouTube video”, “List tabs”, “Scroll down”. | Correct tab and playback state. With YouTube closed, no unrelated video should change. |
+| 10 | Cancel “Open Chrome and Notepad and Calculator” at review. Separately stop a running plan before its last action. | Cancel starts nothing. Stop prevents later steps and preserves completed ones. Use mocked tests for destructive requests. |
+| 11 | Click New chat, then “Reduce its volume to 10%”. | GWEN asks which app. No volume changes. |
+| 12 | Repeat 1, 4 and 6 with OpenRouter DeepSeek, then 1 and 4 offline. | Check the same outcomes. Exact commands can bypass the model. Offline inference still needs internet for Spotify. Restore the original provider afterward. |
+
+Check for leftover timers, restore volume and avoid cancelling unrelated timers. Record failures with the exact input, approved steps, provider, response and observed state. Redact personal information before sharing logs. Test voice separately once the typed version works.
+
+## Regression checks
+
+Run from the configured repository root in PowerShell.
+
+```powershell
+.\.venv\Scripts\python.exe -m unittest test_providers test_agent_tasks test_jarvis test_bridge test_planner test_integrations test_phase3
+.\.venv\Scripts\python.exe test_modes.py
+.\.venv\Scripts\python.exe checks.py
+```
+
+For deterministic unfamiliar-failure coverage, run `.\.venv\Scripts\python.exe -m unittest test_phase3.PhaseThree.test_new_failure`. For context reset, use `test_phase3.PhaseThree.test_desktop_chat`. Keep personal data and real account operations out of automated tests.
+
+**Exit criterion:** Record each live outcome and any blocked branch in this file. Fix reproducible regressions, rerun the affected tests and commit. Move to opt-in vision only after acceptance. Refresh this handoff whenever the next task changes.

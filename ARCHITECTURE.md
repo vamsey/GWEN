@@ -1,0 +1,70 @@
+# GWEN architecture
+
+GWEN is a Windows 11 assistant. It owns the interface, voice, personal context, approvals and action verification. It uses selected Jarvis tools and Microsoft's UFO Windows inspector behind local adapters. Start with [HANDOFF.md](HANDOFF.md) for the next task and [ROADMAP.md](ROADMAP.md) for scope.
+
+## Request flow
+
+```mermaid
+flowchart TD
+    A[Chat or notch text] --> C[GWEN command handler]
+    B[Wake phrase and transcription] --> C
+    C --> D[Resolve local follow-ups]
+    D --> E{Request type}
+    E -->|Compound task| F[Compile or propose steps]
+    E -->|Known command| G[Direct adapter]
+    E -->|Conversation| H[Selected chat model]
+    H -->|Proposed tool batch| F
+    H -->|Text| L[Reply to origin]
+    F --> I[Validate and review]
+    I -->|Approved| J[Execute and verify]
+    G -->|Apply tool policy| J
+    J -->|Result| L
+    J -->|Plan failure| K[Bounded recovery]
+    K -->|Revised plan| I
+    K -->|Stop| L
+```
+
+This diagram summarizes the common paths. Single commands have their own checks and do not all use the batch executor. Some direct actions can only report that a request was sent.
+
+## Where to change behavior
+
+| Responsibility | Entry points and constraints |
+|---|---|
+| Desktop shell | [Start-GWEN.cmd](Start-GWEN.cmd) runs the virtual environment's pythonw. [gwen.py](gwen.py) owns the Qt event loop, tray, notch, reviews and command dispatch. [desktop.py](desktop.py) owns chat, model selection and account dialogs. Closing chat hides it. Quit from the tray to end the process. |
+| Speech | [core.py](core.py) runs local Vosk wake detection, faster-whisper English transcription on CPU and Windows System.Speech output with a female voice preference. Typed requests bypass recognition. |
+| Routing | Start at Notch.run_command in [gwen.py](gwen.py). Calculator has a special path. After context resolution, compound plans precede integrations, Windows tools, media, desktop inspection, shortcuts and chat. Background threads return through Qt signals. The originating surface controls where progress and replies appear. |
+| Models | [ai_settings.py](ai_settings.py) maps each provider to its model ID, base URL and request options. [brain.py](brain.py) handles conversation and bounded offline suggestions. [jarvis_tools/cloud.py](jarvis_tools/cloud.py) handles streaming, model tool calls and batch handoff. |
+| Planning | [agent_tasks.py](agent_tasks.py) compiles recognized chains, validates proposed steps and runs reviewed batches. [planner.py](planner.py) manages a reusable subprocess. [planner_worker.py](planner_worker.py) generates JSON for the selected provider. Exact chains can skip inference. |
+| Windows | [windows_agent.py](windows_agent.py) inspects recognized windows with UFO and Win32 in an isolated worker. [tools_gwen.py](tools_gwen.py) handles aliases, installed shortcuts and searches. [tool_bridge.py](tool_bridge.py) filters the upstream registry, validates arguments and handles tool-specific approvals. |
+| Media and browser | [jarvis_tools/media.py](jarvis_tools/media.py) controls Windows sessions. [jarvis_tools/appvolume.py](jarvis_tools/appvolume.py) reads the app mixer. [integrations.py](integrations.py) handles Spotify OAuth, playback, Chrome, facts and routines. Check both direct routing and agent_tasks.perform when fixing a shared capability. |
+| Context and failure handling | [task_context.py](task_context.py) tracks verified targets and resolves saved project folders. [recovery.py](recovery.py) proposes revised plans from local observations and the unexecuted tail. [test_phase3.py](test_phase3.py) covers these boundaries. |
+
+## Execution contract
+
+1. Normalize and resolve recent targets locally. The app and media targets expire after ten minutes. New chat and model changes clear them. Explicit saved facts persist separately.
+2. Compile exact steps locally. For unfamiliar phrasing the selected model may propose commands. Validate the complete plan before dispatch. A registered tool is not automatically callable by a model. Direct keyboard input and shortcuts have narrower permissions.
+3. Present up to eight initial steps for review. Cancel is the default and the dialog expires after 60 seconds. Individual actions can require additional confirmation. Stop is cooperative. The two-minute budget is checked between steps. An in-flight call may finish and completed effects remain.
+4. Use evidence appropriate to each operation. Examples include a recognized app window, matching Spotify URI and active playback, mixer readback, a live timer or a matching Chrome tab and media state. An open app alone cannot verify a song or project run.
+5. After failure, recheck state where safe. Possible revisions include trying the Windows Store Spotify shortcut, starting Chrome, or moving playback ahead of mixer adjustment. The planner can choose numbered eligible steps or a locally offered prerequisite. Validate indices and order, show skipped work, request approval and limit revisions to two. This is bounded recovery within supported actions.
+6. Keep failures explicit. Never turn free-form model text into shell commands. Test refusal, cancellation and verification failures alongside success.
+
+## Models and data boundaries
+
+| Mode | Chat and planning |
+|---|---|
+| Offline | Qwen2.5 0.5B chat and 1.5B planning. External services still require connectivity. |
+| Groq | GPT-OSS 120B for both paths. |
+| OpenRouter | DeepSeek V4.1 Flash via the OpenRouter model ID. |
+| Direct DeepSeek | Separate API key and rolling deepseek-flash alias. Live benchmark results apply to OpenRouter only. |
+
+Online chat may send up to four previous chat exchanges. Model planning sends the request and instructions. Recovery sends limited step descriptions, counts and numbered choices. Local facts and tool results are not automatically injected into conversational prompts. No automatic provider failover. Legacy Ollama and generic HTTPS planning adapters are separate from the normal selector.
+
+Windows DPAPI protects provider keys, Spotify tokens, facts and routines for the current account. The ignored `.runtime` directory also contains local models, preferences, the public Spotify client ID, logs, notes and screenshots. Some of these files are plaintext and may sync through OneDrive. Never publish this directory or copy keys into documentation.
+
+Chrome uses the pinned Jarvis Control extension and a loopback WebSocket on port 47815. It has broad site permissions. YouTube actions check the hostname and address a tab ID. Spotify uses browser consent with a loopback callback on port 8888. Playback can occur on a different Spotify device from the local Windows mixer.
+
+## Dependency boundaries
+
+- [setup_jarvis.py](setup_jarvis.py) pins [Jarvis](https://github.com/Theycallmeinsane/jarvis/tree/f23879c35472bfdbb8fc49ecb7333ee0539d8980). The ignored checkout supplies the registry and extension. Keep GWEN changes in tracked adapters and preserve [the upstream license](jarvis_tools/LICENSE).
+- [setup_ufo.py](setup_ufo.py) and [setup_planner.py](setup_planner.py) prepare the Windows inspector and planning host. The legacy desktop planner uses a narrower five-command schema. The cross-app worker has its own prompt and validation. GWEN does not enable unrestricted UFO desktop execution.
+- For a new tool, define the permitted inputs, review policy, observable success condition and recovery behavior. Add direct and compound tests as applicable. Prefer application APIs, structured browser controls and UI Automation before visual fallback.
