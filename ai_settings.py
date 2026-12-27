@@ -15,6 +15,24 @@ PROVIDERS = {
     "deepseek": ("DeepSeek V4.1 Flash", "deepseek-flash", "https://api.deepseek.com", "platform.deepseek.com/api_keys"),
 }
 
+# Vision-capable endpoints paired with existing encrypted keys. No silent cloud fallback.
+VISION_MODELS = {
+    "groq": ("Groq Llama 4 Scout Vision", "meta-llama/llama-4-scout-17b-16e-instruct", "https://api.groq.com/openai/v1"),
+    "openrouter": ("OpenRouter Gemini 2.5 Flash Vision", "google/gemini-2.5-flash", "https://openrouter.ai/api/v1"),
+}
+
+
+def vision_target():
+    """Return (provider_id, label, model_id, base_url) for the active vision-capable provider, or None."""
+    provider = os.getenv("GWEN_PROVIDER", "local").lower()
+    override = os.getenv("GWEN_VISION_MODEL", "").strip()
+    if provider in VISION_MODELS:
+        label, default_model, url = VISION_MODELS[provider]
+        return provider, label, override or default_model, url
+    if provider == "local" and override:
+        return "ollama", f"Local Ollama ({override})", override, "http://127.0.0.1:11434"
+    return None
+
 
 def key_path(provider):
     if provider not in PROVIDERS:

@@ -15,6 +15,7 @@ import integrations
 import planner
 import tool_bridge
 import tools_gwen
+import vision
 import windows_agent
 from jarvis_tools import appvolume, media, router as media_router
 from task_context import Clarify
@@ -65,6 +66,16 @@ def classify(text: str, targets) -> Route:
             kind="agent",
             text=resolved,
             status_text="Planning actions...",
+            cancellable=True,
+        )
+
+    vision_req = vision.route(resolved)
+    if vision_req:
+        return Route(
+            kind="vision",
+            text=resolved,
+            payload=vision_req,
+            status_text="Checking vision...",
             cancellable=True,
         )
 
@@ -143,6 +154,10 @@ def execute_async(
         reply = agent_tasks.run(
             route.text, cancel, progress, approve, notify, targets=targets
         )
+        return reply, ""
+
+    if kind == "vision":
+        reply = vision.run(route.payload, approve, cancel, progress)
         return reply, ""
 
     if kind == "integration":

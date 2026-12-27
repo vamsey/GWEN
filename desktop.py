@@ -135,6 +135,11 @@ class Chat(QWidget):
         self.stop_task.setEnabled(False)
         menu.addAction("Hide chat", self.hide)
         menu.addAction("AI mode and models", self.choose_mode)
+        self.vision_action = menu.addAction("Screen vision (opt-in)")
+        self.vision_action.setCheckable(True)
+        import vision
+        self.vision_action.setChecked(vision.is_enabled())
+        self.vision_action.triggered.connect(self.toggle_vision)
         menu.addAction("Check permissions", lambda: self.submit("check permissions"))
         menu.addAction("Connect Spotify", self.spotify_setup)
         menu.addAction("Disconnect Spotify", lambda: self.submit("disconnect spotify"))
@@ -349,6 +354,32 @@ class Chat(QWidget):
             QApplication.clipboard().setText(str(integrations.EXTENSION.resolve()))
             (integrations.DATA / "chrome.enabled").touch()
             self.submit("chrome status")
+
+    def toggle_vision(self, enabled):
+        import vision
+
+        if enabled:
+            if (
+                QMessageBox.question(
+                    self,
+                    "Enable Screen vision (opt-in)",
+                    "Read-only window vision captures only the single window you approve.\n\n"
+                    "• Images stay in memory and are never saved to disk.\n"
+                    "• Password managers, incognito/private windows, and login/banking screens are blocked.\n"
+                    "• GWEN always asks for approval and shows the exact window and destination model first.\n\n"
+                    "Enable opt-in Screen vision?",
+                    QMessageBox.Yes | QMessageBox.Cancel,
+                    QMessageBox.Cancel,
+                )
+                != QMessageBox.Yes
+            ):
+                self.vision_action.setChecked(False)
+                return
+        try:
+            vision.set_enabled(enabled)
+        except OSError:
+            self.vision_action.setChecked(vision.is_enabled())
+            QMessageBox.warning(self, "GWEN", "Could not save the Screen vision preference.")
 
     def choose_mode(self):
         menu = QMenu(self)

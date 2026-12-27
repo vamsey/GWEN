@@ -38,6 +38,7 @@ This diagram summarizes the common paths. Single commands have their own checks 
 | Windows | [windows_agent.py](windows_agent.py) inspects recognized windows with UFO and Win32 in an isolated worker. [tools_gwen.py](tools_gwen.py) handles aliases, installed shortcuts and searches. [tool_bridge.py](tool_bridge.py) filters the upstream registry, validates arguments and handles tool-specific approvals. |
 | Media and browser | [jarvis_tools/media.py](jarvis_tools/media.py) controls Windows sessions. [jarvis_tools/appvolume.py](jarvis_tools/appvolume.py) reads the app mixer. [integrations.py](integrations.py) handles Spotify OAuth, playback, Chrome, facts and routines. Check both direct routing and agent_tasks.perform when fixing a shared capability. |
 | Context and failure handling | [task_context.py](task_context.py) tracks verified targets and resolves saved project folders. [recovery.py](recovery.py) proposes revised plans from local observations and the unexecuted tail. [test_phase3.py](test_phase3.py) covers these boundaries. |
+| Opt-in vision (Phase 4) | [vision.py](vision.py) provides opt-in (`.runtime/vision.enabled`), read-only single-window capture in memory (never written to disk), private/sensitive window blocking, explicit destination approval via `ReviewDialog`, and cancellation. Uses [ai_settings.py](ai_settings.py) `VISION_MODELS` with no silent cloud fallback. [test_vision.py](test_vision.py) covers opt-in, privacy, permissions, and cancellation. |
 
 ## Execution contract
 
