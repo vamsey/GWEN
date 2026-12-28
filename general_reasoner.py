@@ -24,6 +24,7 @@ import ai_settings
 import autonomous_agent as aa
 import browser_control
 import dev_assistant
+import failure_recovery
 import github_workflow
 import integrations
 import observation
@@ -87,13 +88,7 @@ _QUANTITY_HINT_RE = re.compile(
 )
 
 
-class FailureKind(str, Enum):
-    MISSING_PREREQUISITE = "missing_prerequisite"
-    TARGET_UNAVAILABLE = "target_unavailable"
-    READBACK_MISMATCH = "readback_mismatch"
-    UNCERTAIN_WRITE = "uncertain_write"
-    CANCELLED = "cancelled"
-    UNRECOVERABLE = "unrecoverable"
+FailureKind = failure_recovery.FailureCategory
 
 
 @dataclass(frozen=True)
@@ -1089,37 +1084,47 @@ def evaluate_progress(
         return "done", "", []
 
 
-def _classify_failure(step: TypedAction, report: str) -> FailureKind:
-    low = (report or "").lower()
-    if any(k in low for k in ("stopped", "cancelled", "timed out")):
-        return FailureKind.CANCELLED
-    if any(k in low for k in ("isn't open", "not open", "not running", "don't see an open", "no active", "no mixer session", "no audio session", "not found")):
-        return FailureKind.MISSING_PREREQUISITE
-    if any(k in low for k in ("changed", "unavailable", "disconnected", "isn't linked", "not connected")):
-        return FailureKind.TARGET_UNAVAILABLE
-    if any(k in low for k in ("could not verify", "was not verified", "unverified")):
-        return FailureKind.UNCERTAIN_WRITE
-    if any(k in low for k in ("mismatch", "still at", "failed")):
-        return FailureKind.READBACK_MISMATCH
-    return FailureKind.UNRECOVERABLE
+def _classify_failure(step: TypedAction, report: str, *, exc: BaseException | None = None) -> failure_recovery.FailureAssessment:
+    return failure_recovery.classify_failure(step.tool, report, read_only=step.read_only, exc=exc)
 
 
-def _safe_deterministic_prerequisite(step: TypedAction, kind: FailureKind, completed_tools: set[tuple[str, str]]) -> TypedAction | None:
+def _safe_deterministic_prerequisite(
+    step: TypedAction,
+    assessment: failure_recovery.FailureAssessment,
+    completed_tools: set[tuple[str, str]],
+    attempted_prereqs: set[str],
+    cancel,
+) -> TypedAction | None:
     """Propose a strictly safe prerequisite only on confirmed absence (never replay writes)."""
-    if kind != FailureKind.MISSING_PREREQUISITE:
+    if not assessment.may_insert_prerequisite:
+        return None
+    if assessment.category == failure_recovery.FailureCategory.DISCONNECTED:
+        # Chrome bridge disconnected -> check (read-only) if Chrome is closed before proposing launch
+        if step.tool in {"chrome_youtube_tab", "chrome_tab", "chrome_tabs_list", "chrome_video", "youtube_search_play", "chrome_read_page"}:
+            if ("desktop_app", "open:chrome") not in completed_tools and "pre_open_chrome" not in attempted_prereqs:
+                probe = windows_agent.execute(("check", "chrome"), cancel)
+                if probe.startswith("I don't see an open "):
+                    return TypedAction(
+                        id="pre_open_chrome",
+                        tool="desktop_app",
+                        args={"action": "open", "app": "chrome"},
+                        label="Open chrome",
+                        read_only=False,
+                    )
         return None
     if step.tool in {"desktop_app", "window_action"} and step.args.get("action") in {"focus", "minimize", "maximize", "restore"}:
         app = step.args.get("app", "")
-        if app in PLANNER_TARGETS and ("desktop_app", f"open:{app}") not in completed_tools:
+        pid = f"pre_open_{app}"
+        if app in PLANNER_TARGETS and ("desktop_app", f"open:{app}") not in completed_tools and pid not in attempted_prereqs:
             return TypedAction(
-                id=f"pre_open_{app}",
+                id=pid,
                 tool="desktop_app",
                 args={"action": "open", "app": app},
                 label=f"Open {app}",
                 read_only=False,
             )
     if step.tool == "app_volume" and step.args.get("app") == "spotify":
-        if ("desktop_app", "open:spotify") not in completed_tools:
+        if ("desktop_app", "open:spotify") not in completed_tools and "pre_open_spotify" not in attempted_prereqs:
             return TypedAction(
                 id="pre_open_spotify",
                 tool="desktop_app",
@@ -1133,15 +1138,17 @@ def _safe_deterministic_prerequisite(step: TypedAction, kind: FailureKind, compl
 def propose_replan(
     user_text: str,
     failed_step: TypedAction,
-    failure_kind: FailureKind,
+    assessment: failure_recovery.FailureAssessment,
     report: str,
     completed: list[TypedAction],
     remaining: list[TypedAction],
     *,
+    completed_write_sigs: set[str] | None = None,
+    uncertain_write_sigs: set[str] | None = None,
     cancel=None,
 ) -> list[TypedAction] | None:
-    """Bounded LLM replanning over unexecuted steps when deterministic pruning isn't enough."""
-    if failure_kind in {FailureKind.CANCELLED, FailureKind.UNCERTAIN_WRITE} or not remaining:
+    """Bounded LLM replanning over unexecuted steps with strict never-replay-uncertain-write enforcement."""
+    if not assessment.may_continue_independent or not remaining:
         return None
     if not is_available():
         return None
@@ -1149,7 +1156,14 @@ def propose_replan(
         {
             "original_request": user_text,
             "completed": [{"id": s.id, "tool": s.tool, "args": s.args} for s in completed],
-            "failed": {"id": failed_step.id, "tool": failed_step.tool, "args": failed_step.args, "kind": failure_kind.value, "error": report[:220]},
+            "failed": {
+                "id": failed_step.id,
+                "tool": failed_step.tool,
+                "args": failed_step.args,
+                "category": assessment.category.value,
+                "write_outcome_uncertain": assessment.write_outcome_uncertain,
+                "error": report[:220],
+            },
             "remaining_unexecuted": [
                 {"id": s.id, "tool": s.tool, "args": s.args, "depends_on": list(s.depends_on), "independent": s.independent}
                 for s in remaining
@@ -1162,15 +1176,21 @@ def propose_replan(
         plan = validate_plan(raw, user_text)
         if plan.mode != "execute" or not plan.steps:
             return None
-        # Never replay any already-completed step or the failed write itself
-        done_sigs = {(s.tool, json.dumps(s.args, sort_keys=True)) for s in completed}
-        failed_sig = (failed_step.tool, json.dumps(failed_step.args, sort_keys=True))
-        safe_steps = []
-        for s in plan.steps:
-            sig = (s.tool, json.dumps(s.args, sort_keys=True))
-            if sig in done_sigs or (sig == failed_sig and not s.read_only):
-                continue
-            safe_steps.append(s)
+        done_sigs = set(completed_write_sigs or ())
+        for s in completed:
+            if not s.read_only:
+                done_sigs.add(failure_recovery.step_signature(s.tool, s.args, s.label))
+        uncertain_sigs = set(uncertain_write_sigs or ())
+        failed_sig = failure_recovery.step_signature(failed_step.tool, failed_step.args, failed_step.label)
+        safe_steps = failure_recovery.filter_safe_revision(
+            list(plan.steps),
+            completed_write_sigs=done_sigs,
+            uncertain_write_sigs=uncertain_sigs,
+            failed_sig=failed_sig,
+            assessment=assessment,
+            sig_fn=lambda s: failure_recovery.step_signature(s.tool, s.args, s.label),
+            read_only_fn=lambda s: s.read_only,
+        )
         return safe_steps or None
     except Exception as exc:
         logging.debug("General reasoner replan skipped (%s)", type(exc).__name__)
@@ -1502,6 +1522,9 @@ def reason_and_execute(
         safe_observations: list[dict[str, Any]] = []
         step_status_by_id: dict[str, bool] = {}
         completed_sigs: set[tuple[str, str]] = set()
+        completed_write_sigs: set[str] = set()
+        uncertain_write_sigs: set[str] = set()
+        attempted_prereqs: set[str] = set()
         history_records: list[StepRecord] = []
         attempted = 0
         revisions = 0
@@ -1562,11 +1585,20 @@ def reason_and_execute(
                     TaskStatus.PARTIAL if completed else TaskStatus.CANCELLED,
                 ))
 
+            step_exc: BaseException | None = None
             try:
                 ok, report = execute_step(step, box, cancel, approve, notify, progress, targets=targets)
             except Exception as exc:
+                step_exc = exc
                 logging.warning("General reasoner step %s failed (%s)", step.tool, type(exc).__name__)
-                ok, report = False, f"Could not verify {step.label}."
+                if isinstance(exc, TimeoutError):
+                    ok, report = False, f"{step.label} timed out."
+                elif isinstance(exc, PermissionError):
+                    ok, report = False, f"Permission denied for {step.label}."
+                elif isinstance(exc, ConnectionError):
+                    ok, report = False, f"Disconnected during {step.label}."
+                else:
+                    ok, report = False, f"Could not verify {step.label}."
 
             if stopped():
                 reports.append("Stopped. Last action unverified.")
@@ -1599,6 +1631,8 @@ def reason_and_execute(
 
             if ok:
                 completed.append(step)
+                if not step.read_only:
+                    completed_write_sigs.add(failure_recovery.step_signature(step.tool, step.args, step.label))
                 if step.tool == "desktop_app" and step.args.get("app"):
                     completed_sigs.add(("desktop_app", f"{step.args['action']}:{step.args['app']}"))
                 _observe_target(targets, step, report)
@@ -1616,7 +1650,11 @@ def reason_and_execute(
                             reports.append(ev_msg)
                             return _finish_outcome(reasoning_agent.Outcome("\n".join(reports), TaskStatus.WAITING_FOR_USER))
                         if ev_status == "continue" and next_steps and attempted + len(next_steps) <= max_steps:
-                            if not any(not ns.read_only for ns in next_steps) or approve([ns.label for ns in next_steps]):
+                            next_steps = [
+                                ns for ns in next_steps
+                                if ns.read_only or failure_recovery.step_signature(ns.tool, ns.args, ns.label) not in (completed_write_sigs | uncertain_write_sigs)
+                            ]
+                            if next_steps and (not any(not ns.read_only for ns in next_steps) or approve([ns.label for ns in next_steps])):
                                 pending = list(next_steps) + pending
                                 sync_plan(pending)
                 continue
@@ -1630,13 +1668,32 @@ def reason_and_execute(
                 continue
 
             incomplete = True
-            fail_kind = _classify_failure(step, report)
-            if fail_kind == FailureKind.CANCELLED:
+            assessment = _classify_failure(step, report, exc=step_exc)
+            failed_sig = failure_recovery.step_signature(step.tool, step.args, step.label)
+            if assessment.write_outcome_uncertain and not step.read_only:
+                uncertain_write_sigs.add(failed_sig)
+
+            if mem and task_id:
+                mem.record_observation(
+                    task_id=task_id,
+                    source="failure_classifier",
+                    summary=f"{step.tool}: {assessment.category.value}",
+                    metadata={
+                        "step_id": step.id,
+                        "category": assessment.category.value,
+                        "write_outcome_uncertain": assessment.write_outcome_uncertain,
+                        "may_retry_step": assessment.may_retry_step,
+                    },
+                    verified=True,
+                )
+
+            if assessment.category == failure_recovery.FailureCategory.CANCELLED or not assessment.may_continue_independent:
                 break
 
-            # 1) Safe deterministic prerequisite recovery (confirmed absence only, bounded by revisions)
-            prereq = _safe_deterministic_prerequisite(step, fail_kind, completed_sigs)
+            # 1) Safe deterministic prerequisite recovery (confirmed pre-write absence ONLY, max once per prereq)
+            prereq = _safe_deterministic_prerequisite(step, assessment, completed_sigs, attempted_prereqs, cancel)
             if prereq is not None and revisions < max_revisions and attempted + 2 <= max_steps:
+                attempted_prereqs.add(prereq.id)
                 if not stopped() and approve([f"Recover by running: {prereq.label}", f"Then retry: {step.label}"]):
                     revisions += 1
                     if scope:
@@ -1646,23 +1703,41 @@ def reason_and_execute(
                     sync_plan(pending)
                     continue
 
-            # 2) Preserve independent remaining steps without replaying failed writes
-            independent_left = [s for s in pending if s.independent and not s.depends_on]
+            # 2) Resource-aware independent step preservation (never replay uncertain/failed writes!)
+            independent_left = [
+                s for s in pending
+                if failure_recovery.is_step_independent(
+                    step.tool, step.args, step.label,
+                    s.tool, s.args, s.label,
+                    failed_id=step.id,
+                    candidate_deps=s.depends_on,
+                    explicit_independent=s.independent,
+                )
+                and (s.read_only or failure_recovery.step_signature(s.tool, s.args, s.label) not in uncertain_write_sigs)
+            ]
             if independent_left and len(independent_left) < len(pending):
                 if revisions < max_revisions and not stopped():
                     revisions += 1
                     if scope:
                         scope.revisions = revisions
-                    reports.append("Skipping dependent steps; continuing independent actions.")
+                    reports.append(f"Skipping dependent steps ({assessment.category.value}); continuing independent actions.")
                     pending = independent_left
                     sync_plan(pending)
                     continue
 
-            # 3) Bounded LLM replan for remaining unexecuted steps
+            # 3) Bounded LLM replan for remaining unexecuted steps (strictly filtered against uncertain writes!)
             if pending and revisions < max_revisions and not stopped():
                 progress("Diagnosing failure and checking replan...")
                 revised = propose_replan(
-                    text, step, fail_kind, report, completed, pending, cancel=cancel
+                    text,
+                    step,
+                    assessment,
+                    report,
+                    completed,
+                    pending,
+                    completed_write_sigs=completed_write_sigs,
+                    uncertain_write_sigs=uncertain_write_sigs,
+                    cancel=cancel,
                 )
                 if revised and attempted + len(revised) <= max_steps:
                     if approve(["Continue with revised plan:"] + [s.label for s in revised]):
@@ -1674,8 +1749,8 @@ def reason_and_execute(
                         sync_plan(pending)
                         continue
 
-            # If only independent steps remain, continue them naturally; otherwise stop cleanly
-            if pending and all(s.independent and not s.depends_on for s in pending):
+            # If all remaining steps are strictly independent, continue them naturally; otherwise stop cleanly
+            if independent_left and len(independent_left) == len(pending):
                 continue
             if pending:
                 reports.append(f"Stopped before {pending[0].label}.")

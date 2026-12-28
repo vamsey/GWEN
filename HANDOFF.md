@@ -1,5 +1,12 @@
 # GWEN handoff
 
+## 2026-12-28 | Phase 4.9.5 Failure Classification & Safe Replanning COMPLETE (Antigravity)
+
+- Added [failure_recovery.py](failure_recovery.py) and [test_failure_recovery.py](test_failure_recovery.py) (8 fault-injection & classification test methods) and wired them into both [recovery.py](recovery.py) and [general_reasoner.py](general_reasoner.py).
+- **Evidence-based failure taxonomy (`FailureCategory` / `FailureAssessment`):** Classifies failures into `CANCELLED`, `REFUSAL`, `DISCONNECTED`, `TIMEOUT`, `UNCERTAIN_WRITE`, `MISSING_PREREQUISITE`, `TARGET_DRIFT`, `READBACK_MISMATCH`, and `UNRECOVERABLE`, recording structured `failure_classifier` observations in `WorkingMemory`.
+- **Hard replay-safety invariants (`filter_safe_revision`):** Tracks both `completed_write_sigs` and `uncertain_write_sigs` across the entire run so no possibly completed write (timeout, unverified write, target drift, readback mismatch, or mid-write disconnect) is **ever** replayed—even if an LLM replanner proposes retrying it. Confirmed safe prerequisites (`open <app>`, `store_spotify`, `open chrome` on confirmed absence) are capped to once per prerequisite (`attempted_prereqs`) while resource-aware `is_step_independent()` continues strictly independent remaining work.
+- **Full 27-module suite (normal Windows terminal):** `252/252` passed (including `8/8` `test_failure_recovery`, `15/15` `test_general_reasoner`, and `D6`), plus `test_modes.py` and `checks.py`. Ready for **4.9.6**.
+
 ## 2026-12-28 | Phase 4.9.4.5 LLM-First General Reasoning Core COMPLETE (Antigravity)
 
 - Completed all remaining Phase 4.9.4.5 upgrades in [general_reasoner.py](general_reasoner.py) and [test_general_reasoner.py](test_general_reasoner.py) (15 tests):
