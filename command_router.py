@@ -14,6 +14,7 @@ import agent_tasks
 import general_reasoner
 import reasoning_agent
 import semantic_intent
+from memory.privacy import contains_secret, looks_like_injection
 import run_scope
 import autonomous_agent
 import browser_control
@@ -108,7 +109,47 @@ OBSERVE_NOTICE = "Observe mode allows inspection only. Switch to Assist or Agent
 
 def classify(text: str, targets) -> Route:
     route = _classify(text, targets)
+    if _needs_interpretation(text, route):
+        # Preserve the actual utterance. A lossy parser rewrite is not the request.
+        return Route("brain", text, "interpret", "Understanding the request...", True, False)
     return route if allowed(route) else Route("clarify", text, OBSERVE_NOTICE)
+
+
+def _needs_interpretation(text, route):
+    """Keep local-only capabilities and exact shortcuts out of cloud planning."""
+    if not general_reasoner._active_cloud_provider() or not text.strip():
+        return False
+    if autonomous_agent.get_mode() == autonomous_agent.AgentMode.OBSERVE:
+        return False
+    if contains_secret(text) or looks_like_injection(text) or agent_tasks.has_blocked_request(text):
+        return False
+    cmd = tools_gwen.normalize(text)
+    if route.kind == "tool":
+        diagnostic, command = route.payload
+        if diagnostic or not command or command[0] not in {"volume", "theme", "set_timer"}:
+            return False
+    elif route.kind == "integration":
+        if route.payload[0][0] not in {"spotify_play", "chrome_video"}:
+            return False
+    elif route.kind == "desktop":
+        task, planned = route.payload
+        if not planned and task and cmd in {" ".join(filter(None, task)), "list apps"}:
+            return False
+    elif route.kind == "local_or_brain":
+        # Qt handles local lookups and explicit search shortcuts. Other text
+        # already reaches the general reasoner on the worker.
+        return False
+    elif route.kind not in {"agent", "media", "clarify", "goal", "browser", "dev"}:
+        return False
+    if route.kind == "dev" and route.payload[0] in {"inspect_project", "git_inspect"}:
+        return False
+    if route.kind == "clarify" and route.payload == OBSERVE_NOTICE:
+        return False
+    if re.search(r"(?i)\b(?:clipboard|password|credential|secret|remember|forget|recall|notes?|screenshots?|files?|folders?|routines?|skills?|checkpoint)\b|[a-z]:[\\/]|https?://", text):
+        return False
+    if re.fullmatch(r"(?:set )?(?:(?:system|spotify|chrome) )?volume (?:to )?\d{1,3}%?|(?:mute|unmute|pause|resume)(?: spotify| chrome)?|(?:start|set) (?:a )?timer (?:for )?\d+ (?:seconds?|minutes?|hours?)", cmd):
+        return False
+    return True
 
 
 def _classify(text: str, targets) -> Route:
@@ -275,10 +316,16 @@ def _classify(text: str, targets) -> Route:
         resolved_norm, {"media_control": True, "app_volume": True}
     )
     if media_plan and not is_planner_req:
+        media_command = media_plan[0]
+        if media_command[0] == "app_volume":
+            try:
+                media_command = ("app_volume", semantic_intent.reconcile_mixer(resolved_norm, media_command[1]))
+            except Clarify as exc:
+                return Route(kind="clarify", text=text, payload=str(exc))
         return Route(
             kind="media",
             text=resolved,
-            payload=media_plan[0],
+            payload=media_command,
             status_text="Checking audio...",
             use_progress_signal=False,
         )
@@ -300,7 +347,11 @@ def _classify(text: str, targets) -> Route:
 def try_local(text: str) -> str | None:
     """Attempt a direct local shortcut or search synchronously."""
     try:
-        return tools_gwen.local(text)
+        result = tools_gwen.local(text)
+        if (result and result.startswith("I couldn't find that app.") and
+                general_reasoner.is_available() and not contains_secret(text)):
+            return None
+        return result
     except OSError:
         return "Couldn't open that app. Check that it's installed."
 
@@ -310,6 +361,7 @@ def execute_async(route, *, brain, targets, cancel, progress, approve, notify,
     """One cooperative scope per turn. The Qt boundary retains its reply tuple."""
     scope = run_scope.Scope(cancel, pause, budget or autonomous_agent.RunBudget(
         max_seconds=180 if route.kind == "project_flow" else 120))
+    scope.fallback_approval = approve
     mem = memory or getattr(targets, "memory", None) or getattr(brain, "memory", None)
     with run_scope.bind(scope):
         try:
@@ -377,6 +429,8 @@ def _dispatch(
         from memory.schemas import TaskStatus
         mem.update_task(task_id, status=TaskStatus.RUNNING, local_only=initial_local_only)
 
+    verified_mixer = ""
+
     def _finalize(
         reply: str | reasoning_agent.Outcome,
         suggestion: str = "",
@@ -421,7 +475,7 @@ def _dispatch(
                         if kind != "agent":
                             rec_kind = "volume" if (kind == "tool" and tool_name == "volume") else kind
                             rec_target = (
-                                route.payload[1].get("app", "")
+                                verified_mixer or route.payload[1].get("app", "")
                                 if (kind == "media" and route.payload and route.payload[0] == "app_volume")
                                 else ""
                             )
@@ -723,6 +777,29 @@ def _dispatch(
             local_only=(iname in _LOCAL_ONLY_INTEGRATIONS),
         )
 
+    # Exact local controls and inferred plans use the same adapter evidence, run
+    # budget, cancellation checks and per-step memory. No cloud call for shortcuts.
+    control = None
+    if kind == "tool" and not route.payload[0]:
+        name, params = route.payload[1]
+        mapped = {"volume":"system_volume", "theme":"theme_set", "set_timer":"timer_start"}.get(name)
+        if mapped:
+            control = (mapped, params)
+    elif kind == "media" and route.payload[0] == "app_volume":
+        control = route.payload
+    if control:
+        try:
+            local = general_reasoner.control_plan(*control)
+        except ValueError:
+            return _finalize("Which control and value should I use?", verified=False)
+        outcome = general_reasoner.reason_and_execute(
+            route.text, cancel=cancel, progress=progress, approve=approve, notify=notify,
+            targets=targets, memory=mem, task_id=task_id, plan=local, local_plan=True)
+        if control[0] == "app_volume":
+            # Remember the verified canonical mixer ID, not the user's alias.
+            verified_mixer = local.steps[0].args["app"]
+        return _finalize(outcome, tool_name="volume" if control[0]=="system_volume" else control[0])
+
     if kind == "tool":
         diagnostic, command = route.payload
         reply = (
@@ -765,15 +842,27 @@ def _dispatch(
 
     if kind == "desktop":
         task, is_planner = route.payload
-        message = (
-            planner.run(route.text, cancel, progress, approve)
-            if is_planner
-            else windows_agent.execute(task, cancel)
-        )
-        ver = bool(not is_planner and windows_agent.verified(task, message))
-        if ver:
-            targets.observed("desktop", {}, " ".join(task), message)
-        return _finalize(message, verified=ver, tool_name="desktop")
+        try:
+            if is_planner:
+                commands = planner.direct_plan(route.text)
+                if not commands and general_reasoner.is_available():
+                    outcome = general_reasoner.reason_and_execute(
+                        route.text, cancel=cancel, progress=progress, approve=approve, notify=notify,
+                        targets=targets, memory=mem, task_id=task_id)
+                    if outcome is None:
+                        return _finalize("Which desktop actions should I take?", verified=False)
+                    return _finalize(outcome, tool_name="desktop", local_only=True)
+                if not commands:
+                    commands = planner.propose(route.text, cancel)
+            else:
+                commands = ["list apps" if task[0] == "list" else " ".join(task)]
+            plan = general_reasoner.desktop_plan(route.text, commands)
+        except (ValueError, RuntimeError, TimeoutError, InterruptedError):
+            return _finalize("I couldn't validate the desktop request. No actions ran.", verified=False)
+        outcome = general_reasoner.reason_and_execute(
+            route.text, cancel=cancel, progress=progress, approve=approve, notify=notify,
+            targets=targets, memory=mem, task_id=task_id, plan=plan, local_plan=True)
+        return _finalize(outcome, tool_name="desktop")
 
     if kind == "skill":
         import skill_store as sk_mod
@@ -844,7 +933,8 @@ def _dispatch(
             return _finalize(out, tool_name="checkpoint_resume", local_only=True)
 
     if kind == "brain":
-        if general_reasoner.should_reason(route.text, memory=mem):
+        interpreted = route.payload == "interpret" or general_reasoner.should_reason(route.text, memory=mem)
+        if interpreted:
             import checkpoint_store as cp_mod
             outcome = general_reasoner.reason_and_execute(
                 route.text,
@@ -872,7 +962,8 @@ def _dispatch(
                 return outcome.reply, ""
         try:
             return brain.answer(
-                route.text, on_fragment, approve, notify, cancel, progress, turn_id=turn_id
+                route.text, on_fragment, approve, notify, cancel, progress, turn_id=turn_id,
+                **({"chat_only": True} if interpreted else {})
             )
         except Exception:
             logging.exception("Local model failure")

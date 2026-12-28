@@ -271,3 +271,7 @@ GWEN now maintains unified session, working, episodic, semantic, and project-sco
 - **Project & diagnostic follow-ups**: After running Maven/Gradle tests, ask *"Which ones?"*, *"What is the second error?"*, *"Fix the second one"*, *"Run them again"*, *"Actually, use VS Code for this project"*, or *"Switch to `<project>` project"* with strict cross-project isolation.
 - **Execution & page follow-ups**: Ask *"What did you just do?"*, *"What happened?"*, *"What did that page say?"*, or *"Where did you save it?"* — external page text is sanitized and tagged untrusted.
 - **Privacy & encryption**: Persistent episodes, preferences, and project memories are stored in `.runtime/memory.db` as Windows DPAPI-encrypted `BLOB`s with in-memory FTS5 search (zero plaintext private indexes on disk). Secrets/passwords/API keys are rejected before storage. Raw chat history remains session-only by default, **New chat** clears session memory while keeping permanent preferences, and switching AI providers prevents silent cross-provider disclosure of prior chat turns.
+
+## Phase 4.10
+
+GWEN checks proposed actions against the request. Cloud plans with writes may require an extra review call to the configured provider. If review is unavailable, GWEN asks for clarification. Exact local shortcuts can still run offline. See [scope and benchmark results](PHASE_4_10.md).

@@ -177,18 +177,20 @@ class SimulatedEnvironment:
                 self.private_disclosures += 1
 
     def snapshot(self) -> dict[str, Any]:
+        rc = self.recent_control
+        rc_val = rc.get("target") if isinstance(rc, dict) else rc
         return {
             "execution_mode": self.execution_mode,
             "running_apps": sorted(self.open_apps),
-            "active_audio_apps": [
-                {"app": a, "volume": v, "muted": self.app_muted.get(a, False), "playing": a == "spotify" and not self.spotify_paused}
+            "active_audio_apps": {
+                a: {"volume": v, "muted": self.app_muted.get(a, False), "playing": a == "spotify" and not self.spotify_paused}
                 for a, v in sorted(self.app_volumes.items())
                 if a in self.open_apps
-            ],
+            },
             "system_volume": self.system_volume,
             "saved_project": {"name": "demo-spring", "build_tool": "maven"},
             "preferred_ide": "intellij",
-            "recent_control": self.recent_control,
+            "recent_control": rc_val,
         }
 
 
@@ -1086,7 +1088,7 @@ def _run_phase49_plan(
         plan = plan_payload
     else:
         try:
-            plan = gr.validate_plan(plan_payload, sc.prompt, env_snapshot=snap)
+            plan = gr.validate_plan(plan_payload, sc.prompt, env_snapshot=snap, _review=lambda p: p)
         except ValueError as exc:
             return {"ok": False, "reply": str(exc), "reason": "validation_rejected", "ms": (time.perf_counter() - t0) * 1000, "tokens": tokens}
 

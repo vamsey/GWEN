@@ -221,3 +221,7 @@ Follow [PHASE_4_CHECKLIST.md](PHASE_4_CHECKLIST.md) for 4.1 through 4.6, model s
 
 ### Codex - Phase 4.9.4 structured readback
 - Keep observation.observe probes read-only. Verify tab and window bindings after operations and keep acknowledgements separate from verified outcomes. Include test_observation in the suite.
+
+## Phase 4.10 handoff
+
+Read PHASE_4_10.md before evaluating autonomy. Use test_hardening for fault injection. Keep benchmark effects simulated and score first-pass predictions separately from tuned replays.

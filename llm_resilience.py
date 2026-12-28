@@ -128,6 +128,19 @@ def post_with_retry(
     raise RateLimitError(provider_id, retry_after=last_retry_after)
 
 
+def approved_turn_target(provider: str):
+    """Reuse only the provider consent granted in this bound run, never its key."""
+    scope = run_scope.current()
+    if provider != "groq" or not scope or scope.fallback_provider != "openrouter":
+        return None
+    pid = scope.fallback_provider
+    _, model, url, _ = ai_settings.PROVIDERS[pid]
+    key = ai_settings.read(pid)
+    if not key:
+        raise RuntimeError("Approved fallback unavailable.")
+    return pid, model, url, key
+
+
 def resolve_approved_fallback(
     failed_provider: str,
     *,
@@ -138,6 +151,9 @@ def resolve_approved_fallback(
     Never switches providers silently and never alters the user's saved default mode.
     Returns (provider_id, model_id, base_url, api_key) if approved, else None.
     """
+    scope = run_scope.current()
+    if scope and approve is None:
+        approve = scope.fallback_approval
     if failed_provider != "groq" or approve is None:
         return None
     fallback_id = "openrouter"
@@ -151,7 +167,7 @@ def resolve_approved_fallback(
         "provider_fallback",
         [
             "Groq is temporarily rate-limited (HTTP 429).",
-            f"Send this single request to {label} instead? Your default provider stays Groq.",
+            f"Use {label} for the remaining reasoning calls in this turn? Your default provider stays Groq.",
         ],
     )
     try:
@@ -159,4 +175,6 @@ def resolve_approved_fallback(
             return None
     except Exception:
         return None
+    if scope:
+        scope.fallback_provider = fallback_id
     return fallback_id, model_id, base_url, api_key

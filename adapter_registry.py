@@ -452,6 +452,13 @@ def invoke(
         return _done(ok, report, readback={"kind": kind})
 
     # --- Media & Audio adapters ---
+    if name in {"system_volume", "app_volume"} and a.get("action") == "set" and cancel is not None:
+        # One physical implementation for locally parsed and model-selected absolute controls.
+        import agent_tasks
+        tool = "volume" if name == "system_volume" else "mixer"
+        ok, report = agent_tasks.perform(agent_tasks.Step(tool, a, step_label), box, cancel, approve, notify)
+        return _done(ok, report, readback=dict(a) if ok else {})
+
     if name == "system_volume":
         act = a["action"]
         if act in {"up", "down"}:
@@ -480,15 +487,7 @@ def invoke(
 
     if name == "app_volume":
         ok, report = appvolume.control(**a)
-        if not ok and a.get("action") == "set" and (cancel is None or not cancel.is_set()):
-            got = observation.observe(
-                lambda: appvolume.control(app=a["app"], action="get"),
-                lambda res: bool(res and res[0] and f"{a['percent']}%" in res[1]),
-                cancel,
-                delays=(0.1, 0.2),
-            )
-            if got:
-                return _done(True, got[1], readback={"app": a["app"], "percent": a["percent"]})
+        # Never upgrade a failed multi-session write using only the first session.
         return _done(ok, report, readback={"app": a["app"], "action": a["action"]})
 
     if name == "media_control":

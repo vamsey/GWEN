@@ -159,6 +159,14 @@ def execute(text, cancel, progress, approve, notify, *, calls=None, targets=None
                         return fallback
             raise
         pending = prepare(steps, text)
+        if calls is None and len(pending) == 1 and pending[0].tool in {"volume", "mixer", "timer"}:
+            import general_reasoner
+            single = pending[0]
+            name = {"volume":"system_volume","mixer":"app_volume","timer":"timer_start"}[single.tool]
+            plan = general_reasoner.control_plan(name, single.args)
+            return general_reasoner.reason_and_execute(
+                text, cancel=cancel, progress=progress, approve=approve, notify=notify,
+                targets=targets, memory=mem, task_id=task_id, plan=plan, local_plan=True)
         if len(pending) + (scope.steps if scope else 0) > max_steps:
             return finish("Action limit exceeded. No steps ran.")
         if stop() or not approve([s.label for s in pending]):

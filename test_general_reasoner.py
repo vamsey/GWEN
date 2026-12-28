@@ -155,6 +155,7 @@ class GeneralReasonerExecutionTests(unittest.TestCase):
                 {"id": "s1", "tool": "system_volume", "args": {"action": "set", "percent": 30}, "depends_on": [], "condition": "always", "independent": False},
             ],
         })
+        mock_post.side_effect = [mock_post.return_value, _mock_cloud_response({"matches": True})]
         text = "My speakers are way too loud right now, bring them down to thirty"
         route = cr.classify(text, self.targets)
         self.assertEqual(route.kind, "local_or_brain")
@@ -171,10 +172,10 @@ class GeneralReasonerExecutionTests(unittest.TestCase):
         task = self.mem.working.get_task()
         self.assertTrue(task.verified)
         self.assertEqual(task.status, TaskStatus.COMPLETED)
-        # Follow-up "now make it 55" now resolves directly to the verified volume control!
+        # Online interpretation receives the original request and verified control.
         r2 = cr.classify("now make it 55", self.targets)
-        self.assertEqual(r2.kind, "agent")
-        self.assertEqual(r2.text, "set system volume to 55%")
+        self.assertEqual((r2.kind, r2.payload, r2.text), ("brain", "interpret", "now make it 55"))
+        self.assertEqual(gr.semantic_intent.last_control(self.mem), "system")
 
     @patch("requests.post")
     def test_chat_mode_falls_through_to_brain_without_spurious_task(self, mock_post):
@@ -205,7 +206,7 @@ class GeneralReasonerExecutionTests(unittest.TestCase):
         def fake_exec(step, *args, **kwargs):
             executed.append(step.id)
             if step.id == "s1":
-                return False, "1 test failed."
+                return gr.StepEvidence(False, "1 test failed.", 1)
             return True, "Opened IntelliJ IDEA."
 
         with patch.object(gr, "execute_step", side_effect=fake_exec):
@@ -281,9 +282,10 @@ class GeneralReasonerExecutionTests(unittest.TestCase):
             "mode": "execute",
             "steps": [{"id": "s1", "tool": "theme_set", "args": {"mode": "dark"}}],
         })
+        mock_post.side_effect = [mock_post.return_value, _mock_cloud_response({"matches": True})]
         plan = gr.propose_plan("switch my windows theme to dark mode", memory=self.mem, cancel=self.cancel)
         self.assertEqual(plan.mode, "execute")
-        sent = json.dumps(mock_post.call_args.kwargs["json"])
+        sent = json.dumps([call.kwargs["json"] for call in mock_post.call_args_list])
         self.assertNotIn(marker, sent)
 
     @patch("requests.post")
@@ -296,6 +298,7 @@ class GeneralReasonerExecutionTests(unittest.TestCase):
                 {"id": "s3", "tool": "theme_set", "args": {"mode": "dark"}, "independent": True},
             ],
         })
+        mock_post.side_effect = [mock_post.return_value, _mock_cloud_response({"matches": True})]
         text = "open spotify and cut its loudness down to a quarter then put on dark vibes"
         with patch.object(gr, "execute_step", side_effect=[
             (True, "Spotify is open."),
@@ -347,6 +350,8 @@ class GeneralReasonerExecutionTests(unittest.TestCase):
             "message": "Lowering Spotify to 45%.",
             "steps": [{"id": "e1", "tool": "app_volume", "args": {"app": "spotify", "action": "set", "percent": 45}}],
         })
+        mock_post.side_effect = [mock_post.return_value, _mock_cloud_response({"matches":True}),
+                                 _mock_cloud_response({"status":"done"})]
         plan = gr.validate_plan(
             {
                 "mode": "execute",
@@ -375,7 +380,7 @@ class GeneralReasonerExecutionTests(unittest.TestCase):
             ("app_volume", {"app": "spotify", "action": "get"}),
             ("app_volume", {"app": "spotify", "action": "set", "percent": 45}),
         ])
-        mock_post.assert_called_once()
+        self.assertEqual(mock_post.call_count, 3)
 
     def test_environment_snapshot_privacy_never_leaks_paths_or_secrets(self):
         self.mem.remember("I prefer IntelliJ for Java projects", permanent=True, source="user_explicit")

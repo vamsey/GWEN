@@ -2,7 +2,7 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 
 import agent_tasks as a
 import task_context as context
@@ -125,8 +125,9 @@ class PhaseThree(unittest.TestCase):
         with patch.object(a.integrations,"run",return_value="Playing After Hours on Spotify."),patch("jarvis_tools.appvolume.control",return_value=(True,"20%")) as audio:
             send("play after hours")
             send("reduce its volume to 20%")
-            audio.assert_called_once_with(app="spotify",action="set",percent=20)
+            expected = [call("spotify", "get"), call(app="spotify",action="set",percent=20)]
+            self.assertEqual(audio.call_args_list, expected)
             n.chat.reset()
             send("reduce its volume to 20%")
-            audio.assert_called_once()
+            self.assertEqual(audio.call_args_list, expected)
         n.close()

@@ -112,13 +112,22 @@ class OpenAICompatProvider(LLMProvider):
             self._usage = data.get("usage")
             return body, data["choices"][0]["message"]
 
+        fallback = llm_resilience.approved_turn_target(self.provider_id)
         try:
-            body, msg = _send(self.provider_id, self.model, self.base_url, self.headers)
+            if fallback:
+                pid, mid, url, key = fallback
+                body, msg = _send(pid, mid, url, {"Authorization": f"Bearer {key}"})
+            else:
+                body, msg = _send(self.provider_id, self.model, self.base_url, self.headers)
         except llm_resilience.RateLimitError:
+            if fallback:
+                raise
             fb = llm_resilience.resolve_approved_fallback(self.provider_id, approve=approve)
             if fb is None:
                 raise
             fb_pid, fb_mid, fb_url, fb_key = fb
+            if scope:
+                scope.model()
             body, msg = _send(fb_pid, fb_mid, fb_url, {"Authorization": f"Bearer {fb_key}"})
         if scope:
             scope.charge(self._usage, (body, msg))
@@ -144,7 +153,7 @@ class OpenAICompatProvider(LLMProvider):
 
 class ChatAgent:
     """Adapted Jarvis loop. Tool results stay local."""
-    def __init__(self, history, request="", approve=None, notify=None, cancel=None, progress=None, targets=None, context_block=""):
+    def __init__(self, history, request="", approve=None, notify=None, cancel=None, progress=None, targets=None, context_block="", chat_only=False):
         self.targets=targets
         import threading, re
         self.cancel=cancel or threading.Event()
@@ -163,6 +172,9 @@ class ChatAgent:
         if re.search(r"\b(?:spotify|timer|window|tabs?|chrome|notepad|volume|playlist|apps?)\b",request,re.I):
             from capabilities import PLAN_SCHEMA, PROMPT
             tools.append({"name":"plan_actions", "description":PROMPT, "parameters":PLAN_SCHEMA})
+        self.chat_only = chat_only
+        if chat_only:
+            tools = []
         self.allowed={t["name"] for t in tools}
         provider=os.getenv("GWEN_PROVIDER","groq")
         _,model,url,_=PROVIDERS[provider]
@@ -225,6 +237,8 @@ class ChatAgent:
             if self.cancel.is_set():return "Stopped."
             if not turn.tool_calls:
                 return turn.text.strip()
+            if self.chat_only:
+                return "I could not verify a requested action. No steps ran."
             if on_text and turn.text.strip():
                 on_text(" ")   # keep "Let me check." apart from the answer that follows
             if len(turn.tool_calls)>1 or turn.tool_calls[0].name=="plan_actions":

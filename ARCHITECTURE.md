@@ -159,3 +159,7 @@ When an online cloud provider is active and an unfamiliar, implicit, conversatio
 ## Phase 4.9.9 | Repeatable evaluation protocol (`benchmark_phase49.py`, `PHASE_4_9_EVAL.md`)
 
 `benchmark_phase49.py` runs a 120-scenario held-out evaluation suite (`3x` everyday repeats = 168 simulated executions) plus an optional 16-scenario live non-destructive `--live-llm` suite comparing Phase 4.8.5 Baseline vs. Phase 4.9 Full Stack via independent postcondition checks on disposable `SimulatedEnvironment` fixtures, tracking false successes, unauthorized effects, private disclosures, latency, tokens, human interventions, skipped actions, and separated simulated/live/unsupported counts. See [PHASE_4_9_EVAL.md](PHASE_4_9_EVAL.md).
+
+## Phase 4.10 execution and evidence
+
+Online interpretation can reconsider early clarifications and non-exact matches using the original utterance. A single directional audio change requires agreement with a separate target and direction prediction. Approved rate-limit fallback stays inside run_scope.Scope. Desktop and supported local control routes construct typed steps and enter general_reasoner.reason_and_execute. Local shortcuts avoid planner calls. Cloud-generated changes go through intent_guard and veto-only model review before dispatch. The model cannot substitute a new action in its verdict. Adapters return structured readback. Only verified results can activate conditional branches. A post-dispatch internal error terminates the run without handing the same request to Brain. See [boundaries and evaluation](PHASE_4_10.md).

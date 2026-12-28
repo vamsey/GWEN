@@ -77,7 +77,7 @@ class Brain:
             return LLMTaskKind.FOLLOWUP_INTERPRETATION
         return LLMTaskKind.CONVERSATION
 
-    def answer(self,text,on_text=None,approve=None,notify=None,cancel=None,progress=None,*,turn_id=None):
+    def answer(self,text,on_text=None,approve=None,notify=None,cancel=None,progress=None,*,turn_id=None,chat_only=False):
         from ai_settings import PROVIDERS
         provider=os.getenv("GWEN_PROVIDER")
         if provider in PROVIDERS:
@@ -107,6 +107,7 @@ class Brain:
                     progress,
                     targets=self.targets,
                     context_block=context_block,
+                    **({"chat_only":True} if chat_only else {}),
                 )
                 reply=agent._run(text, on_text).strip()
                 if cancel is not None and cancel.is_set():

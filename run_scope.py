@@ -36,6 +36,8 @@ class Scope:
     revisions: int = 0
     reason: str = ""
     active_tab: object | None = None
+    fallback_approval: object | None = field(default=None, repr=False)
+    fallback_provider: str = ""
 
     def remaining(self):
         return max(0., self.started + self.budget.max_seconds - time.monotonic())

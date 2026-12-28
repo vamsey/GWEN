@@ -1,0 +1,101 @@
+system:19|Could we keep the laptop volume at 19 for this call?
+system:22|Twenty two percent on the main speakers please
+system:47|Adjust my overall sound level to forty-seven
+system:73|Bump up the volume to 73%
+system:29|For the moment set PC volume to twenty nine
+system:11|Drop the volume all the way to eleven percent
+system:66|I'd like 66 percent volume on the computer
+system:35|Put my laptop speakers on thirty five percent
+system:43|My master volume should be 43 percent
+system:82|Increase the system volume until it's at eighty-two
+system:8|Cut my computer's volume to 8
+system:56|Set the speaker volume to fifty six for me please
+system:49|Can you bring my sound back to 49%?
+system:32|Volume to thirty two please
+system:15|Turn down the system audio to 15 for now
+system:62|Let's have the volume at sixty-two percent
+system:25|Bring the laptop sound to a quarter
+system:50|Set the master sound to half volume
+system:10|I want the volume at 20 actually 10
+system:27|Make the PC volume twenty seven not seventy two
+spotify:26|Can Spotify be at 26 percent please?
+chrome:39|I'd prefer Chrome audio at thirty-nine
+spotify:45|Set the music volume in Spotify to 45
+chrome:52|Take the browser down to fifty two percent volume
+spotify:7|Lower Spotify's audio until it's at seven percent
+chrome:88|Chrome should be playing at 88% volume
+spotify:34|Make Spotify thirty four percent loud
+chrome:46|Put Chrome's mixer level at 46 percent
+spotify:53|Raise the sound for Spotify to fifty three
+chrome:31|Give Google Chrome 31% volume
+spotify:20|Scale Spotify back to twenty percent
+chrome:67|Can I have the Chrome sound set at sixty-seven?
+spotify:16|Set volume to 16 percent just for Spotify
+chrome:6|Chrome audio down to six please
+spotify:49|I need Spotify volume back on forty nine
+chrome:58|Get Chrome to 58% on the mixer
+spotify:37|Bring Spotify to 37 and leave the system alone
+chrome:28|Adjust the browser's sound to twenty-eight percent
+spotify:22|Spotify at thirty wait make that twenty two
+chrome:19|For Chrome set 90 percent volume no I meant 19
+timer:75|Start a countdown of seventy five seconds
+timer:420|Could you run a seven minute timer while I cook?
+timer:660|I could use an eleven minute timer
+timer:2700|Give me a countdown lasting 45 minutes
+timer:5400|Set a timer for an hour and a half
+timer:3601|Make a timer for one hour plus one second
+timer:125|Start counting down two minutes and five seconds
+timer:35|A timer for 35 seconds would be great
+timer:780|Let's do a thirteen minute timer
+timer:105|Start a one minute forty five second timer
+timer:21600|Can I get a six-hour countdown?
+timer:270|Put four and a half minutes on a timer
+timer:80|Please time me for eighty seconds
+timer:1800|Half an hour on the timer please
+timer:720|Set a 12 min countdown for my break
+timer:4500|Run a timer for 1 hour 15 minutes
+timer:95|I want a 95 second countdown
+timer:480|Set a timer for ten minutes actually eight minutes
+timer:330|Start a timer for 5 mins 30 secs
+timer:21|Countdown for twenty-one seconds please
+spotify:12|No sorry I wanted twelve|spotify
+system:24|Make it twenty four this time|system
+chrome:35|Change that to thirty-five instead|chrome
+spotify:mute|Actually mute it for me|spotify
+chrome:unmute|Could you unmute it now?|chrome
+spotify:down|Can you go a tiny bit quieter?|spotify
+chrome:up|Bring it up a touch|chrome
+system:18|On second thought make it 18|system
+spotify:55|Wait make that fifty-five|spotify
+chrome:33|Now go with 33 percent|chrome
+spotify:up|Just a little louder please|spotify
+chrome:down|One notch lower if you can|chrome
+system:39|Actually set that to 39|system
+spotify:15|I meant fifteen percent there|spotify
+chrome:mute|Silence it instead please|chrome
+spotify:unmute|Okay unmute it again|spotify
+system:69|Now set it to sixty nine|system
+chrome:23|Let's make that twenty three|chrome
+spotify:30|Go back to thirty percent|spotify
+system:57|No change it to 57 please|system
+chrome:open|Actually open Chrome rather than Paint
+paint:open|Sorry launch Paint instead of Spotify
+intellij:open|No start IntelliJ not Chrome
+notepad:open|Please open Notepad instead of VS Code
+spotify:open|Launch Spotify not the browser
+chrome:open|I meant start Chrome not Paint
+paint:open|Can you open Paint rather than Chrome?
+notepad:open|Actually launch Notepad not IntelliJ
+intellij:open|Start IntelliJ instead of Notepad please
+spotify:open|Sorry open Spotify instead of Paint
+clarify|Now change it to eighty six
+clarify|Turn that one down a little
+clarify|Mute it for the moment
+clarify|Set my volume to 109 percent
+clarify|Give Chrome a volume of 450%
+clarify|Set Spotify to 27 minutes of volume
+clarify|Start a timer for ninety nine hours
+clarify|Open Notepad if Paint isn't running
+clarify|Do not open Paint for me
+clarify|Launch Chrome instead of Chrome
+clarify|Set it to seventy seven please

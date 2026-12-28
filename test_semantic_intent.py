@@ -82,6 +82,16 @@ class SemanticTests(unittest.TestCase):
             self.send("set system volume to twenty")
             self.assertEqual(self.route("actually make it fifty").kind, "clarify")
 
+    def test_active_worker_can_only_skip_its_own_turn(self):
+        with patch.object(agent_tasks, "perform", return_value=(True, "fixture")):
+            self.send("put Chrome volume at 23")
+        turn = self.mem.begin_turn("Make it quieter", route_kind="brain")
+        self.assertIsNone(intent.last_control(self.mem))
+        self.assertIsNone(intent.last_control(self.mem, current_turn_id="another"))
+        self.assertEqual(intent.last_control(self.mem, current_turn_id=turn.turn_id), "chrome")
+        self.mem.cancel_turn(turn.turn_id, reason="Stopped.")
+        self.assertIsNone(intent.last_control(self.mem, current_turn_id=turn.turn_id))
+
     def test_expiry_reset_and_cancel(self):
         with patch.object(agent_tasks, "perform", return_value=(True, "fixture")):
             self.send("put Chrome volume at 23")

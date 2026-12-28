@@ -46,6 +46,24 @@ def number(raw):
     return None
 
 
+def reconcile_mixer(cmd, args):
+    """Check a loose media match against an explicit absolute or corrected amount."""
+    parts = re.split(r"\b(?:i meant|make that|actually make it)\b", cmd)
+    absolute = re.search(r"\b(?:up|down) to (.+)$", cmd)
+    if len(parts) == 1 and not absolute:
+        if len(set(re.findall(r"\b\d+\b", cmd))) > 1:
+            raise Clarify("Which single volume should I use?")
+        return args
+    raw = parts[-1] if len(parts) > 1 else absolute[1]
+    raw = re.sub(r"\s*(?:%|percent|per cent)?(?: volume)?(?: please)?[.?!]?$", "", raw.strip())
+    value = number(raw)
+    if (value is None or not 0 <= value <= 100 or raw in {"a", "an"}
+            or len(parts) > 2 or args["action"] not in {"up", "down", "set"}
+            or (len(parts) > 1 and args["action"] != "set")):
+        raise Clarify("What exact volume should I set?")
+    return {**args, "action": "set", "percent": value}
+
+
 def duration(raw):
     raw = re.sub(r"(?<=\d)-(?=[a-z])", " ", raw)
     half = re.fullmatch(r"half (?:an? )?(hour|minute)", raw)
@@ -70,10 +88,15 @@ def duration(raw):
     return seconds if 1 <= seconds <= 86400 else None
 
 
-def last_control(memory):
+def last_control(memory, *, current_turn_id=None):
     if memory is None:
         return None
     turns = memory.conversation.all_turns(include_cancelled=True)
+    # Qt begins the incoming turn before the worker collects its snapshot.
+    # Skip only that exact active turn. A cancelled or unrelated turn breaks continuity.
+    if (current_turn_id and turns and turns[-1].turn_id == current_turn_id
+            and turns[-1].status == "active"):
+        turns = turns[:-1]
     last = turns[-1] if turns else None
     if not (last and last.status == "completed" and last.completed_at and last.task_id
             and 0 <= time.time() - last.completed_at < 600):
@@ -233,6 +256,18 @@ def _single(cmd, memory):
 def resolve(cmd, memory):
     """Resolve supported clauses together or preserve the entire request for the legacy route."""
     cmd = cmd.replace("\u2019", "'")
+    correction = re.fullmatch(r"(?:actually |no |sorry |i meant )?(?:open|launch|start) (.+?) (?:not|instead of|rather than) (.+)", cmd)
+    if correction and " if " not in cmd:
+        chosen, excluded = map(_app, correction.groups())
+        if chosen == excluded:
+            raise Clarify("Which app should I open?")
+        return Intent("goal", f"ensure {chosen} is open")
+    if cmd.endswith(" instead"):
+        corrected = _fast_followup_control(cmd.removesuffix(" instead"), memory)
+        if corrected:
+            return corrected
+        if _FAST_MUTE_RE.fullmatch(cmd.removesuffix(" instead")):
+            raise Clarify("Which app or system control do you mean?")
     if cmd.startswith("play ") and re.search(r"\b(?:only if|unless|only when|provided that)\b", cmd):
         raise Clarify("I can't safely apply that playback condition. What should I play?")
     if len(cmd) > 450 or cmd.startswith(("play ", "remember ", "save routine ", "note ", "type ", "copy ", "take a note ")):

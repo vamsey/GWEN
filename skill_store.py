@@ -488,7 +488,7 @@ class SkillStore:
 
         plan = gr.validate_plan(
             {"mode": "execute", "message": f"Skill: {rec.name}", "steps": instantiated_steps},
-            " ".join(synthetic_text_parts),
+            " ".join(synthetic_text_parts), saved_skill=True,
             env_snapshot=env_snapshot,
         )
         if plan.mode != "execute":

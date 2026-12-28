@@ -1,5 +1,14 @@
 # GWEN handoff
 
+## 2026-12-28 | Phase 4.10 reasoning hardening
+
+Model interpretation now precedes loose parser matches, directional audio has a blind second check, and the active worker can recover the previous verified control. DeepSeek via OpenRouter fallback was tested with simulated responses only. See test_interpretation.py. The 101-prompt integration check injects correct proposals, so it measures wiring only.
+
+Local changes are unstaged and unpublished. Git could not create .git/index.lock because write access was denied.
+
+See [PHASE_4_10.md](PHASE_4_10.md) for scope, first-pass scores, replays and remaining acceptance. 162 focused tests passed with simulated effects. No live provider, full-suite or desktop acceptance. Keep raw predictions under ignored .runtime only. Check git status before resuming. Prioritize fresh end-to-end evaluation of unresolved controls and remaining specialized paths.
+
+
 ## 2026-12-28 | Live UX Wiring (4.9.7/4.9.8), Spotify Wake-Up Fix, LLM 429 Resilience & Live Shakedown (Antigravity)
 
 - **4.9.7 & 4.9.8 Live Chat/Router UX:**

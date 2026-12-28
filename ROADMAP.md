@@ -137,3 +137,14 @@ The [detailed checklist](PHASE_4_CHECKLIST.md) tracks 4.1 through 4.6. The earli
 - [ ] Add inspectable, editable and deletable preferences and project memory with explicit scope.
 - [ ] Resume projects from verified state and pending work. Test ambiguity, correction, expiry, deletion and restart.
 - [ ] Add scheduling, reminders and optional suggestions with quiet hours, pause, revocation, deduplication and missed-run handling.
+
+## Phase 4.10 | Autonomous reasoning hardening
+
+- [x] 4.10.1 Local intent checks and veto-only model review of proposed writes.
+- [x] 4.10.2 Evidence-based test branches and handling of missing results, denials and timeouts.
+- [x] 4.10.3 Stop fallback after dispatch and preserve interrupted work.
+- [ ] 4.10.4 Common execution and online reinterpretation for supported controls shipped. Private and specialist workflows retain dedicated paths. Live parity remains unverified.
+- [x] 4.10.5 Verified follow-ups, exclusions and numeric corrections for supported controls.
+- [x] 4.10.6 Bounded evaluation from fresh observations.
+- [x] 4.10.7 Offline benchmarks and first-pass results recorded in [PHASE_4_10.md](PHASE_4_10.md).
+- [ ] Independent end-to-end acceptance with a new externally held corpus.
