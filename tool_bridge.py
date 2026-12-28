@@ -108,7 +108,11 @@ def window_tool(name,args,approve):
     if not hit:return "I couldn't find a matching window."
     hwnd,title=hit
     import os,win32process
-    if win32process.GetWindowThreadProcessId(hwnd)[1]==os.getpid():
+    identity = win32process.GetWindowThreadProcessId(hwnd)
+    def current():
+        return ((hwnd, title) in windows._visible_windows()
+                and win32process.GetWindowThreadProcessId(hwnd) == identity)
+    if identity[1]==os.getpid():
         return "Use the GWEN menu to manage this window."
     action=args.get("action",name)
     if name=="press_keys" and args["keys"] not in SHORTCUTS:
@@ -119,7 +123,7 @@ def window_tool(name,args,approve):
             return "I need an open Notepad window and plain text."
     detail=args.get("text") or args.get("keys") or ""
     if not approve((f"{action} {detail} — {title}",)):return "Cancelled."
-    if (hwnd,title) not in windows._visible_windows():return "The window changed. Please try again."
+    if not current():return "The window changed. Please try again."
     user=ctypes.windll.user32
     if name=="close_window":
         user.PostMessageW(hwnd,0x10,0,0)
@@ -129,14 +133,14 @@ def window_tool(name,args,approve):
         was_iconic=bool(user.IsIconic(hwnd))
         user.ShowWindow(hwnd,{"minimize":6,"maximize":3,"restore":9}[action])
         time.sleep(.2)
-        if action=="restore" and was_iconic and user.IsZoomed(hwnd):
+        if action=="restore" and was_iconic and current() and user.IsZoomed(hwnd):
             user.ShowWindow(hwnd,9)
             time.sleep(.2)
         state="minimize" if user.IsIconic(hwnd) else "maximize" if user.IsZoomed(hwnd) else "restore"
-        return "Window updated." if state==action else "Window change not confirmed."
+        return "Window updated." if state==action and current() else "Window change not confirmed."
     windows._focus(hwnd)
     time.sleep(.15)
-    if user.GetForegroundWindow()!=hwnd:return "Could not verify focus. No keys sent."
+    if user.GetForegroundWindow()!=hwnd or not current():return "Could not verify focus. No keys sent."
     if action=="focus":return "Window focused."
     if action in ("snap_left","snap_right"):
         windows.send_keys("win+"+action[5:])
@@ -195,7 +199,12 @@ def run(name,args,approve,notify,request,*,model=False):
         if name in ("open_settings","open_folder","desktop_action"):
             return "Windows received the request. I couldn't verify the result."
         if name=="volume" and args.get("action")!="get":
-            return box.run(name,{"action":"get"})
+            from observation import observe
+            def read_volume():
+                return box.run(name, {"action": "get"})
+            if args.get("action") == "set":
+                return observe(read_volume, lambda reply: verified(name, args, reply)) or "Volume change unverified."
+            return read_volume()
         if name=="theme":
             import winreg
             with winreg.OpenKey(winreg.HKEY_CURRENT_USER,windows.THEME_KEY) as key:

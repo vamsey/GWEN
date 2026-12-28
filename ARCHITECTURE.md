@@ -127,3 +127,11 @@ command_router calls semantic_intent.resolve before legacy follow-ups. It conver
 goal_graph.link builds a directed acyclic graph in request order over TypedStep.preconditions. Each node carries an expected effect and an adapter check. GoalRunner reparses the locally supplied goal and checks the links, targets, arguments and outcomes before review. AgentRunner rejects forward or missing edges, cycles and plans exceeding remaining step capacity. Both sides of a condition count toward the eight-node limit.
 
 Sequential clauses depend on the previous action. Explicitly independent roots can survive ordinary failures. Recovery retries are never promoted to roots. A note joins every prior result. A verified false branch satisfies the join without claiming an action ran or recording a completed effect in memory. A missing test result cannot activate either branch. Execution stays serial. The compound coordinator also rejects conflicting absolute volumes. Specialized workflows retain their own planners.
+
+## Phase 4.9.4 structured readback
+
+observation.observe makes a bounded number of read-only probes. Cancellation is checked before and after each sample when an event is available. Probe errors propagate, and a missing match yields no evidence. A slow individual API call may outlast the polling schedule.
+
+- Browser video controls retain a per-run TabBinding after activation. Revalidate the tab ID, window ID when available, origin, URL and applicable active state around media status reads. A typed browser_click may declare an exact same-origin expected_url. Rebind only after observing that URL. A generic click, typing acknowledgement or submit click alone cannot prove the effect.
+- UI Automation uses actual selection or ValuePattern readback. A generic Invoke is unverified. Win32 checks window identity on focus and state changes. Discard a changed window observation and clear stale metadata before using its text.
+- The Windows mixer checks all targeted audio sessions. System volume checks the requested percentage. Retain the Spotify item URI check and existing WinRT session readback. No new screenshot, OCR, model or vision fallback.

@@ -170,6 +170,7 @@ class AgentTasks(unittest.TestCase):
         with patch.object(chrome_bridge,"get") as get:
             bridge=get.return_value
             tab={"id":17,"title":"YouTube","url":"https://youtube.com","active":False}
-            bridge.call.side_effect=[[tab],{},[dict(tab,active=True)],[tab],{"ok":True},{"ok":True,"paused":True}]
+            active = [dict(tab,active=True)]
+            bridge.call.side_effect=[[tab],{},active,active,{"ok":True},active,{"ok":True,"paused":True},active]
             self.assertIn("Video paused",self.run_plan("switch to youtube tab then pause youtube video"))
-            self.assertEqual(bridge.call.call_args.args[1]["tabId"],17)
+            self.assertEqual([c.args[1]["tabId"] for c in bridge.call.call_args_list if c.args[0]=="run"],[17,17])

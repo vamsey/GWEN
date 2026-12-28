@@ -84,7 +84,7 @@ class WorkflowTests(unittest.TestCase):
         step = aa.TypedStep("s", "observe_window", "notepad", "Read", risk="read",
             payload={"hwnd": 42, "process": "notepad", "title": "Sample", "artifact_key": "note"})
         ctx = {"artifacts": {}}
-        with patch.object(vision, "enumerate_windows", return_value=[(42, "Sample", "notepad")]), \
+        with patch.object(vision, "_pid_for_hwnd", return_value=7), patch.object(vision, "enumerate_windows", return_value=[(42, "Sample", "notepad")]), \
              patch.object(vision.screen_context, "observe_window", autospec=True,
                           return_value={"resolved": True, "answer": "Sample text"}):
             res = aa.AgentRunner(mode=aa.AgentMode.OBSERVE)._default_execute(step, ctx)

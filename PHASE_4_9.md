@@ -66,3 +66,10 @@ Proposed targets are 98% everyday, 95% paraphrases, 90% multi-app, 85% browser, 
 - [x] Reject missing or changed nodes, invalid arguments, cycles, conflicting volume settings, duplicate outcomes and insufficient remaining steps before execution.
 - [x] Exercise partial completion, failed recovery without replay, sensitive stops and inactive branches. All 12 test_goal_graph tests passed. Five additional mixed requests were routed and compiled without execution.
 - Scope covers one test decision with up to one app action per outcome and explicit independent clauses. Live desktop testing remains deferred.
+
+## 4.9.4 simulated acceptance
+
+- [x] Wrong tab, window move, redirect, changed PID, stale cache, wrong UIA value, mismatched audio sessions and cancellation.
+- [x] Delayed media, navigation and mixer results, wrong Spotify item, unchanged navigation and playback, and no second write while polling.
+- [x] Unverified form fill blocks a dependent submission. The pinned bridge lacks field-value readback. Live desktop acceptance remains deferred.
+- See test_observation plus the existing desktop, browser, coordinator and workflow suites. The 15 new checks use simulated effects.

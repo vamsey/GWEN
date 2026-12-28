@@ -175,22 +175,8 @@ def youtube_tab(tabs):
 
 
 def youtube_video(bridge,action,cancel):
-    tab=youtube_tab(bridge.call("tabs"))
-    if not tab:
-        return False,"YouTube isn't open in Chrome. No video was changed."
-    if cancel.is_set():
-        return False,"Stopped."
-    def media(command):
-        return bridge.call("run",{"tabId":tab["id"],"fn":"media","args":{"action":command}})
-    if not media(action).get("ok"):
-        return False,"I couldn't control a video in that YouTube tab."
-    if cancel.wait(.3):
-        return False,"Stopped."
-    state=media("status")
-    field="paused" if action in ("pause","play") else "muted"
-    if state.get("ok") and state.get(field)==(action in ("pause","mute")):
-        return True,{"pause":"Video paused.","play":"Video playing.","mute":"Video muted.","unmute":"Video unmuted."}[action]
-    return False,"I couldn't verify YouTube playback."
+    from browser_control import control_video
+    return control_video(bridge, action, cancel, youtube=True)
 
 
 def playback(client,args,cancel=None):
@@ -260,7 +246,8 @@ def run(task,box,approve,notify,cancel,progress):
             if name=="chrome_video":
                 if args.get("youtube"):
                     return youtube_video(bridge,args["action"],cancel)[1]
-                args={"action":args["action"]}
+                from browser_control import control_video
+                return control_video(bridge,args["action"],cancel)[1]
             if name=="chrome_read" and args.get("what")=="selection":
                 data=bridge.call("run",{"fn":"read","args":{"maxChars":8000}})
                 return (data.get("selection") or "No text selected.")[:1200]

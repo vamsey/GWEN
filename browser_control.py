@@ -22,6 +22,7 @@ import time
 from typing import Callable
 from urllib.parse import quote, urlsplit
 
+from observation import observe
 from tools_gwen import normalize
 
 _SENSITIVE_PAGE_RE = re.compile(
@@ -51,6 +52,7 @@ class TabBinding:
     origin: str
     url: str
     title: str
+    window_id: int | None = None
 
 
 def _origin(url: str) -> str:
@@ -67,6 +69,7 @@ def bind_tab(tab: dict) -> TabBinding:
         origin=_origin(url),
         url=url,
         title=tab.get("title") or "",
+        window_id=tab.get("windowId"),
     )
 
 
@@ -114,6 +117,8 @@ def revalidate_binding(bridge, binding: TabBinding, *, allow_same_host_path_chan
     tab = get_tab(bridge, binding.tab_id)
     if tab is None:
         raise BrowserError("The target Chrome tab was closed.")
+    if binding.window_id is not None and tab.get("windowId") != binding.window_id:
+        raise BrowserError("Target tab moved to another window.")
     current_origin = _origin(tab.get("url") or "")
     if current_origin != binding.origin:
         raise BrowserError(
@@ -126,6 +131,76 @@ def revalidate_binding(bridge, binding: TabBinding, *, allow_same_host_path_chan
             "This page appears to require login, payment, or human verification (CAPTCHA). Please complete it yourself."
         )
     return tab
+
+
+def check_target(bridge, binding, *, active=True):
+    tab = revalidate_binding(bridge, binding, allow_same_host_path_change=False)
+    if active and tab.get("active") is not True:
+        raise BrowserError("Target tab lost focus.")
+    return tab
+
+
+def activate(bridge, tab, cancel):
+    import run_scope
+    binding = bind_tab(tab)
+    if is_sensitive_page(binding.url, binding.title) or cancel.is_set():
+        return False
+    bridge.call("activate", {"tabId": binding.tab_id})
+    current = observe(lambda: check_target(bridge, binding, active=False),
+                      lambda t: t.get("active") is True, cancel)
+    scope = run_scope.current()
+    if scope:
+        scope.active_tab = binding if current else None
+    return current is not None
+
+
+def control_video(bridge, action, cancel, *, youtube=False):
+    """Perform one media command, then poll only status on that exact tab."""
+    import integrations
+    import run_scope
+    if action not in {"pause", "play", "mute", "unmute"} or cancel.is_set():
+        return False, "Stopped before playback."
+    scope = run_scope.current()
+    binding = scope.active_tab if scope else None
+    try:
+        if binding:
+            tab = check_target(bridge, binding)
+            if youtube and not integrations.youtube_tab([tab]):
+                raise BrowserError("Expected a YouTube tab.")
+        else:
+            tabs = bridge.call("tabs") or []
+            if youtube:
+                tab = integrations.youtube_tab(tabs)
+                if not tab:
+                    return False, "YouTube isn't open in Chrome. No video was changed."
+            else:
+                active = [t for t in tabs if t.get("active") is True]
+                if len(active) != 1:
+                    return False, "Select one active Chrome tab."
+                tab = active[0]
+            binding = bind_tab(tab)
+        if cancel.is_set() or is_sensitive_page(binding.url, binding.title):
+            return False, "Stopped before playback."
+        require_active = bool(tab.get("active"))
+        def media(command):
+            return bridge.call("run", {"tabId": binding.tab_id, "fn": "media",
+                                       "args": {"action": command}}) or {}
+        if media(action).get("ok") is not True:
+            return False, "Could not control this video."
+        def read():
+            check_target(bridge, binding, active=require_active)
+            state = media("status")
+            check_target(bridge, binding, active=require_active)
+            return state
+        field = "paused" if action in ("pause", "play") else "muted"
+        wanted = action in ("pause", "mute")
+        if observe(read, lambda s: s.get("ok") is True and s.get(field) is wanted, cancel):
+            return True, {"pause":"Video paused.", "play":"Video playing.",
+                          "mute":"Video muted.", "unmute":"Video unmuted."}[action]
+    except BrowserError:
+        if scope:
+            scope.active_tab = None
+    return False, "I couldn't verify video playback on the requested tab."
 
 
 def wait_tab_url(
@@ -210,9 +285,21 @@ def click_control(bridge, binding: TabBinding, label: str, *, index: int | None 
     return {"ok": True, "clicked": res["clicked"], "ambiguous": False, "count": count}
 
 
+def observe_navigation(bridge, binding, expected_url, cancel):
+    """Allow only the original URL while waiting for one exact same-origin destination."""
+    def probe():
+        tab = revalidate_binding(bridge, binding)
+        if tab.get("active") is not True or tab.get("url") not in (binding.url, expected_url):
+            raise BrowserError("Unexpected navigation or focus change.")
+        return tab
+    tab = observe(probe, lambda t: t["url"] == expected_url != binding.url, cancel,
+                  delays=(0, .1, .25, .5, 1))
+    return bind_tab(tab) if tab else None
+
+
 def fill_form(bridge, binding: TabBinding, fields: dict[str, str], cancel=None) -> dict:
-    """Fill non-sensitive fields (submit=False) and verify via readback."""
-    revalidate_binding(bridge, binding, allow_same_host_path_change=False)
+    """Keep dispatch separate from actual DOM value evidence."""
+    check_target(bridge, binding)
     results = {}
     for field_name, value in fields.items():
         if cancel is not None and cancel.is_set():
@@ -225,7 +312,7 @@ def fill_form(bridge, binding: TabBinding, fields: dict[str, str], cancel=None) 
             }
         if not isinstance(value, str) or not value.isprintable():
             return {"ok": False, "error": f"Invalid text for field '{field_name}'.", "fields": results}
-        revalidate_binding(bridge, binding, allow_same_host_path_change=False)
+        check_target(bridge, binding)
         res = bridge.call(
             "run",
             {"tabId": binding.tab_id, "fn": "type", "args": {"text": value, "field": field_name, "submit": False}},
@@ -236,8 +323,12 @@ def fill_form(bridge, binding: TabBinding, fields: dict[str, str], cancel=None) 
                 "error": res.get("reason") or f"Could not fill '{field_name}'.",
                 "fields": results,
             }
-        results[field_name] = {"typed": True, "field": res.get("field", field_name), "value": value}
-    return {"ok": True, "origin": binding.origin, "fields": results}
+        check_target(bridge, binding)
+        verified = res.get("field") == field_name and res.get("readback") == value
+        results[field_name] = {"typed": True, "field": res.get("field"), "verified": verified}
+        if not verified:
+            return {"ok": True, "verified": False, "origin": binding.origin, "fields": results}
+    return {"ok": bool(results), "verified": bool(results), "origin": binding.origin, "fields": results}
 
 
 def submit_form(
@@ -251,7 +342,7 @@ def submit_form(
     """Separately approve and submit a previously filled form, disclosing origin and values."""
     if cancel is not None and cancel.is_set():
         return {"ok": False, "error": "Stopped."}
-    revalidate_binding(bridge, binding, allow_same_host_path_change=False)
+    check_target(bridge, binding)
     changes = ", ".join(f"{k}={v}" for k, v in fields_summary.items())
     if not approve(RequiredReview("submission", [
         f"Submit form on {binding.origin} ({binding.title})",
@@ -260,14 +351,15 @@ def submit_form(
         return {"ok": False, "error": "Submission cancelled."}
     if cancel is not None and cancel.is_set():
         return {"ok": False, "error": "Stopped."}
-    revalidate_binding(bridge, binding, allow_same_host_path_change=False)
+    check_target(bridge, binding)
     res = bridge.call(
         "run",
         {"tabId": binding.tab_id, "fn": "click", "args": {"text": submit_label, "index": 0}},
     ) or {}
     if not res.get("clicked"):
         return {"ok": False, "error": f"Submit button '{submit_label}' not found."}
-    return {"ok": True, "submitted": True, "clicked": res["clicked"], "origin": binding.origin}
+    check_target(bridge, binding)
+    return {"ok": True, "verified": False, "clicked": res["clicked"], "origin": binding.origin}
 
 
 def search_and_play_first_video(
@@ -305,7 +397,7 @@ def search_and_play_first_video(
         return {"ok": False, "source": "chrome_dom", "error": "Stopped.", "tab_id": binding.tab_id}
 
     say("Selecting the first video...")
-    revalidate_binding(bridge, binding)
+    check_target(bridge, binding)
     first_word = next((w for w in query.split() if len(w) >= 3), query)
     click_res = click_control(bridge, binding, first_word, index=0)
     if not click_res.get("ok"):
@@ -341,7 +433,9 @@ def search_and_play_first_video(
             "tab_id": binding.tab_id,
         }
     watch = bind_tab(watch_tab)
-    revalidate_binding(bridge, watch, allow_same_host_path_change=False)
+    if watch.window_id != binding.window_id or watch.origin != binding.origin:
+        raise BrowserError("Video target changed during navigation.")
+    check_target(bridge, watch)
     if cancel is not None and cancel.is_set():
         return {"ok": False, "error": "Stopped."}
     if media_state.get("paused"):
@@ -349,7 +443,7 @@ def search_and_play_first_video(
         time.sleep(0.8)
         media_state = bridge.call("run", {"tabId": binding.tab_id, "fn": "media", "args": {"action": "status"}}) or {}
 
-        revalidate_binding(bridge, watch, allow_same_host_path_change=False)
+        check_target(bridge, watch)
     title = (media_state.get("title") or watch_tab.get("title") or "").strip()
     playing = bool(media_state.get("ok") and media_state.get("paused") is False)
     return {

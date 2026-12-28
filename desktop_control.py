@@ -357,6 +357,8 @@ def revalidate_scope(scope: ActionScope, *, require_foreground: bool = True) -> 
     if require_foreground and int(u.GetForegroundWindow() or 0) != scope.hwnd:
         raise ControlError("Focus changed away from the approved window. No input sent.")
 
+    if (scope.hwnd, scope.title, scope.process) not in vision.enumerate_windows():
+        raise ControlError("Target window identity changed.")
 
 def describe_action(action: DesktopAction, scope: ActionScope) -> str:
     if action.selector_label:
@@ -415,6 +417,7 @@ def execute_action(
                 if cancel.is_set():
                     return {"ok": False, "error": "Stopped."}
                 if int(u.GetForegroundWindow() or 0) == scope.hwnd:
+                    revalidate_scope(scope)
                     return {"ok": True, "source": "win32", "verified": True, "action": "focus"}
                 time.sleep(0.08)
             return {"ok": False, "source": "win32", "verified": False, "error": "Could not verify focus."}
@@ -424,9 +427,19 @@ def execute_action(
             revalidate_scope(scope, require_foreground=False)
             uia_op = action.uia_action or ("set_value" if action.action == "type_text" else "invoke")
             res = windows_agent.invoke_control(
-                scope.hwnd, action.selector_label, action.selector_role, uia_op, action.text, cancel
+                scope.hwnd, action.selector_label, action.selector_role, uia_op, action.text, cancel,
+                expected_pid=scope.pid,
             )
             # An invocation timeout may mean the control acted. Never repeat by coordinates.
+            if res.get("ok"):
+                try:
+                    revalidate_scope(scope, require_foreground=False)
+                except ControlError:
+                    return {"ok": True, "verified": False, "stale": True,
+                            "detail": "Window changed after input. Effect unverified."}
+                confirmed = ((uia_op == "set_value" and res.get("readback") == action.text)
+                             or (uia_op == "select" and res.get("selected") is True))
+                res["verified"] = confirmed and not cancel.is_set()
             return res
 
         # Coordinate/keyboard fallback requires exact foreground window & unchanged geometry.
@@ -528,10 +541,13 @@ def invoke_named_button(label, app, approve, cancel):
     result = execute_action(action, scope, approve=approve, cancel=cancel, require_approval=False)
     if not result.get("ok"):
         return result.get("error") or "Button action unverified. I did not retry."
-    if cancel.is_set() or vision._pid_for_hwnd(hwnd) != pid or (hwnd, title, process) not in vision.enumerate_windows():
+    if result.get("stale") or cancel.is_set() or vision._pid_for_hwnd(hwnd) != pid or (hwnd, title, process) not in vision.enumerate_windows():
         return "Button invoked. Window changed, so the outcome is unverified."
     after = windows_agent.inspect_window(hwnd, cancel)
-    changed = after.get("ok") and any(after.get(k) != before.get(k) for k in ("controls", "text_blocks"))
+    if cancel.is_set() or vision._pid_for_hwnd(hwnd) != pid or (hwnd, title, process) not in vision.enumerate_windows():
+        return "Button invoked. Window changed, so the outcome is unverified."
+    changed = before.get("ok") and after.get("ok") and any(
+        k in before and k in after and after[k] != before[k] for k in ("controls", "text_blocks"))
     return f"Invoked {label} in {app}. " + (
         "The window content changed." if changed else "I couldn't verify the effect. I did not retry."
     )

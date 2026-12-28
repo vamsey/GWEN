@@ -1,5 +1,6 @@
 """Small GWEN interface to UFO's Windows inspector. One worker per desktop task."""
 import ctypes
+from observation import observe
 import hashlib
 import json
 import logging
@@ -147,12 +148,13 @@ _SENSITIVE_CONTROL_RE = re.compile(
 )
 
 
-def invoke_control(hwnd, label, role, action, value="", cancel=None, timeout=10):
+def invoke_control(hwnd, label, role, action, value="", cancel=None, timeout=10, *, expected_pid=None):
     """Invoke, select, or set_value on a single non-sensitive UIA control via isolated UFO worker."""
     if cancel is not None and cancel.is_set():
         return {"ok": False, "source": "ufo_uia", "error": "Stopped."}
     payload = json.dumps({
         "hwnd": int(hwnd),
+        "expected_pid": expected_pid,
         "label": str(label),
         "role": str(role or ""),
         "action": str(action),
@@ -243,16 +245,18 @@ def _invoke_control_uia(inspector, payload_json):
         return {"ok": False, "source": "ufo_uia", "error": f"Multiple controls match '{label}'."}
 
     ctrl = matches[0]
+    if req.get("expected_pid") and win.process_id() != req["expected_pid"]:
+        return {"ok": False, "source": "ufo_uia", "error": "Window process changed."}
     if action == "invoke":
         # A failed invocation may already have taken effect. Never invoke twice.
         ctrl.invoke()
-        return {"ok": True, "source": "ufo_uia", "verified": True, "action": "invoke", "label": label}
+        return {"ok": True, "source": "ufo_uia", "verified": False, "action": "invoke", "label": label}
 
     if action == "select":
         ctrl.select()
         selected = None
         try:
-            selected = bool(ctrl.is_selected())
+            selected = observe(ctrl.is_selected, lambda x: x is True)
         except Exception:
             pass
         return {
@@ -264,22 +268,21 @@ def _invoke_control_uia(inspector, payload_json):
             "selected": selected,
         }
 
-    # set_value with immediate readback verification
+    # Only trust the value property, never a control caption.
     if not isinstance(value, str) or not value.isprintable():
         return {"ok": False, "source": "ufo_uia", "error": "Only printable text values are allowed."}
-    try:
-        ctrl.set_edit_text(value)
-    except Exception:
-        ctrl.iface_value.SetValue(value)
-    time.sleep(0.05)
-    readback = None
-    try:
-        readback = ctrl.iface_value.CurrentValue
-    except Exception:
+    # Select the setter before dispatch. A throwing setter may already have acted.
+    setter = getattr(ctrl, "set_edit_text", None)
+    if not callable(setter):
+        setter = ctrl.iface_value.SetValue
+    setter(value)
+
+    def read_value():
         try:
-            readback = ctrl.window_text()
+            return ctrl.iface_value.CurrentValue
         except Exception:
-            readback = None
+            return None
+    readback = observe(read_value, lambda x: x == value)
     verified = (readback == value) if isinstance(readback, str) else False
     return {
         "ok": verified,
@@ -454,12 +457,16 @@ def desktop_task(verb, name):
     if verb == "check":
         return f"{title} is open."
     window = found[name]
+    pid = window.process_id()
     if user.IsIconic(window.handle):
         user.ShowWindow(window.handle, 9)
     user.SetForegroundWindow(window.handle)
     for _ in range(8):
         if user.GetForegroundWindow() == window.handle:
-            return f"Switched to {title}."
+            current = windows().get(name)
+            if current and current.handle == window.handle and current.process_id() == pid:
+                return f"Switched to {title}."
+            return "Window changed during focus. The result is unverified."
         time.sleep(.1)
     return f"{title} is open, but I couldn't bring it to the front."
 

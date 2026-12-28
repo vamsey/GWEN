@@ -427,6 +427,11 @@ def validate_step(step: TypedStep, mode: AgentMode) -> None:
                 desktop_control.validate_action(action, scope)
             except desktop_control.ControlError as exc:
                 raise PlanValidationError(str(exc)) from exc
+    elif step.kind == "browser_click" and "expected_url" in step.payload:
+        url = step.payload["expected_url"]
+        if (not isinstance(url, str) or not step.target_origin or _origin(url) != step.target_origin
+                or browser_control.is_sensitive_page(url)):
+            raise PlanValidationError("Expected navigation must stay on the approved origin.")
     elif step.kind == "read_tool":
         tool_name = str(step.payload.get("tool") or "")
         if tool_name not in tool_bridge.READ:
@@ -794,13 +799,19 @@ class AgentRunner:
             if not hwnd:
                 return {"ok": False, "verified": False, "source": "ufo_uia", "detail": "No window handle bound."}
             cache = getattr(self.targets, "observations", None)
-            if not proc or vision.is_private_window(title, proc) or (hwnd, title, proc) not in vision.enumerate_windows():
+            pid = vision._pid_for_hwnd(hwnd)
+            if not pid or not proc or vision.is_private_window(title, proc) or (hwnd, title, proc) not in vision.enumerate_windows():
                 return {"ok": False, "verified": False, "detail": "Window changed or private."}
             obs = screen_context.observe_window(
                 hwnd, title, proc, payload.get("question") or "Describe this window.",
                 cache=cache, cancel=self.cancel,
             )
-            ok = bool(obs.get("resolved") and not self.cancel.is_set())
+            if (self.cancel.is_set() or vision._pid_for_hwnd(hwnd) != pid
+                    or (hwnd, title, proc) not in vision.enumerate_windows()):
+                if cache is not None:
+                    cache.clear()
+                return {"ok": False, "verified": False, "detail": "Window changed. Observation discarded."}
+            ok = bool(obs.get("resolved"))
             key = payload.get("artifact_key")
             if key and ok:
                 run_ctx["artifacts"][key] = obs["answer"]
@@ -820,11 +831,16 @@ class AgentRunner:
                 cancel=self.cancel,
                 require_approval=False,  # Mode approval handled by AgentRunner before calling executor.
             )
+            if res.get("stale") or not res.get("ok"):
+                run_ctx["windows"].pop(scope_key, None)
+                cache = getattr(self.targets, "observations", None)
+                if cache is not None:
+                    cache.clear()
             return {
                 "ok": bool(res.get("ok")),
-                "verified": bool(res.get("verified", res.get("ok"))),
+                "verified": res.get("verified") is True,
                 "source": res.get("source", "ufo_uia"),
-                "detail": res.get("detail") or res.get("error") or ("Verified." if res.get("ok") else "Action failed."),
+                "detail": res.get("detail") or res.get("error") or ("Verified." if res.get("verified") else "Effect unverified."),
                 "missing_control": "not found" in str(res.get("error") or "").lower(),
             }
 
@@ -855,6 +871,9 @@ class AgentRunner:
                     "detail": "Page requires login, payment, or human verification (CAPTCHA).",
                 }
             tab_key = payload.get("tab_key", "default")
+            if binding.url != url:
+                raise browser_control.BrowserError("Tab URL navigated away unexpectedly.")
+            browser_control.check_target(bridge, binding)
             run_ctx["tabs"][tab_key] = binding
             run_ctx["opened_tab_ids"].append(binding.tab_id)
             return {
@@ -871,6 +890,7 @@ class AgentRunner:
             if binding is None:
                 return {"ok": False, "verified": False, "source": "chrome_dom", "detail": "No bound Chrome tab."}
             data = browser_control.read_page(bridge, binding, max_chars=int(payload.get("max_chars", 4000)))
+            browser_control.check_target(bridge, binding)
             text = data.get("text", "")
             key = payload.get("artifact_key", "page_text")
             run_ctx["artifacts"][key] = text
@@ -895,13 +915,28 @@ class AgentRunner:
             binding = run_ctx["tabs"].get(payload.get("tab_key", "default"))
             if binding is None:
                 return {"ok": False, "verified": False, "source": "chrome_dom", "detail": "No bound Chrome tab."}
+            expected = payload.get("expected_url")
+            if expected and (binding.origin != step.target_origin or expected == binding.url):
+                raise browser_control.BrowserError("Invalid navigation target. No click sent.")
+            browser_control.check_target(bridge, binding)
             res = browser_control.click_control(bridge, binding, payload["label"], index=payload.get("index"))
+            if expected and res.get("ok") and not res.get("ambiguous"):
+                destination = browser_control.observe_navigation(bridge, binding, expected, self.cancel)
+                key = payload.get("tab_key", "default")
+                if destination:
+                    run_ctx["tabs"][key] = destination
+                    run_ctx["expected_urls"][key] = expected
+                    return {"ok": True, "verified": True, "source": "chrome_dom",
+                            "detail": "Expected destination verified."}
+                run_ctx["tabs"].pop(key, None)
+            else:
+                browser_control.check_target(bridge, binding)
             return {
                 "ok": bool(res.get("ok")),
-                "verified": bool(res.get("ok")) and not bool(res.get("ambiguous")),
+                "verified": False,
                 "source": "chrome_dom",
                 "missing_control": not bool(res.get("ok")) and not bool(res.get("ambiguous")),
-                "detail": f"Clicked '{res.get('clicked')}'."
+                "detail": "Click sent. Page effect unverified."
                 if res.get("ok")
                 else res.get("error", "Control not found."),
             }
@@ -914,9 +949,9 @@ class AgentRunner:
             res = browser_control.fill_form(bridge, binding, payload["fields"], cancel=self.cancel)
             return {
                 "ok": bool(res.get("ok")),
-                "verified": bool(res.get("ok")),
+                "verified": res.get("verified") is True,
                 "source": "chrome_dom",
-                "detail": f"Filled {len(res.get('fields', {}))} field(s) (not submitted)."
+                "detail": ("Field values verified." if res.get("verified") else "Field values unverified. No submission.")
                 if res.get("ok")
                 else res.get("error", "Fill failed."),
             }
@@ -936,9 +971,9 @@ class AgentRunner:
             )
             return {
                 "ok": bool(res.get("ok")),
-                "verified": bool(res.get("ok")),
+                "verified": False,
                 "source": "chrome_dom",
-                "detail": f"Submitted '{payload['submit_label']}' on {binding.origin}."
+                "detail": "Submit click sent. Receipt unverified."
                 if res.get("ok")
                 else res.get("error", "Submit failed."),
             }
@@ -1284,6 +1319,7 @@ class AgentRunner:
                 try:
                     res = execute(step, run_ctx)
                 except browser_control.BrowserError as exc:
+                    run_ctx["tabs"].pop(step.payload.get("tab_key", "default"), None)
                     msg = str(exc)
                     res = {
                         "ok": False,
@@ -1294,6 +1330,7 @@ class AgentRunner:
                         "detail": msg,
                     }
                 except desktop_control.ControlError as exc:
+                    run_ctx["windows"].pop(step.payload.get("scope_key"), None)
                     res = {"ok": False, "verified": False, "source": "win32", "detail": str(exc)}
                 except Exception as exc:
                     logging.warning("Autonomous step %s failed (%s)", step.id, type(exc).__name__)

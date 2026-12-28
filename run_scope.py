@@ -35,6 +35,7 @@ class Scope:
     steps: int = 0
     revisions: int = 0
     reason: str = ""
+    active_tab: object | None = None
 
     def remaining(self):
         return max(0., self.started + self.budget.max_seconds - time.monotonic())

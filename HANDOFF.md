@@ -1,5 +1,16 @@
 # GWEN handoff
 
+## 2026-12-28 | Phase 4.9.4 full test pass & GitHub sync (Antigravity)
+
+- Reviewed all 21 Phase 4.9.4 files from Codex (`observation.py`, `test_observation.py`, and 19 modified modules/tests/docs). Preserved all code and existing UI untouched.
+- Verified complete 25-module suite in a normal Windows terminal: **`229/229` unit tests passed** (including all `15/15` `test_observation` tests, `12/12` `test_goal_graph` tests, `12/12` `test_semantic_intent` tests, `23/23` `test_reasoning_agent` tests, and `test_dev_github` D6), plus `test_modes.py` and `checks.py`. Committed directly to `main` and synchronized with `origin/main`. Ready for 4.9.5.
+
+## 2026-12-28 | Codex Phase 4.9.4
+
+- Git staging failed with Permission denied creating .git/index.lock. All 21 paths remain unstaged, including new observation.py and test_observation.py. HEAD, remote main and merge base remain f61e292. Review, commit and push from normal Windows.
+- Began on synchronized main f61e292. Added bounded read-only polling, browser tab and window checks, explicit navigation readback, UIA and mixer verification. Acknowledgements alone leave generic browser clicks, form typing and submission unverified. Pinned engines unchanged.
+- Desktop effects simulated per owner. 15/15 new tests passed, 228/229 overall. D6 failed during the temporary remote setup push with exit 128. test_modes.py and checks.py passed offscreen. Chrome port 47815 occupied. Rerun the suite from normal Windows and verify Git synchronization before 4.9.5.
+
 ## 2026-12-28 | Phase 4.9.3 full test pass & GitHub sync (Antigravity)
 
 - Reviewed all 13 Phase 4.9.3 files from Codex (`goal_graph.py`, `test_goal_graph.py`, and 11 modified modules/docs). Preserved all code and existing UI untouched.

@@ -326,19 +326,13 @@ def perform(step,box,cancel,approve,notify):
             else:
                 tab=find_tab(tabs,args["name"])
             if tab and not cancel.is_set():
-                bridge.call("activate",{"tabId":tab["id"]})
-                if any(t["id"]==tab["id"] and t["active"] for t in bridge.call("tabs")):
+                import browser_control
+                if browser_control.activate(bridge, tab, cancel):
                     return True,"Activated "+args["name"]+" tab."
             return False,"Could not verify the requested tab."
-        if args.get("youtube"):
-            return integrations.youtube_video(bridge,args["action"],cancel)
-        def video(action):
-            return bridge.call("run",{"fn":"media","args":{"action":action}})
-        if video(args["action"]).get("ok") and not cancel.wait(.3):
-            state=video("status")
-            if state.get("ok") and state.get("paused")== (args["action"]=="pause"):
-                return True,"Video paused." if state["paused"] else "Video playing."
-        return False,"Could not verify video playback."
+        import browser_control
+        return browser_control.control_video(bridge, args["action"], cancel,
+                                             youtube=bool(args.get("youtube")))
     if name in ("recall","list_memories"):
         if not approve(["Display saved memories locally"]):
             return False,"Cancelled."

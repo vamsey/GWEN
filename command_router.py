@@ -632,7 +632,6 @@ def _dispatch(
         task, box = route.payload
         iname, iargs = task
         reply = integrations.run(task, box, approve, notify, cancel, progress)
-        targets.observed(iname, iargs, report=reply)
         low_i = (reply or "").lower()
         ok_int = bool(reply) and not any(
             m in low_i for m in (
@@ -642,6 +641,10 @@ def _dispatch(
                 "was not verified",
             )
         )
+        if iname == "chrome_video":
+            ok_int = reply in {"Video paused.", "Video playing.", "Video muted.", "Video unmuted."}
+        if ok_int and not cancel.is_set():
+            targets.observed(iname, iargs, report=reply)
         if mem is not None and not cancel.is_set():
             if iname == "remember" and ok_int:
                 try:

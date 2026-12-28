@@ -1,5 +1,9 @@
 # GWEN 0.3 for Windows 11
 
+## How GWEN checks results
+
+When an app responds slowly, GWEN can recheck the result without sending the command again. A video control stays on its selected tab, and a mixer change must match every targeted session. If a window changes identity or a requested effect cannot be confirmed, GWEN reports the uncertainty. The current Chrome bridge reports typing without returning the final field value, so a dependent form submission stops there.
+
 ## Conditional and independent goals
 
 Try "Run Maven tests then if they pass open Chrome otherwise open Notepad". GWEN runs tests once and uses the verified result to select one app. An unavailable result selects neither.

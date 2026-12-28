@@ -9,7 +9,8 @@ See the [nine-stage plan](PHASE_4_9.md). The 4.8.5 memory work and its two follo
 - [ ] Live F1 through F3 acceptance deferred by owner. D6 and Git synchronization require a writable normal Windows session.
 - [x] Implement 4.9.2 intent resolution and verify supported paraphrases, corrections and conditions in simulation.
 - [x] Implement 4.9.3 dependency graphs, independent steps and conditional branches with simulated acceptance.
-- [ ] Complete 4.9.4 through 4.9.9 against their acceptance checks.
+- [x] Implement 4.9.4 structured result checks and stale target rejection with simulated acceptance.
+- [ ] Complete 4.9.5 through 4.9.9 against their acceptance checks.
 
 
 ## Audit on 2026-12-28

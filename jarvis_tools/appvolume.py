@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+from observation import observe
 import logging
 import os
 import threading
@@ -97,12 +98,16 @@ def control(app: str, action: str, percent: int | None = None) -> tuple[bool, st
         if action in ("mute", "unmute"):
             for _, v, _ in hits:
                 v.SetMute(1 if action == "mute" else 0, None)
-            ok = bool(vol.GetMute()) == (action == "mute")
+            ok = observe(lambda: [bool(v.GetMute()) for _, v, _ in hits],
+                         lambda states: all(x == (action == "mute") for x in states)) is not None
             return ok, f"{label} {'muted' if action == 'mute' else 'unmuted'}." if ok else f"{label} didn't {action}."
         step = percent if percent is not None else 15
         target = {"set": step, "up": current + step, "down": current - step}[action]
         target = max(0, min(100, int(target)))
         for _, v, _ in hits:
             v.SetMasterVolume(target / 100, None)
-        now = round(vol.GetMasterVolume() * 100)
-        return now == target, f"{label} volume is at {now}%."
+        levels = observe(lambda: [round(v.GetMasterVolume() * 100) for _, v, _ in hits],
+                         lambda values: all(x == target for x in values))
+        if levels is None:
+            return False, f"Could not verify {target}% across all {label} audio sessions."
+        return True, f"{label} volume is at {target}%."

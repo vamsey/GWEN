@@ -65,10 +65,12 @@ class BrowserControlTests(unittest.TestCase):
             [self.tab],
             {"typed": True, "field": "project"},
             [self.tab],
+            [self.tab],
         ]
         fill = bc.fill_form(bridge, self.binding, {"project": "GWEN"}, self.stop)
         self.assertTrue(fill["ok"])
-        self.assertFalse(bridge.call.call_args.args[1]["args"]["submit"])
+        self.assertFalse(fill["verified"])
+        self.assertFalse(bridge.call.call_args_list[2].args[1]["args"]["submit"])
 
         # Deny submission -> submit click never executes
         self.approve.return_value = False
@@ -115,8 +117,8 @@ class BrowserControlTests(unittest.TestCase):
         from jarvis import chrome_bridge
         bridge = Mock()
         bridge.connected = True
-        search_tab = {"id": 99, "url": "https://www.youtube.com/results?search_query=spring+boot+tutorials", "title": "YouTube"}
-        watch_tab = {"id": 99, "url": "https://www.youtube.com/watch?v=abc123", "title": "Spring Boot Tutorial"}
+        search_tab = {"id": 99, "active": True, "url": "https://www.youtube.com/results?search_query=spring+boot+tutorials", "title": "YouTube"}
+        watch_tab = {"id": 99, "active": True, "url": "https://www.youtube.com/watch?v=abc123", "title": "Spring Boot Tutorial"}
         bridge.call.side_effect = [
             search_tab,                                       # open
             [search_tab],                                     # revalidate before click
