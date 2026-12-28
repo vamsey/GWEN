@@ -1,5 +1,17 @@
 # GWEN handoff
 
+## 2026-12-28 | Phase 4.9.4.5 LLM-First General Reasoning Core COMPLETE (Antigravity)
+
+- Completed all remaining Phase 4.9.4.5 upgrades in [general_reasoner.py](general_reasoner.py) and [test_general_reasoner.py](test_general_reasoner.py) (15 tests):
+  1. **Safe Read-Only Live Environment Snapshot (`collect_environment_snapshot`):** Supplies strictly allowlisted metadata (`execution_mode`, `running_apps`, `active_audio_apps` mixer levels/playing state, `system_volume`, `saved_project` basename + build tool, allowlisted `preferred_ide`, and `recent_control`) with zero screenshots, zero raw window titles, zero URLs, zero full host paths, and zero private personal facts.
+  2. **Relative Volume (`up`/`down`, delta `5..35`) & Snapshot-Grounded Safety Guard:** Supports natural adjustments (*"a bit quieter"*, *"tone that down"*, *"less distracting"*) with real readback verification, allows snapshot-verified downward `set` reductions below current level, caps vague relative increases at `85%`, and still clarifies vague unbounded increases (*"make it way louder"*).
+  3. **True Observe → Evaluate → Next-Action Loop (`evaluate_progress`):** Safe non-local-only read/probe steps (`probe_for_next=True` / `needs_eval=True`) feed verified results back to the LLM to decide `done` / `continue` / `clarify` within the 8-step / 2-revision cap without ever replaying completed writes or sending `local_only_output` to cloud.
+  4. **Removed Keyword Blind Spot (`should_reason`):** Completely implicit situational requests (*"Bro, I can't hear what my professor is saying"*, *"I need to concentrate on coding"*) now reach the LLM-First Reasoning Core when online while trivial greetings and pure Q&A still stream directly via `Brain.answer()`.
+- **Live Non-Destructive Groq GPT-OSS 120B Verification (`17/17` total, zero OS actions executed):**
+  - **5/5 implicit situational prompts** (zero regex patterns): `"Bro, I can't hear what my professor is saying because of the music."` (`1.10s` → `app_volume(spotify, down, 20)`), `"Bro, I need to concentrate on coding. The music is too loud, and I want to continue working on yesterday's Spring Boot project."` (`1.32s` → `app_volume(spotify, down, 20)` + `dev_project(open_intellij)`), `"Keep the music playing, but make it less distracting."` (`1.13s`), `"Can you tone that down a bit?"` (`1.11s`), `"Make Spotify a little quieter."` (`0.81s`).
+  - Plus earlier **12/12** unfamiliar multi-app paraphrases, conditional test DAG, contextual follow-up (`"Actually mute it"`), clarification, pure chat, and local `HARD_BLOCK`.
+- **Full 26-module suite (normal Windows terminal):** `244/244` passed (including `15/15` `test_general_reasoner` and `D6`), plus `test_modes.py` and `checks.py`. Ready for **4.9.5**.
+
 ## 2026-12-28 | True General Reasoning Agent (`general_reasoner.py`, Antigravity)
 
 - Added [general_reasoner.py](general_reasoner.py) and [test_general_reasoner.py](test_general_reasoner.py) (12 tests) and wired them into [command_router.py](command_router.py) (`kind == "brain"` actionable/follow-up fallback) and [reasoning_agent.py](reasoning_agent.py) (unfamiliar compound fallback) while preserving 100% of deterministic fast-paths, offline mode, and Phase 4.9.1–4.9.4 invariants.

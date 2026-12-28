@@ -135,8 +135,13 @@ class GeneralReasonerExecutionTests(unittest.TestCase):
     def test_should_reason_gate(self):
         self.assertFalse(gr.should_reason("What is the capital of France?", self.mem))
         self.assertFalse(gr.should_reason("Explain Java interfaces", self.mem))
+        self.assertFalse(gr.should_reason("hi", self.mem))
+        self.assertFalse(gr.should_reason("thanks!", self.mem))
         self.assertTrue(gr.should_reason("Spotify is way too loud, drop it to a quarter and open Chrome", self.mem))
         self.assertTrue(gr.should_reason("Could you pause the music and switch to dark mode?", self.mem))
+        # Completely implicit situational requests with zero tool/app keywords MUST reach the LLM reasoner!
+        self.assertTrue(gr.should_reason("Bro, I can't hear what my professor is saying", self.mem))
+        self.assertTrue(gr.should_reason("I need to concentrate right now, this is distracting", self.mem))
         with patch.dict(os.environ, {"GWEN_PROVIDER": "local"}, clear=False):
             with patch.object(gr.planner, "session_key", None):
                 self.assertFalse(gr.should_reason("Spotify is way too loud, drop it to 25", self.mem))
@@ -303,6 +308,83 @@ class GeneralReasonerExecutionTests(unittest.TestCase):
         self.assertEqual(out.status, TaskStatus.COMPLETED)
         self.assertIn("25%", out.reply)
         self.assertIn("Dark mode", out.reply)
+
+    def test_snapshot_grounded_downward_volume_and_relative_cap(self):
+        snap = {"active_audio_apps": {"spotify": {"volume": 80, "muted": False, "playing": True}}, "system_volume": 75}
+        # Downward implicit request grounded against live snapshot (80% -> 30%) is allowed!
+        p_down = gr.validate_plan(
+            {"mode": "execute", "steps": [{"id": "s1", "tool": "app_volume", "args": {"app": "spotify", "action": "set", "percent": 30}}]},
+            "Bro, I can't hear what my professor is saying because the music is too loud",
+            env_snapshot=snap,
+        )
+        self.assertEqual(p_down.mode, "execute")
+        self.assertEqual(p_down.steps[0].args["percent"], 30)
+
+        # Relative app_volume down/up actions validate cleanly within 5..35 delta
+        p_rel = gr.validate_plan(
+            {"mode": "execute", "steps": [{"id": "s1", "tool": "app_volume", "args": {"app": "spotify", "action": "down", "percent": 20}}]},
+            "Make Spotify a little quieter",
+            env_snapshot=snap,
+        )
+        self.assertEqual(p_rel.mode, "execute")
+        self.assertEqual(p_rel.steps[0].args, {"app": "spotify", "action": "down", "percent": 20})
+
+        # Vague relative system_volume UP caps safely at 85% (never blasts 100%)
+        step_up = gr.TypedAction(id="s1", tool="system_volume", args={"action": "up", "percent": 20}, label="Raise system volume")
+        with patch.object(gr.tool_bridge, "run", side_effect=["Volume is 75%.", "Volume is 85%."]) as mock_run, \
+             patch.object(gr.tool_bridge, "verified", return_value=True):
+            ok, rep = gr.execute_step(step_up, None, self.cancel, self.approve, self.notify, self.progress)
+        self.assertTrue(ok)
+        self.assertIn("85%", rep)
+        self.assertEqual(mock_run.call_args_list[1].args[1], {"action": "set", "percent": 85})
+
+    @patch("requests.post")
+    def test_observe_evaluate_continue_loop_executes_followup_action(self, mock_post):
+        # Step 1 probes Spotify volume (read-only, non-local-only, probe_for_next=True)
+        # LLM observes "Spotify is at 80%." -> decides status="continue" with set 45%
+        mock_post.return_value = _mock_cloud_response({
+            "status": "continue",
+            "message": "Lowering Spotify to 45%.",
+            "steps": [{"id": "e1", "tool": "app_volume", "args": {"app": "spotify", "action": "set", "percent": 45}}],
+        })
+        plan = gr.validate_plan(
+            {
+                "mode": "execute",
+                "needs_eval": True,
+                "steps": [{"id": "s1", "tool": "app_volume", "args": {"app": "spotify", "action": "get"}, "probe_for_next": True}],
+            },
+            "Keep the music playing, just make it less distracting",
+            env_snapshot={"active_audio_apps": {"spotify": {"volume": 80, "muted": False, "playing": True}}},
+        )
+        ran = []
+        def fake_exec(step, *args, **kwargs):
+            ran.append((step.tool, step.args))
+            if step.args["action"] == "get":
+                return True, "Spotify is at 80%."
+            return True, "Spotify volume is at 45%."
+
+        with patch.object(gr, "collect_environment_snapshot", return_value={"active_audio_apps": {"spotify": {"volume": 80, "muted": False, "playing": True}}}), \
+             patch.object(gr, "execute_step", side_effect=fake_exec):
+            out = gr.reason_and_execute(
+                "Keep the music playing, just make it less distracting",
+                cancel=self.cancel, progress=self.progress, approve=self.approve,
+                notify=self.notify, targets=self.targets, memory=self.mem, plan=plan,
+            )
+        self.assertEqual(out.status, TaskStatus.COMPLETED)
+        self.assertEqual(ran, [
+            ("app_volume", {"app": "spotify", "action": "get"}),
+            ("app_volume", {"app": "spotify", "action": "set", "percent": 45}),
+        ])
+        mock_post.assert_called_once()
+
+    def test_environment_snapshot_privacy_never_leaks_paths_or_secrets(self):
+        self.mem.remember("I prefer IntelliJ for Java projects", permanent=True, source="user_explicit")
+        self.mem.remember("My favorite color is secret_indigo_999", permanent=True, source="user_explicit")
+        snap = gr.collect_environment_snapshot(memory=self.mem, box=None)
+        serialized = json.dumps(snap)
+        self.assertEqual(snap.get("preferred_ide"), "intellij")
+        self.assertNotIn("secret_indigo_999", serialized)
+        self.assertNotIn("C:\\", serialized)
 
 
 if __name__ == "__main__":

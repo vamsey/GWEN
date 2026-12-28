@@ -74,7 +74,9 @@ Proposed targets are 98% everyday, 95% paraphrases, 90% multi-app, 85% browser, 
 - [x] Unverified form fill blocks a dependent submission. The pinned bridge lacks field-value readback. Live desktop acceptance remains deferred.
 - See test_observation plus the existing desktop, browser, coordinator and workflow suites. The 15 new checks use simulated effects.
 
-## General Reasoning Upgrade (`general_reasoner.py`, Antigravity)
+## Phase 4.9.4.5 — LLM-First General Reasoning Core (`general_reasoner.py`, Antigravity)
 
 - [x] Added LLM-backed typed semantic planner & bounded replanning loop over 19 allowlisted capabilities behind strict local validation (`general_reasoner.py`, `test_general_reasoner.py`), wired into `command_router` and `reasoning_agent` without slowing down exact local shortcuts or pure Q&A chat.
-- [x] Verified `12/12` simulated unit tests (validation, DAG/conditions, OBSERVE mode, privacy boundary, prerequisite recovery, independent preservation, follow-up chaining) and `12/12` non-destructive live Groq GPT-OSS 120B plan-proposal cases across unfamiliar paraphrases, conditional dev workflows, contextual follow-ups, clarifications, pure chat, and restricted actions.
+- [x] Added safe read-only live environment snapshot (`collect_environment_snapshot`: `execution_mode`, allowlisted `running_apps`, `active_audio_apps` mixer levels, `system_volume`, project basename, allowlisted `preferred_ide`, `recent_control`; zero screenshots/titles/paths/private facts).
+- [x] Added relative volume controls (`up`/`down`, delta `5..35`, `85%` relative-up cap), snapshot-grounded downward safety guard, true Observe → Evaluate → Next-Action loop (`evaluate_progress`, strictly excluding `local_only_output`), and removed the keyword blind spot for implicit situational requests.
+- [x] Verified `15/15` simulated unit tests (validation, DAG/conditions, OBSERVE mode, privacy boundary, live snapshot, relative volume caps, observe-evaluate loop, prerequisite recovery, independent preservation, follow-up chaining) and `17/17` non-destructive live Groq GPT-OSS 120B plan-proposal cases (`12/12` paraphrases/conditionals/guards + `5/5` completely implicit situational prompts).
