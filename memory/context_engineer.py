@@ -456,8 +456,24 @@ class ContextEngineer:
                     stale_count += 1
                     continue
                 src = str(entry.get("source", ""))
-                if is_cloud and src in ("vision", "winrt_ocr", "ufo_uia", "chrome_dom", "raw_screen"):
-                    # Keep raw screen/DOM observations strictly local; expose opaque status only
+                if is_cloud and (
+                    task.local_only
+                    or bool(entry.get("untrusted"))
+                    or src in (
+                        "vision",
+                        "winrt_ocr",
+                        "ufo_uia",
+                        "chrome_dom",
+                        "browser",
+                        "raw_screen",
+                        "clipboard",
+                        "file",
+                        "memory",
+                        "git_diff",
+                        "build_log",
+                    )
+                ):
+                    # Keep local-only, untrusted, and raw screen/DOM/file observations strictly local on cloud
                     obs.append(f"local_observation_available(source={src}, verified={bool(entry.get('verified'))})")
                 elif entry.get("verified"):
                     summary = _cloud_opaque(str(entry.get("summary", "")), is_cloud=is_cloud, max_chars=120)

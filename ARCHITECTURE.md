@@ -151,3 +151,11 @@ When an online cloud provider is active and an unfamiliar, implicit, conversatio
 ## Phase 4.9.7 | Local parameterized procedural skills (`skill_store.py`)
 
 `skill_store.SkillStore` persists parameterized multi-step tool sequences learned strictly from verified traces into Windows DPAPI-encrypted storage (`.runtime/skills.dpapi`, zero plaintext on disk, zero learned executable code). Every `instantiate_skill()` call revalidates existence, non-revocation, `SKILL_SCHEMA_VERSION`, current adapter version fingerprints, expected target bindings, parameter bounds, malicious/prompt-injection/secret payloads, `OBSERVE` mode, and `general_reasoner.validate_plan()` before execution.
+
+## Phase 4.9.8 | Encrypted checkpoints & explicit resume (`checkpoint_store.py`)
+
+`checkpoint_store.CheckpointStore` persists mid-run execution state to DPAPI-encrypted local storage (`.runtime/checkpoints.dpapi`) before/after every step in `general_reasoner.reason_and_execute()`. `prepare_resume()` and `general_reasoner.resume_checkpoint()` enforce checkpoint expiry, current adapter versions, `expected_targets` drift checks, `OBSERVE` mode refusal, non-resetting original budgets (`max_steps=8`, `max_revisions=2`, elapsed deadline), quarantine of any interrupted `in_flight_step` write into `uncertain_write_sigs` (zero replay), duplicate-write stripping, and mandatory explicit user approval before resuming remaining steps.
+
+## Phase 4.9.9 | Repeatable evaluation protocol (`benchmark_phase49.py`, `PHASE_4_9_EVAL.md`)
+
+`benchmark_phase49.py` runs a 120-scenario held-out evaluation suite (`3x` everyday repeats = 168 simulated executions) plus an optional 16-scenario live non-destructive `--live-llm` suite comparing Phase 4.8.5 Baseline vs. Phase 4.9 Full Stack via independent postcondition checks on disposable `SimulatedEnvironment` fixtures, tracking false successes, unauthorized effects, private disclosures, latency, tokens, human interventions, skipped actions, and separated simulated/live/unsupported counts. See [PHASE_4_9_EVAL.md](PHASE_4_9_EVAL.md).

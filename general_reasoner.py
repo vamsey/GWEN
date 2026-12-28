@@ -1294,6 +1294,39 @@ def _step_memory_kind(step: TypedAction) -> str:
     return step.tool
 
 
+def _serialize_step(step: TypedAction) -> dict[str, Any]:
+    return {
+        "id": step.id,
+        "tool": step.tool,
+        "args": dict(step.args),
+        "label": step.label,
+        "depends_on": list(step.depends_on),
+        "condition": step.condition,
+        "independent": step.independent,
+        "read_only": step.read_only,
+        "local_only_output": step.local_only_output,
+        "probe_for_next": step.probe_for_next,
+    }
+
+
+def _deserialize_step(data: dict[str, Any]) -> TypedAction:
+    tool = str(data["tool"])
+    spec = TOOL_SPECS[tool]
+    args = spec.validator(dict(data.get("args") or {}))
+    return TypedAction(
+        id=str(data["id"]),
+        tool=tool,
+        args=args,
+        label=str(data.get("label") or spec.label_fn(args)),
+        depends_on=tuple(str(d) for d in (data.get("depends_on") or ())),
+        condition=str(data.get("condition") or "always"),
+        independent=bool(data.get("independent", False)),
+        read_only=_step_is_read_only(tool, args),
+        local_only_output=spec.local_only_output,
+        probe_for_next=bool(data.get("probe_for_next", False)),
+    )
+
+
 def reason_and_execute(
     text: str,
     *,
@@ -1306,8 +1339,11 @@ def reason_and_execute(
     task_id: str | None = None,
     turn_id: str | None = None,
     plan: ReasonedPlan | None = None,
+    checkpoint_store=None,
+    expected_targets: dict[str, str] | None = None,
+    _resume_pkg=None,
 ) -> reasoning_agent.Outcome | None:
-    """Run the full LLM-backed General Reasoning loop.
+    """Run the full LLM-backed General Reasoning loop (with optional DPAPI checkpointing & explicit resume).
 
     Returns:
       - `None` when the LLM determines the request is pure conversation (`mode == "chat"`),
@@ -1316,12 +1352,42 @@ def reason_and_execute(
     """
     scope = run_scope.current()
     mem = memory or getattr(targets, "memory", None)
-    deadline = time.monotonic() + 120
-    max_steps = min(MAX_STEPS, scope.budget.max_steps) if scope else MAX_STEPS
-    max_revisions = min(MAX_REVISIONS, scope.budget.max_revisions) if scope else MAX_REVISIONS
+    run_started = time.monotonic()
+    if _resume_pkg is not None:
+        ckpt_rec = _resume_pkg.checkpoint
+        max_steps = ckpt_rec.max_steps
+        max_revisions = ckpt_rec.max_revisions
+        prior_elapsed = ckpt_rec.elapsed_seconds
+        deadline = run_started + max(0.5, _resume_pkg.remaining_seconds)
+    else:
+        prior_elapsed = 0.0
+        max_steps = min(MAX_STEPS, scope.budget.max_steps) if scope else MAX_STEPS
+        max_revisions = min(MAX_REVISIONS, scope.budget.max_revisions) if scope else MAX_REVISIONS
+        deadline = run_started + (scope.budget.max_seconds if scope else 120.0)
     owned_task = False
+    ckpt_id: str | None = _resume_pkg.checkpoint.checkpoint_id if _resume_pkg is not None else None
+
+    def _elapsed_total() -> float:
+        return prior_elapsed + (time.monotonic() - run_started)
 
     def _finish_outcome(outcome: reasoning_agent.Outcome) -> reasoning_agent.Outcome:
+        if checkpoint_store is not None and ckpt_id:
+            try:
+                st_map = {
+                    TaskStatus.COMPLETED: "completed",
+                    TaskStatus.CANCELLED: "cancelled",
+                    TaskStatus.PARTIAL: "paused",
+                    TaskStatus.WAITING_FOR_USER: "paused",
+                    TaskStatus.FAILED: "failed",
+                }
+                checkpoint_store.save_state(
+                    ckpt_id,
+                    status=st_map.get(outcome.status, "failed"),
+                    in_flight_step=None,
+                    elapsed_seconds=_elapsed_total(),
+                )
+            except Exception:
+                pass
         if mem is not None and owned_task and task_id:
             mem.update_task(
                 task_id,
@@ -1353,25 +1419,52 @@ def reason_and_execute(
 
         box = tool_bridge.registry()
         env_snapshot = collect_environment_snapshot(memory=mem, box=box)
-        if plan is None:
-            progress("Reasoning through request...")
-            plan = propose_plan(text, memory=mem, cancel=cancel, box=box, env_snapshot=env_snapshot)
 
-        if plan.mode == "chat":
-            return None
-        if plan.mode == "clarify":
-            return reasoning_agent.Outcome(plan.message, TaskStatus.WAITING_FOR_USER)
-        if plan.mode == "unsupported":
-            return reasoning_agent.Outcome(plan.message, TaskStatus.FAILED)
+        if _resume_pkg is not None:
+            ckpt_rec = _resume_pkg.checkpoint
+            pending: list[TypedAction] = [_deserialize_step(d) for d in _resume_pkg.remaining_steps]
+            reports: list[str] = list(ckpt_rec.reports)
+            if _resume_pkg.skipped_interrupted_label:
+                reports.append(f"Skipped interrupted unverified write: {_resume_pkg.skipped_interrupted_label}.")
+            completed: list[TypedAction] = [_deserialize_step(d) for d in ckpt_rec.completed_steps]
+            step_status_by_id: dict[str, bool] = dict(ckpt_rec.step_status_by_id)
+            completed_write_sigs: set[str] = set(_resume_pkg.completed_write_sigs)
+            uncertain_write_sigs: set[str] = set(_resume_pkg.uncertain_write_sigs)
+            attempted_prereqs: set[str] = set(_resume_pkg.attempted_prereqs)
+            attempted = ckpt_rec.attempted_count
+            revisions = ckpt_rec.revisions_used
+            incomplete = bool(_resume_pkg.skipped_interrupted_label or uncertain_write_sigs)
+            plan = ReasonedPlan(mode="execute", steps=tuple(pending))
+        else:
+            if plan is None:
+                progress("Reasoning through request...")
+                plan = propose_plan(text, memory=mem, cancel=cancel, box=box, env_snapshot=env_snapshot)
 
-        pending: list[TypedAction] = list(plan.steps)
-        if len(pending) + (scope.steps if scope else 0) > max_steps:
-            return reasoning_agent.Outcome("Action limit exceeded. No steps ran.", TaskStatus.FAILED)
+            if plan.mode == "chat":
+                return None
+            if plan.mode == "clarify":
+                return reasoning_agent.Outcome(plan.message, TaskStatus.WAITING_FOR_USER)
+            if plan.mode == "unsupported":
+                return reasoning_agent.Outcome(plan.message, TaskStatus.FAILED)
 
-        # Preserve direct-execution owner preference (approval gate is controlled by safety_guard / caller)
-        if any(not s.read_only for s in pending):
-            if stopped() or not approve([s.label for s in pending]):
-                return reasoning_agent.Outcome("Cancelled. No steps ran.", TaskStatus.CANCELLED)
+            pending = list(plan.steps)
+            if len(pending) + (scope.steps if scope else 0) > max_steps:
+                return reasoning_agent.Outcome("Action limit exceeded. No steps ran.", TaskStatus.FAILED)
+
+            # Preserve direct-execution owner preference (approval gate is controlled by safety_guard / caller)
+            if any(not s.read_only for s in pending):
+                if stopped() or not approve([s.label for s in pending]):
+                    return reasoning_agent.Outcome("Cancelled. No steps ran.", TaskStatus.CANCELLED)
+
+            reports = []
+            completed = []
+            step_status_by_id = {}
+            completed_write_sigs = set()
+            uncertain_write_sigs = set()
+            attempted_prereqs = set()
+            attempted = 0
+            revisions = 0
+            incomplete = False
 
         if mem is not None and task_id is None:
             t_rec = mem.start_task(
@@ -1385,19 +1478,54 @@ def reason_and_execute(
             owned_task = True
             mem.update_task(task_id, status=TaskStatus.RUNNING, local_only=True)
 
-        reports: list[str] = []
-        completed: list[TypedAction] = []
+        if checkpoint_store is not None and ckpt_id is None:
+            ckpt = checkpoint_store.create(
+                user_text=text,
+                pending_steps=[_serialize_step(s) for s in pending],
+                task_id=task_id or "",
+                max_steps=max_steps,
+                max_revisions=max_revisions,
+                max_seconds=max(1.0, deadline - run_started),
+                expected_targets=expected_targets,
+            )
+            ckpt_id = ckpt.checkpoint_id
+        elif checkpoint_store is not None and ckpt_id is not None:
+            checkpoint_store.save_state(
+                ckpt_id,
+                status="in_progress",
+                pause_reason="",
+                in_flight_step=None,
+                pending_steps=[_serialize_step(s) for s in pending],
+                completed_write_sigs=completed_write_sigs,
+                uncertain_write_sigs=uncertain_write_sigs,
+            )
+
         safe_observations: list[dict[str, Any]] = []
-        step_status_by_id: dict[str, bool] = {}
         completed_sigs: set[tuple[str, str]] = set()
-        completed_write_sigs: set[str] = set()
-        uncertain_write_sigs: set[str] = set()
-        attempted_prereqs: set[str] = set()
+        for cs in completed:
+            if cs.tool == "desktop_app" and cs.args.get("app"):
+                completed_sigs.add(("desktop_app", f"{cs.args['action']}:{cs.args['app']}"))
         history_records: list[StepRecord] = []
-        attempted = 0
-        revisions = 0
         eval_rounds = 0
-        incomplete = False
+
+        def _save_ckpt(*, in_flight: TypedAction | None = None, status: str = "in_progress", reason: str = "") -> None:
+            if checkpoint_store is not None and ckpt_id:
+                checkpoint_store.save_state(
+                    ckpt_id,
+                    status=status,
+                    pause_reason=reason,
+                    completed_steps=[_serialize_step(s) for s in completed],
+                    in_flight_step=_serialize_step(in_flight) if in_flight is not None else None,
+                    pending_steps=[_serialize_step(s) for s in pending],
+                    step_status_by_id=step_status_by_id,
+                    completed_write_sigs=completed_write_sigs,
+                    uncertain_write_sigs=uncertain_write_sigs,
+                    attempted_prereqs=attempted_prereqs,
+                    reports=reports,
+                    attempted_count=attempted,
+                    revisions_used=revisions,
+                    elapsed_seconds=_elapsed_total(),
+                )
 
         def sync_plan(rem: list[TypedAction]) -> None:
             if mem and task_id:
@@ -1412,6 +1540,7 @@ def reason_and_execute(
         while pending:
             if stopped():
                 reports.append("Stopped." if time.monotonic() < deadline else "Task timed out.")
+                _save_ckpt(in_flight=None, status="cancelled", reason="cancellation")
                 return _finish_outcome(reasoning_agent.Outcome(
                     "\n".join(reports),
                     TaskStatus.PARTIAL if completed else TaskStatus.CANCELLED,
@@ -1443,15 +1572,26 @@ def reason_and_execute(
                 reports.append(f"Stopped before {step.label} (Observe mode allows inspection only).")
                 break
 
+            # Strict duplicate/uncertain write guard even inside resumed loops
+            sig_now = failure_recovery.step_signature(step.tool, step.args, step.label)
+            if not step.read_only and (sig_now in completed_write_sigs or sig_now in uncertain_write_sigs):
+                continue
+
             attempted += 1
             progress(f"{attempted}/{attempted + len(pending)}  {step.label}")
             run_scope.action()
             if stopped():
+                pending.insert(0, step)
+                attempted -= 1
                 reports.append("Stopped.")
+                _save_ckpt(in_flight=None, status="cancelled", reason="cancellation")
                 return _finish_outcome(reasoning_agent.Outcome(
                     "\n".join(reports),
                     TaskStatus.PARTIAL if completed else TaskStatus.CANCELLED,
                 ))
+
+            # Persist in-flight step BEFORE dispatching side effects (protects against crash/lock!)
+            _save_ckpt(in_flight=step, status="in_progress")
 
             step_exc: BaseException | None = None
             try:
@@ -1469,7 +1609,10 @@ def reason_and_execute(
                     ok, report = False, f"Could not verify {step.label}."
 
             if stopped():
+                if not step.read_only:
+                    uncertain_write_sigs.add(sig_now)
                 reports.append("Stopped. Last action unverified.")
+                _save_ckpt(in_flight=None, status="cancelled", reason="cancellation")
                 return _finish_outcome(reasoning_agent.Outcome(
                     "\n".join(reports),
                     TaskStatus.PARTIAL if completed else TaskStatus.CANCELLED,
@@ -1500,10 +1643,11 @@ def reason_and_execute(
             if ok:
                 completed.append(step)
                 if not step.read_only:
-                    completed_write_sigs.add(failure_recovery.step_signature(step.tool, step.args, step.label))
+                    completed_write_sigs.add(sig_now)
                 if step.tool == "desktop_app" and step.args.get("app"):
                     completed_sigs.add(("desktop_app", f"{step.args['action']}:{step.args['app']}"))
                 _observe_target(targets, step, report)
+                _save_ckpt(in_flight=None, status="in_progress")
                 # Track ONLY non-local-only safe readback observations for the Observe->Evaluate loop
                 if step.read_only and not step.local_only_output:
                     safe_observations.append({"tool": step.tool, "args": step.args, "result": report[:220]})
@@ -1525,6 +1669,7 @@ def reason_and_execute(
                             if next_steps and (not any(not ns.read_only for ns in next_steps) or approve([ns.label for ns in next_steps])):
                                 pending = list(next_steps) + pending
                                 sync_plan(pending)
+                                _save_ckpt(in_flight=None, status="in_progress")
                 continue
 
             # Failure handling: check if an explicit on_fail branch handles this step cleanly
@@ -1532,14 +1677,15 @@ def reason_and_execute(
                 s.condition == "on_fail" and step.id in s.depends_on for s in pending
             )
             if has_on_fail_handler:
-                # Expected failure branch (e.g., "run tests and if they fail open IntelliJ")
+                _save_ckpt(in_flight=None, status="in_progress")
                 continue
 
             incomplete = True
             assessment = _classify_failure(step, report, exc=step_exc)
-            failed_sig = failure_recovery.step_signature(step.tool, step.args, step.label)
+            failed_sig = sig_now
             if assessment.write_outcome_uncertain and not step.read_only:
                 uncertain_write_sigs.add(failed_sig)
+            _save_ckpt(in_flight=None, status="in_progress")
 
             if mem and task_id:
                 mem.record_observation(
@@ -1569,6 +1715,7 @@ def reason_and_execute(
                     pending = [prereq, step] + pending
                     reports.append("Attempting safe prerequisite recovery.")
                     sync_plan(pending)
+                    _save_ckpt(in_flight=None, status="in_progress")
                     continue
 
             # 2) Resource-aware independent step preservation (never replay uncertain/failed writes!)
@@ -1591,6 +1738,7 @@ def reason_and_execute(
                     reports.append(f"Skipping dependent steps ({assessment.category.value}); continuing independent actions.")
                     pending = independent_left
                     sync_plan(pending)
+                    _save_ckpt(in_flight=None, status="in_progress")
                     continue
 
             # 3) Bounded LLM replan for remaining unexecuted steps (strictly filtered against uncertain writes!)
@@ -1615,6 +1763,7 @@ def reason_and_execute(
                         pending = revised
                         reports.append("Continuing with revised plan.")
                         sync_plan(pending)
+                        _save_ckpt(in_flight=None, status="in_progress")
                         continue
 
             # If all remaining steps are strictly independent, continue them naturally; otherwise stop cleanly
@@ -1637,3 +1786,43 @@ def reason_and_execute(
     except Exception as exc:
         logging.warning("General reasoner fell back (%s)", type(exc).__name__)
         return None
+
+
+def resume_checkpoint(
+    checkpoint_id: str,
+    *,
+    checkpoint_store,
+    cancel,
+    progress: Callable[[str], None],
+    approve: Callable[[list[str]], bool],
+    notify: Callable[[str], None],
+    targets=None,
+    memory=None,
+    current_targets: dict[str, str] | None = None,
+    current_adapter_versions: dict[str, str] | None = None,
+) -> reasoning_agent.Outcome:
+    """Explicitly resume an encrypted checkpoint after full revalidation & user approval."""
+    import checkpoint_store as cs
+    try:
+        pkg = checkpoint_store.prepare_resume(
+            checkpoint_id,
+            approve=approve,
+            current_targets=current_targets,
+            current_adapter_versions=current_adapter_versions,
+        )
+    except cs.CheckpointError as exc:
+        return reasoning_agent.Outcome(str(exc), TaskStatus.FAILED)
+
+    out = reason_and_execute(
+        pkg.checkpoint.user_text,
+        cancel=cancel,
+        progress=progress,
+        approve=approve,
+        notify=notify,
+        targets=targets,
+        memory=memory,
+        task_id=pkg.checkpoint.task_id or None,
+        checkpoint_store=checkpoint_store,
+        _resume_pkg=pkg,
+    )
+    return out or reasoning_agent.Outcome("Could not resume checkpoint.", TaskStatus.FAILED)

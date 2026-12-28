@@ -1,8 +1,8 @@
 # GWEN development roadmap
 
-## Phase 4.9 | In progress
+## Phase 4.9 | Complete (Simulated + Disposable-Fixture + Live Non-Destructive LLM Verified)
 
-See the [nine-stage plan](PHASE_4_9.md). The 4.8.5 memory work and its two follow-up fixes precede this stage.
+See the [nine-stage plan](PHASE_4_9.md) and [evaluation report](PHASE_4_9_EVAL.md). The 4.8.5 memory work and its two follow-up fixes precede this stage.
 
 - [x] Start 4.9.1 with shared compound execution and simulated F1, F2 and F3 regressions.
 - [x] Implement the 4.9.1 capability registry, coordinated results, shared limits and simulated regression checks.
@@ -14,7 +14,8 @@ See the [nine-stage plan](PHASE_4_9.md). The 4.8.5 memory work and its two follo
 - [x] Implement 4.9.5 evidence-based failure classification and safe replanning (`failure_recovery.py`) with fault-injection tests for disconnection, refusal, uncertainty, timeouts, drift, and zero write replay.
 - [x] Implement 4.9.6 standardized Windows, browser, media, and developer adapters (`adapter_registry.py`) verified with disposable browser & Spring Boot fixtures, reversible patches, negative video controls, and mixed cross-domain tasks.
 - [x] Implement 4.9.7 DPAPI-encrypted local parameterized procedural skills (`skill_store.py`) with provenance, versioning, revocation, deletion, changed-target revalidation, and malicious-page-text defense.
-- [ ] Complete 4.9.8 and 4.9.9 against their acceptance checks.
+- [x] Implement 4.9.8 DPAPI-encrypted checkpoints and explicit resume (`checkpoint_store.py`) with crash/lock/restart/cancel zero-replay quarantine, target/version/OBSERVE revalidation, and non-resetting run budgets.
+- [x] Implement 4.9.9 repeatable evaluation protocol (`PHASE_4_9_EVAL.md`, `benchmark_phase49.py`, `test_benchmark_phase49.py`) comparing Phase 4.8.5 Baseline vs. Phase 4.9 Full Stack across 120 held-out simulated scenarios (`43.3%` -> `100.0%`, `0` false successes/unauthorized effects/private disclosures) and 16 unseen live non-destructive Groq GPT-OSS 120B prompts (`25.0%` -> `81.25%`; `92.9%` excl. 2 Groq HTTP 429 hits).
 
 
 ## Audit on 2026-12-28
