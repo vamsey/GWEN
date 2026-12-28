@@ -64,75 +64,175 @@ def _alpha(color, a):
     return c
 
 
-def draw_spider_crest(painter, cx, cy, size, color, stroke_width=1.35, *, chromatic=False):
+def _build_spider_crest_path():
+    """Normalized (-13..13) Spider-Verse / Spider-Man suit chest crest vector path."""
+    path = QPainterPath()
+    # Compact angular Spider-Verse central shield core (head + thorax + sharp waist point)
+    path.moveTo(0.0, -4.1)
+    path.lineTo(1.25, -2.45)
+    path.lineTo(1.9, -0.45)
+    path.lineTo(1.45, 1.5)
+    path.lineTo(0.0, 3.7)
+    path.lineTo(-1.45, 1.5)
+    path.lineTo(-1.9, -0.45)
+    path.lineTo(-1.25, -2.45)
+    path.closeSubpath()
+
+    def add_blade(outer_pts, inner_pts):
+        for side in (-1, 1):
+            poly = QPainterPath(QPointF(outer_pts[0][0] * side, outer_pts[0][1]))
+            for x, y in outer_pts[1:]:
+                poly.lineTo(x * side, y)
+            for x, y in reversed(inner_pts):
+                poly.lineTo(x * side, y)
+            poly.closeSubpath()
+            path.addPath(poly)
+
+    # Upper Inner Blade (Pair 1): sharp elbow out, then tall razor spire sweeping up-inward
+    add_blade(
+        [(1.15, -1.85), (4.65, -3.75), (3.4, -8.9), (1.7, -12.4)],
+        [(1.05, -0.95), (3.65, -3.15), (2.65, -8.25)],
+    )
+    # Upper Outer Blade (Pair 2): crisp angular Spider-Verse shoulder framing Pair 1
+    add_blade(
+        [(1.6, -0.85), (8.15, -3.55), (6.75, -8.4), (3.95, -12.0)],
+        [(1.6, 0.05), (6.85, -2.85), (5.8, -7.75)],
+    )
+    # Lower Outer Blade (Pair 3): bold Spider-Verse downward wing tapering to needle point
+    add_blade(
+        [(1.65, 0.35), (8.35, 1.75), (6.95, 8.2), (3.85, 12.2)],
+        [(1.5, 1.25), (6.95, 2.45), (5.8, 7.65)],
+    )
+    # Lower Inner Blade (Pair 4): sleek inner dagger sweeping straight down to close the oval
+    add_blade(
+        [(1.2, 1.4), (5.0, 3.55), (3.65, 9.2), (1.7, 12.6)],
+        [(0.95, 2.3), (3.95, 4.05), (2.75, 8.75)],
+    )
+    return path
+
+
+_SPIDER_CREST_PATH = None
+
+
+def draw_spider_crest(
+    painter,
+    cx,
+    cy,
+    size,
+    color,
+    stroke_width=1.35,
+    *,
+    chromatic=False,
+    prismatic=False,
+    glitch=0.0,
+):
     """Iconic tall angular Spider-Verse / Spider-Man suit chest crest (never a round bug).
 
-    Proportioned like the reference suit emblem: compact diamond central core framed
-    by two tall razor-sharp upward chevron blade pairs and two long downward-sweeping
-    blade pairs forming a sleek vertical oval silhouette.
+    Supports:
+    - chromatic=True: crisp Spider-Verse cyan/magenta/acid-green RGB split layers.
+    - prismatic=True: multiverse neon-glitch fill (magenta, cobalt, cyan, acid-green,
+      Ben-Day halftone core dots, and dimensional chromatic edge highlights).
+    - glitch (0..1): horizontal dimensional shear-slice bursts.
     """
+    global _SPIDER_CREST_PATH
+    if _SPIDER_CREST_PATH is None:
+        _SPIDER_CREST_PATH = _build_spider_crest_path()
+    emblem = _SPIDER_CREST_PATH
     s = size / 26.0
+    g = max(0.0, min(1.0, float(glitch)))
 
-    def _paint_emblem(brush_color, dx=0.0, dy=0.0):
+    def _paint_emblem(brush, dx=0.0, dy=0.0, pen=Qt.NoPen, clip_band=None):
         painter.save()
+        if clip_band is not None:
+            y0, bh = clip_band
+            painter.setClipRect(QRectF(cx - size * 0.9, cy + y0 * s, size * 1.8, bh * s))
         painter.translate(cx + dx, cy + dy)
         painter.scale(s, s)
-        painter.setPen(Qt.NoPen)
-        painter.setBrush(brush_color)
-
-        # Compact angular Spider-Verse central shield core (head + thorax + sharp waist point)
-        core = QPainterPath()
-        core.moveTo(0.0, -4.1)
-        core.lineTo(1.2, -2.5)
-        core.lineTo(1.85, -0.5)
-        core.lineTo(1.45, 1.45)
-        core.lineTo(0.0, 3.65)
-        core.lineTo(-1.45, 1.45)
-        core.lineTo(-1.85, -0.5)
-        core.lineTo(-1.2, -2.5)
-        core.closeSubpath()
-        painter.drawPath(core)
-
-        def blade(outer_pts, inner_pts):
-            for side in (-1, 1):
-                poly = QPainterPath(QPointF(outer_pts[0][0] * side, outer_pts[0][1]))
-                for x, y in outer_pts[1:]:
-                    poly.lineTo(x * side, y)
-                for x, y in reversed(inner_pts):
-                    poly.lineTo(x * side, y)
-                poly.closeSubpath()
-                painter.drawPath(poly)
-
-        # Upper Inner Blade (Pair 1): sharp elbow out, then tall razor spire sweeping up-inward
-        blade(
-            [(1.15, -1.85), (4.65, -3.75), (3.4, -8.9), (1.7, -12.4)],
-            [(1.05, -0.95), (3.65, -3.15), (2.65, -8.25)],
-        )
-
-        # Upper Outer Blade (Pair 2): crisp angular Spider-Verse shoulder framing Pair 1
-        blade(
-            [(1.6, -0.85), (8.15, -3.55), (6.75, -8.4), (3.95, -12.0)],
-            [(1.6, 0.05), (6.85, -2.85), (5.8, -7.75)],
-        )
-
-        # Lower Outer Blade (Pair 3): bold Spider-Verse downward wing tapering to needle point
-        blade(
-            [(1.65, 0.35), (8.35, 1.75), (6.95, 8.2), (3.85, 12.2)],
-            [(1.5, 1.25), (6.95, 2.45), (5.8, 7.65)],
-        )
-
-        # Lower Inner Blade (Pair 4): sleek inner dagger sweeping straight down to close the oval
-        blade(
-            [(1.2, 1.4), (5.0, 3.55), (3.65, 9.2), (1.7, 12.6)],
-            [(0.95, 2.3), (3.95, 4.05), (2.75, 8.75)],
-        )
+        painter.setPen(pen)
+        painter.setBrush(brush)
+        painter.drawPath(emblem)
         painter.restore()
 
-    if chromatic:
-        offset = max(0.38, size * 0.017)
-        _paint_emblem(QColor(46, 236, 255, 185), -offset, -offset * 0.2)
-        _paint_emblem(QColor(255, 38, 134, 195), offset, offset * 0.2)
-    _paint_emblem(color)
+    if chromatic or prismatic:
+        base_off = max(0.45, size * (0.021 if prismatic else 0.017))
+        extra = size * 0.030 * g
+        # Electric cyan left-up ghost
+        _paint_emblem(QColor(0, 240, 255, 210), -(base_off + extra), -base_off * 0.22)
+        # Hot Spider-magenta right-down ghost
+        _paint_emblem(QColor(255, 18, 124, 215), base_off + extra * 0.85, base_off * 0.22)
+        # Acid-venom green micro-split (subtle at rest, crisp accent on glitch beats)
+        green_a = int(115 + 95 * g) if prismatic else int(170 * g)
+        if green_a > 20:
+            _paint_emblem(
+                QColor(59, 255, 111, min(225, green_a)),
+                (base_off * 0.45 + extra * 0.68),
+                -(base_off * 0.52),
+            )
+
+    if prismatic:
+        # Multiverse neon-prism blade fill matching the Spider-Verse glitch reference
+        grad = QLinearGradient(-10.0, -12.5, 10.5, 12.5)
+        grad.setColorAt(0.00, QColor("#FF187C"))
+        grad.setColorAt(0.24, QColor("#FF3B5C"))
+        grad.setColorAt(0.46, QColor("#F8FBFF"))
+        grad.setColorAt(0.66, QColor("#00F0FF"))
+        grad.setColorAt(0.84, QColor("#5B5CFF"))
+        grad.setColorAt(1.00, QColor("#3BFF6F"))
+        _paint_emblem(grad)
+
+        # Bright luminous center core & subtle comic halftone dots on larger crests
+        painter.save()
+        painter.translate(cx, cy)
+        painter.scale(s, s)
+        painter.setClipPath(emblem)
+        # Deep noir comic core shadow (gives that painted dark-core + glowing-blade look)
+        core_glow = QRadialGradient(QPointF(0.0, 0.2), 6.5)
+        core_glow.setColorAt(0.0, QColor(8, 6, 22, 165 if size >= 34 else 95))
+        core_glow.setColorAt(0.65, QColor(28, 12, 56, 75 if size >= 34 else 35))
+        core_glow.setColorAt(1.0, QColor(0, 0, 0, 0))
+        painter.setPen(Qt.NoPen)
+        painter.fillRect(QRectF(-12, -14, 24, 28), core_glow)
+
+        # Comic Ben-Day halftone dots inside the core & shoulders
+        if size >= 22:
+            step = 1.65 if size >= 48 else 2.2
+            dot_r = 0.42 if size >= 48 else 0.46
+            y_pos = -9.5
+            row = 0
+            while y_pos <= 9.5:
+                x_pos = -7.5 + (step * 0.5 if row % 2 else 0.0)
+                while x_pos <= 7.5:
+                    if abs(x_pos) < 2.2 and -3.6 <= y_pos <= 3.2:
+                        dot_col = QColor(0, 240, 255, 225) if (row % 2 == 0) else QColor(255, 255, 255, 210)
+                    elif x_pos < 0:
+                        dot_col = QColor(255, 36, 140, 175)
+                    else:
+                        dot_col = QColor(59, 255, 111, 165) if y_pos > 1.5 else QColor(0, 240, 255, 175)
+                    painter.setBrush(dot_col)
+                    painter.drawEllipse(QPointF(x_pos, y_pos), dot_r, dot_r)
+                    x_pos += step
+                y_pos += step
+                row += 1
+
+        # Crisp luminous specular edge outline around the blades
+        edge_grad = QLinearGradient(-9, -12, 9, 12)
+        edge_grad.setColorAt(0.0, QColor(255, 255, 255, 215))
+        edge_grad.setColorAt(0.5, QColor(0, 240, 255, 185))
+        edge_grad.setColorAt(1.0, QColor(255, 24, 124, 215))
+        painter.setBrush(Qt.NoBrush)
+        painter.setPen(QPen(edge_grad, 0.55 if size >= 40 else 0.72))
+        painter.drawPath(emblem)
+        painter.restore()
+    else:
+        _paint_emblem(color)
+
+    # Dimensional horizontal shear-slices during glitch bursts
+    if g > 0.12:
+        shift1 = size * (0.065 + 0.045 * g)
+        shift2 = -size * (0.055 + 0.04 * g)
+        _paint_emblem(QColor(0, 240, 255, int(230 * g)), shift1, 0.0, clip_band=(-7.5, 3.2))
+        _paint_emblem(QColor(255, 18, 124, int(230 * g)), shift2, 0.0, clip_band=(1.4, 3.4))
+        _paint_emblem(QColor(59, 255, 111, int(210 * g)), shift1 * 0.7, 0.0, clip_band=(6.8, 2.2))
 
 
 def mic_icon(active, light=False):
@@ -184,7 +284,7 @@ def hide_notch_icon(light=False):
 
 
 def crest_pixmap(size=36, light=True):
-    """High-DPI Spider-Verse chest crest pixmap for the resting pill."""
+    """High-DPI Spider-Verse prismatic glitch chest crest pixmap for the resting pill."""
     scale = 2
     px = size * scale
     pix = QPixmap(px, px)
@@ -192,8 +292,16 @@ def crest_pixmap(size=36, light=True):
     pix.setDevicePixelRatio(scale)
     painter = QPainter(pix)
     painter.setRenderHint(QPainter.Antialiasing)
-    col = QColor(255, 255, 255, 248) if light else _alpha(GWEN_PINK, 0.88)
-    draw_spider_crest(painter, size / 2, size / 2, size * 0.88, col, chromatic=light)
+    col = QColor(255, 255, 255, 252) if light else _alpha(GWEN_PINK, 0.88)
+    draw_spider_crest(
+        painter,
+        size / 2,
+        size / 2,
+        size * 0.88,
+        col,
+        chromatic=light,
+        prismatic=light,
+    )
     painter.end()
     return pix
 
