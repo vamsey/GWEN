@@ -619,7 +619,9 @@ def _dispatch(
 
     if kind == "vision":
         cache = getattr(targets, "observations", None)
-        reply = vision.inspect_structured_first(route.payload, approve, cancel, progress, cache=cache)
+        reply = vision.inspect_structured_first(
+            route.payload, approve, cancel, progress, cache=cache, require_opt_in=False
+        )
         low_v = (reply or "").lower()
         ok_vis = bool(reply) and not any(
             m in low_v for m in (

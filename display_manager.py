@@ -231,9 +231,10 @@ def capture_displays(
     is_private_fn: Callable[[str, str], bool],
     bounds_fn: Callable[[int], tuple[int, int, int, int]],
     max_side: int = 1600,
+    require_opt_in: bool = True,
 ) -> bytes:
     """Capture only explicitly selected monitors to in-memory JPEG bytes (never saved to disk)."""
-    if not is_display_enabled():
+    if require_opt_in and not is_display_enabled():
         raise DisplayCaptureError(
             "Full-display capture is off. Enable it explicitly before requesting display vision."
         )

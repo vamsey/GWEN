@@ -1461,7 +1461,7 @@ def execute_step(
 
     if t == "screen_vision":
         if a["scope"] == "display":
-            report = vision.run_display(None, a["question"], approve, cancel, progress)
+            report = vision.run_display(None, a["question"], approve, cancel, progress, require_opt_in=False)
         else:
             cache = getattr(targets, "observations", None)
             report = vision.inspect_structured_first(
@@ -1470,6 +1470,7 @@ def execute_step(
                 cancel,
                 progress,
                 cache=cache,
+                require_opt_in=False,
             )
         low_v = (report or "").lower()
         ok_vis = bool(report) and not any(

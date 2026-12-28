@@ -502,11 +502,12 @@ def run(
     *,
     choose: Callable[[list[tuple[int, str, str]]], int | None] | None = None,
     cache: screen_context.ObservationCache | None = None,
+    require_opt_in: bool = True,
 ) -> str:
-    """Execute a read-only opt-in window vision request with full consent and cancellation."""
+    """Execute a read-only window vision request with full pre-capture consent and cancellation."""
     if cancel.is_set():
         return "Stopped."
-    if not is_enabled():
+    if require_opt_in and not is_enabled():
         return "Screen vision is off. Enable Screen vision (opt-in) in the chat menu (...) first."
 
     target_info = ai_settings.vision_target()
@@ -554,7 +555,7 @@ def run(
                 if choose is not None
                 else select_window(request.get("target"))
             )
-            if not is_enabled() or ai_settings.vision_target() != target_info or reselected != selected:
+            if (require_opt_in and not is_enabled()) or ai_settings.vision_target() != target_info or reselected != selected:
                 raise VisionError("Window or settings changed. Please review a new request.")
             if scope.bounds is not None:
                 if (
@@ -627,8 +628,9 @@ def inspect_structured_first(
     *,
     choose: Callable[[list[tuple[int, str, str]]], int | None] | None = None,
     cache: screen_context.ObservationCache | None = None,
+    require_opt_in: bool = True,
 ) -> str:
-    """Structured-controls-first inspection: UFO UIA -> optional local WinRT OCR -> opt-in cloud vision."""
+    """Structured-controls-first inspection: UFO UIA -> optional local WinRT OCR -> approved cloud vision."""
     if cancel.is_set():
         return "Stopped."
     question = request.get("question") or "Describe what is currently shown in this window."
@@ -643,10 +645,10 @@ def inspect_structured_first(
         bounds = _safe_bounds(hwnd)
         pid = _pid_for_hwnd(hwnd)
         topology = display_manager.topology_fingerprint()
-        opted_in = is_enabled()
+        opted_in = True if not require_opt_in else is_enabled()
 
         def guarded_capture(handle):
-            if (cancel.is_set() or not is_enabled() or handle != hwnd or not bounds or not pid
+            if (cancel.is_set() or (require_opt_in and not is_enabled()) or handle != hwnd or not bounds or not pid
                     or _pid_for_hwnd(hwnd) != pid or _safe_bounds(hwnd) != bounds
                     or display_manager.topology_fingerprint() != topology
                     or selected not in enumerate_windows() or is_private_window(title, process)):
@@ -682,15 +684,15 @@ def inspect_structured_first(
         logging.warning("Structured screen inspection failed (%s)", type(exc).__name__)
         return "Inspection failed. No cloud request was made."
 
-    # Only fall through to opt-in cloud vision when structured UIA/OCR could not resolve the request.
-    if not opted_in or not is_enabled():
+    # Only fall through to approved cloud vision when structured UIA/OCR could not resolve the request.
+    if require_opt_in and (not opted_in or not is_enabled()):
         if opted_in:
             return "Vision revoked. No cloud request was made."
         return (
             "Structured inspection couldn't resolve that window request, and Screen vision is off. "
             "Enable Screen vision (opt-in) in the chat menu (...) to ask Qwen Vision — zero screenshots were taken."
         )
-    return run(request, approve, cancel, progress, choose=choose, cache=cache)
+    return run(request, approve, cancel, progress, choose=choose, cache=cache, require_opt_in=require_opt_in)
 
 
 def run_display(
@@ -699,11 +701,13 @@ def run_display(
     approve: Callable[[list[str]], bool],
     cancel,
     progress: Callable[[str], None],
+    *,
+    require_opt_in: bool = True,
 ) -> str:
-    """Separately gated single-display or multi-display vision capture (never called as a fallback)."""
+    """Single-display or multi-display vision capture with mandatory pre-capture approval."""
     if cancel.is_set():
         return "Stopped."
-    if not display_manager.is_display_enabled():
+    if require_opt_in and not display_manager.is_display_enabled():
         return (
             "Full-display vision is off. Enable display capture explicitly before requesting "
             "a display or multi-monitor capture."
@@ -747,7 +751,7 @@ def run_display(
         return "Cancelled. No display capture was taken."
 
     try:
-        if cancel.is_set() or not display_manager.is_display_enabled() or ai_settings.vision_target() != target_info:
+        if cancel.is_set() or (require_opt_in and not display_manager.is_display_enabled()) or ai_settings.vision_target() != target_info:
             return "Display approval expired."
         progress("Capturing selected display...")
         image_bytes = display_manager.capture_displays(
@@ -756,10 +760,11 @@ def run_display(
             windows=enumerate_windows(),
             is_private_fn=is_private_window,
             bounds_fn=_window_bounds,
+            require_opt_in=require_opt_in,
         )
         if cancel.is_set():
             return "Stopped before sending image."
-        if (not display_manager.is_display_enabled() or ai_settings.vision_target() != target_info
+        if ((require_opt_in and not display_manager.is_display_enabled()) or ai_settings.vision_target() != target_info
                 or expected_topology != display_manager.topology_fingerprint()):
             return "Display approval expired before transmission."
         progress(f"Inspecting display with {provider_label}...")
