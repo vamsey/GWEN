@@ -455,12 +455,17 @@ class Notch(QWidget):
         self.dot.setToolTip(text)
         self.tray.setToolTip("GWEN - " + label)
         self.tray_mic.setText(tip)
-        self.symbol.setIcon(mic_icon(active))
+        self.symbol.setIcon(mic_icon(active, light=self.pearl))
         self.symbol.setToolTip(tip)
         self.symbol.setAccessibleName(tip)
         self.symbol.setStyleSheet(
-            "QPushButton{background:#FFE3F0;border:1px solid #FF8CBD;border-radius:13px;padding:0;}"
-            "QPushButton:hover{background:#FFD1E6;border-color:#FF287F;}"
+            (
+                "QPushButton{background:rgba(255,42,133,58);border:1px solid rgba(255,115,180,185);border-radius:14px;padding:0;}"
+                "QPushButton:hover{background:rgba(255,42,133,92);border-color:rgba(255,160,210,235);}"
+                if self.pearl
+                else "QPushButton{background:#FFE3F0;border:1px solid #FF8CBD;border-radius:13px;padding:0;}"
+                     "QPushButton:hover{background:#FFD1E6;border-color:#FF287F;}"
+            )
             if active
             else ""
         )

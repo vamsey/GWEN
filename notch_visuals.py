@@ -64,97 +64,91 @@ def _alpha(color, a):
     return c
 
 
-def draw_spider_crest(painter, cx, cy, size, color, stroke_width=1.35):
-    """Sharp Spider-Gwen / Spider-Woman suit chest emblem rendered with filled angular blades."""
-    s = size / 24.0
-    painter.save()
-    painter.translate(cx, cy)
-    painter.scale(s, s)
-    painter.setPen(Qt.NoPen)
-    painter.setBrush(color)
+def draw_spider_crest(painter, cx, cy, size, color, stroke_width=1.35, *, chromatic=False):
+    """Iconic tall angular Spider-Verse / Spider-Man suit chest crest (never a round bug).
 
-    # Central diamond-chevron thorax + head with crisp waist pinch
-    head = QPainterPath()
-    head.moveTo(0.0, -7.8)
-    head.lineTo(1.7, -5.2)
-    head.lineTo(2.4, -2.5)
-    head.lineTo(1.0, -1.0)
-    head.lineTo(-1.0, -1.0)
-    head.lineTo(-2.4, -2.5)
-    head.lineTo(-1.7, -5.2)
-    head.closeSubpath()
-    painter.drawPath(head)
+    Proportioned like the reference suit emblem: compact diamond central core framed
+    by two tall razor-sharp upward chevron blade pairs and two long downward-sweeping
+    blade pairs forming a sleek vertical oval silhouette.
+    """
+    s = size / 26.0
 
-    # Twin sharp mandibles / fangs framing top center
-    for side in (-1, 1):
-        fang = QPainterPath()
-        fang.moveTo(side * 0.65, -6.8)
-        fang.lineTo(side * 1.45, -8.5)
-        fang.lineTo(side * 1.15, -6.1)
-        fang.closeSubpath()
-        painter.drawPath(fang)
+    def _paint_emblem(brush_color, dx=0.0, dy=0.0):
+        painter.save()
+        painter.translate(cx + dx, cy + dy)
+        painter.scale(s, s)
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(brush_color)
 
-    # Sleek faceted Spider-Woman dagger abdomen tapering to a razor point
-    abdomen = QPainterPath()
-    abdomen.moveTo(0.0, -0.7)
-    abdomen.lineTo(2.1, 0.8)
-    abdomen.lineTo(3.0, 3.3)
-    abdomen.lineTo(1.6, 6.9)
-    abdomen.lineTo(0.0, 10.6)
-    abdomen.lineTo(-1.6, 6.9)
-    abdomen.lineTo(-3.0, 3.3)
-    abdomen.lineTo(-2.1, 0.8)
-    abdomen.closeSubpath()
-    painter.drawPath(abdomen)
+        # Compact angular Spider-Verse central shield core (head + thorax + sharp waist point)
+        core = QPainterPath()
+        core.moveTo(0.0, -4.1)
+        core.lineTo(1.2, -2.5)
+        core.lineTo(1.85, -0.5)
+        core.lineTo(1.45, 1.45)
+        core.lineTo(0.0, 3.65)
+        core.lineTo(-1.45, 1.45)
+        core.lineTo(-1.85, -0.5)
+        core.lineTo(-1.2, -2.5)
+        core.closeSubpath()
+        painter.drawPath(core)
 
-    # Four pairs of razor-sharp tapered blade legs (symmetric filled polygons)
-    def blade(pts_outer, pts_inner):
-        for side in (-1, 1):
-            poly = QPainterPath(QPointF(pts_outer[0][0] * side, pts_outer[0][1]))
-            for x, y in pts_outer[1:]:
-                poly.lineTo(x * side, y)
-            for x, y in reversed(pts_inner):
-                poly.lineTo(x * side, y)
-            poly.closeSubpath()
-            painter.drawPath(poly)
+        def blade(outer_pts, inner_pts):
+            for side in (-1, 1):
+                poly = QPainterPath(QPointF(outer_pts[0][0] * side, outer_pts[0][1]))
+                for x, y in outer_pts[1:]:
+                    poly.lineTo(x * side, y)
+                for x, y in reversed(inner_pts):
+                    poly.lineTo(x * side, y)
+                poly.closeSubpath()
+                painter.drawPath(poly)
 
-    # Leg 1 (swept crown blade rising sharply above the head)
-    blade(
-        [(1.8, -3.5), (5.3, -6.4), (4.4, -10.9), (3.1, -11.4)],
-        [(1.7, -2.5), (3.9, -5.6), (3.5, -9.8)],
-    )
-    # Leg 2 (wide angular shoulder blade)
-    blade(
-        [(2.1, -2.2), (7.6, -4.3), (10.3, -8.9)],
-        [(2.1, -1.2), (6.8, -3.1), (9.4, -7.7)],
-    )
-    # Leg 3 (sharp lower flank blade sweeping downward)
-    blade(
-        [(2.2, -0.4), (7.4, 0.3), (10.7, 4.9)],
-        [(2.0, 0.6), (6.4, 1.4), (9.4, 4.5)],
-    )
-    # Leg 4 (rear dagger blade hugging down past the abdomen tip)
-    blade(
-        [(2.0, 1.6), (6.0, 3.8), (6.7, 10.6)],
-        [(1.7, 2.7), (4.7, 4.6), (5.6, 9.7)],
-    )
-    painter.restore()
+        # Upper Inner Blade (Pair 1): sharp elbow out, then tall razor spire sweeping up-inward
+        blade(
+            [(1.15, -1.85), (4.65, -3.75), (3.4, -8.9), (1.7, -12.4)],
+            [(1.05, -0.95), (3.65, -3.15), (2.65, -8.25)],
+        )
+
+        # Upper Outer Blade (Pair 2): crisp angular Spider-Verse shoulder framing Pair 1
+        blade(
+            [(1.6, -0.85), (8.15, -3.55), (6.75, -8.4), (3.95, -12.0)],
+            [(1.6, 0.05), (6.85, -2.85), (5.8, -7.75)],
+        )
+
+        # Lower Outer Blade (Pair 3): bold Spider-Verse downward wing tapering to needle point
+        blade(
+            [(1.65, 0.35), (8.35, 1.75), (6.95, 8.2), (3.85, 12.2)],
+            [(1.5, 1.25), (6.95, 2.45), (5.8, 7.65)],
+        )
+
+        # Lower Inner Blade (Pair 4): sleek inner dagger sweeping straight down to close the oval
+        blade(
+            [(1.2, 1.4), (5.0, 3.55), (3.65, 9.2), (1.7, 12.6)],
+            [(0.95, 2.3), (3.95, 4.05), (2.75, 8.75)],
+        )
+        painter.restore()
+
+    if chromatic:
+        offset = max(0.38, size * 0.017)
+        _paint_emblem(QColor(46, 236, 255, 185), -offset, -offset * 0.2)
+        _paint_emblem(QColor(255, 38, 134, 195), offset, offset * 0.2)
+    _paint_emblem(color)
 
 
-def mic_icon(active):
+def mic_icon(active, light=False):
     icon = QPixmap(48, 48)
     icon.fill(Qt.transparent)
     pen = QPainter(icon)
     pen.setRenderHint(QPainter.Antialiasing)
     pen.scale(2, 2)
-    color = QColor("#FF287F") if active else QColor("#8D7A96")
+    color = QColor("#FF4096" if light else "#FF287F") if active else QColor("#D5DFF5" if light else "#8D7A96")
     pen.setPen(QPen(color, 1.9, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
     pen.drawRoundedRect(QRectF(9, 2.5, 6, 11.5), 3, 3)
     pen.drawArc(QRectF(5.5, 4.5, 13, 13), 180 * 16, 180 * 16)
     pen.drawLine(12, 17.5, 12, 21.5)
     pen.drawLine(9, 21.5, 15, 21.5)
     if not active:
-        pen.setPen(QPen(QColor("#A38CA8"), 1.9, Qt.SolidLine, Qt.RoundCap))
+        pen.setPen(QPen(QColor("#A9B6D4" if light else "#A38CA8"), 1.9, Qt.SolidLine, Qt.RoundCap))
         pen.drawLine(4, 4, 20, 20)
     pen.end()
     return QIcon(icon)
@@ -175,27 +169,31 @@ def send_arrow_icon():
     return QIcon(icon)
 
 
-def hide_notch_icon():
+def hide_notch_icon(light=False):
     """Minimal power-chevron icon for hiding the notch (keeps GWEN running)."""
     icon = QPixmap(48, 48)
     icon.fill(Qt.transparent)
     p = QPainter(icon)
     p.setRenderHint(QPainter.Antialiasing)
     p.scale(2, 2)
-    p.setPen(QPen(QColor("#785E80"), 2.0, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+    p.setPen(QPen(QColor("#DCE5FA" if light else "#785E80"), 2.0, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
     p.drawArc(QRectF(5.5, 6.0, 13, 13), 125 * 16, 290 * 16)
     p.drawLine(QPointF(12, 4.2), QPointF(12, 11.2))
     p.end()
     return QIcon(icon)
 
 
-def crest_pixmap(size=28):
-    pix = QPixmap(size, size)
+def crest_pixmap(size=36, light=True):
+    """High-DPI Spider-Verse chest crest pixmap for the resting pill."""
+    scale = 2
+    px = size * scale
+    pix = QPixmap(px, px)
     pix.fill(Qt.transparent)
+    pix.setDevicePixelRatio(scale)
     painter = QPainter(pix)
     painter.setRenderHint(QPainter.Antialiasing)
-    draw_spider_crest(painter, size / 2 + 0.5, size / 2 + 0.7, size * 20 / 28, QColor(12, 16, 30, 110))
-    draw_spider_crest(painter, size / 2, size / 2, size * 20 / 28, QColor(255, 255, 255, 240))
+    col = QColor(255, 255, 255, 248) if light else _alpha(GWEN_PINK, 0.88)
+    draw_spider_crest(painter, size / 2, size / 2, size * 0.88, col, chromatic=light)
     painter.end()
     return pix
 

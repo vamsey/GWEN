@@ -250,81 +250,15 @@ def draw_radial_web(p, origin, radius, start_deg, end_deg, spokes, rings, color,
 
 
 def draw_miles_crest(p, cx, cy, size, color):
-    """Angular spray-inspired Miles Morales spider crest."""
-    s = size / 32.0
-    p.save()
-    p.translate(cx, cy)
-    p.scale(s, s)
-    p.setBrush(color)
-    p.setPen(QPen(color, 1.8, Qt.SolidLine, Qt.RoundCap, Qt.MiterJoin))
-
-    body = QPainterPath()
-    body.moveTo(0, -10.5)
-    body.lineTo(2.7, -5.2)
-    body.lineTo(1.7, -2.0)
-    body.lineTo(4.2, 2.2)
-    body.lineTo(0, 12.2)
-    body.lineTo(-4.2, 2.2)
-    body.lineTo(-1.7, -2.0)
-    body.lineTo(-2.7, -5.2)
-    body.closeSubpath()
-    p.drawPath(body)
-
-    p.setBrush(Qt.NoBrush)
-    legs = [
-        [(-2.2, -5.0), (-6.8, -10.6), (-9.8, -15.2)],
-        [(-2.8, -2.4), (-9.8, -6.2), (-14.8, -3.2)],
-        [(-3.2, 0.8), (-10.8, 2.4), (-13.6, 11.4)],
-        [(-2.2, 3.8), (-6.4, 8.6), (-7.2, 16.4)],
-    ]
-    for side in (-1, 1):
-        for pts in legs:
-            path = QPainterPath(QPointF(pts[0][0] * side, pts[0][1]))
-            for x, y in pts[1:]:
-                path.lineTo(x * side, y)
-            p.drawPath(path)
-    p.restore()
+    """Angular Spider-Verse / Miles Morales suit chest crest."""
+    from notch_visuals import draw_spider_crest
+    draw_spider_crest(p, cx, cy, size, color, chromatic=False)
 
 
 def draw_gwen_crest(p, cx, cy, size, color):
-    """Sleek Spider-Gwen chest emblem."""
-    s = size / 28.0
-    p.save()
-    p.translate(cx, cy)
-    p.scale(s, s)
-    p.setPen(QPen(color, 1.65, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
-    p.setBrush(color)
-
-    abdomen = QPainterPath()
-    abdomen.moveTo(0, -2.8)
-    abdomen.lineTo(3.6, 2.6)
-    abdomen.lineTo(0, 10.2)
-    abdomen.lineTo(-3.6, 2.6)
-    abdomen.closeSubpath()
-    p.drawPath(abdomen)
-
-    head = QPainterPath()
-    head.moveTo(0, -9.2)
-    head.lineTo(2.4, -4.8)
-    head.lineTo(0, -2.5)
-    head.lineTo(-2.4, -4.8)
-    head.closeSubpath()
-    p.drawPath(head)
-
-    p.setBrush(Qt.NoBrush)
-    legs = [
-        [(-2.0, -5.6), (-7.2, -10.8), (-10.8, -7.4)],
-        [(-2.8, -2.8), (-9.8, -5.2), (-12.8, -0.6)],
-        [(-3.0, 1.0), (-10.0, 2.0), (-12.0, 8.4)],
-        [(-2.3, 4.4), (-6.8, 7.8), (-7.8, 12.2)],
-    ]
-    for side in (-1, 1):
-        for pts in legs:
-            path = QPainterPath(QPointF(pts[0][0] * side, pts[0][1]))
-            for x, y in pts[1:]:
-                path.lineTo(x * side, y)
-            p.drawPath(path)
-    p.restore()
+    """Sleek Spider-Verse / Spider-Gwen suit chest crest."""
+    from notch_visuals import draw_spider_crest
+    draw_spider_crest(p, cx, cy, size, color, chromatic=False)
 
 
 def _draw_halftone_cluster(
