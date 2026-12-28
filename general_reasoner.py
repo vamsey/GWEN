@@ -37,6 +37,7 @@ import semantic_intent
 import task_context
 import tool_bridge
 import tools_gwen
+import vision
 import windows_agent
 import workflows
 from app_registry import APP_ALIASES, MANAGED_PROCESSES, MEDIA_FOLLOWUP_APPS, MIXER_APPS, PLANNER_TARGETS
@@ -342,6 +343,18 @@ def _v_recall_memory(args: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+def _v_screen_vision(args: dict[str, Any]) -> dict[str, Any]:
+    _check_keys(args, {"scope", "target", "question"}, {"scope", "question"})
+    scope = _clean_str(args["scope"], max_len=16).lower()
+    if scope not in {"window", "display"}:
+        raise ValueError(f"Invalid screen_vision scope: {scope}")
+    question = _clean_str(args["question"], max_len=220)
+    out: dict[str, Any] = {"scope": scope, "question": question}
+    if scope == "window" and args.get("target"):
+        out["target"] = _clean_str(args["target"], max_len=48).lower()
+    return out
+
+
 def _is_dev_read_only(args: dict[str, Any]) -> bool:
     return args.get("action") in {"inspect", "git_status", "git_branch", "git_diff", "git_log"}
 
@@ -528,6 +541,18 @@ TOOL_SPECS: dict[str, ToolSpec] = {
         local_only_output=True,
         validator=_v_recall_memory,
         label_fn=lambda a: "List remembered facts" if a["action"] == "list_memories" else f"Recall memory: {a['query']}",
+    ),
+    "screen_vision": ToolSpec(
+        "screen_vision",
+        "Opt-in read-only vision inspection of a window or the desktop display (e.g., wallpaper, screen content, errors). Respects GWEN's opt-in vision and approval gates.",
+        '{"scope":"window|display","target":"optional app name","question":"what to inspect"}',
+        read_only=True,
+        local_only_output=True,
+        validator=_v_screen_vision,
+        label_fn=lambda a: (
+            "Inspect desktop display (opt-in vision)" if a["scope"] == "display"
+            else f"Inspect {a.get('target') or 'active'} window (opt-in vision)"
+        ),
     ),
 }
 
@@ -810,7 +835,7 @@ def collect_environment_snapshot(memory=None, box=None) -> dict[str, Any]:
     pref_ide = None
     if memory is not None:
         try:
-            active_proj = memory.projects.get_active()
+            active_proj = memory.project.get_active()
             if active_proj is not None:
                 snap["saved_project"] = {
                     "name": active_proj.name[:60],
@@ -834,11 +859,10 @@ def collect_environment_snapshot(memory=None, box=None) -> dict[str, Any]:
                 pass
     if "saved_project" not in snap and box is not None:
         try:
-            folder = task_context.project_folder(box)
-            info = dev_assistant.detect_project(folder)
+            info = dev_assistant.resolve_project(box=box)
             snap["saved_project"] = {
-                "name": folder.name[:60],
-                "build_tool": info.build_tool or "unknown",
+                "name": info.name[:60],
+                "build_tool": info.build_system or "unknown",
             }
         except Exception:
             pass
@@ -1270,6 +1294,10 @@ def execute_step(
         else:
             v_args = {"action": "get"}
         report = tool_bridge.run("volume", v_args, approve, notify, step.label)
+        if v_args["action"] == "mute":
+            return bool(report and "(muted)" in report.lower()), report
+        if v_args["action"] == "unmute":
+            return bool(report and "volume is " in report.lower() and "(muted)" not in report.lower()), report
         return tool_bridge.verified("volume", v_args, report), report
 
     if t == "app_volume":
@@ -1292,8 +1320,8 @@ def execute_step(
     if t == "spotify_play":
         if not box:
             return False, "Spotify integration unavailable."
-        report = integrations.playback(box, a, cancel)
-        ok = report.startswith("Playing ")
+        report = integrations.run(("spotify_play", a), box, approve, notify, cancel, progress)
+        ok = bool(report) and report.startswith(("Playing ", "Playback is active"))
         return ok, report
 
     if t == "spotify_playlists":
@@ -1338,7 +1366,7 @@ def execute_step(
     if t == "youtube_search_play":
         if not box:
             return False, "Chrome integration unavailable."
-        res = browser_control.search_and_play_youtube(a["query"], box, cancel=cancel, progress=progress)
+        res = browser_control.search_and_play_first_video(a["query"], box, cancel=cancel, progress=progress)
         return bool(res.get("ok")), res.get("message") or res.get("error") or "YouTube search failed."
 
     if t == "chrome_read_page":
@@ -1348,8 +1376,14 @@ def execute_step(
         return ok, report
 
     if t == "timer_start":
-        report = tool_bridge.run("set_timer", {"seconds": a["seconds"]}, approve, notify, step.label)
-        return tool_bridge.verified("set_timer", {"seconds": a["seconds"]}, report), report
+        if not box:
+            return False, "Timer tool unavailable."
+        from jarvis.tools import builtin
+        box.context["notify"] = notify
+        report = box.run("set_timer", {"seconds": a["seconds"]})
+        match = re.match(r"Timer (\d+) set", report or "")
+        entry = builtin._timers.get(int(match[1])) if match else None
+        return bool(entry and entry[0].is_alive()), report if entry else "Timer could not be verified."
 
     if t == "timer_list":
         report = tool_bridge.run("list_timers", {}, approve, notify, step.label)
@@ -1370,35 +1404,82 @@ def execute_step(
     if t == "dev_project":
         act = a["action"]
         try:
-            folder = task_context.project_folder(box)
+            project = dev_assistant.resolve_project(box=box)
         except Exception as exc:
             return False, str(exc) or "No saved coding project configured."
         if act == "inspect":
-            info = dev_assistant.detect_project(folder)
-            return True, dev_assistant.format_project_summary(info)
+            return True, (
+                f"Project: {project.name} ({project.root})\n"
+                f"Build: {project.build_system}"
+                + (" (Spring Boot)" if project.is_spring_boot else "")
+                + f" | Git: {'yes' if project.is_git_repo else 'no'}"
+            )
         if act in {"open_vscode", "open_intellij"}:
             ide = "intellij" if act == "open_intellij" else "vs code"
-            res = dev_assistant.open_in_ide(folder, ide, approve=approve, cancel=cancel)
-            return bool(res.get("ok")), res.get("message") or res.get("error") or "Could not open IDE."
+            res = dev_assistant.open_workspace(project, ide, approve, cancel)
+            return bool(res.get("ok")), (
+                f"Opened {project.name} in {res['ide']}." if res.get("ok")
+                else res.get("error", "Could not open IDE.")
+            )
         if act == "run_tests":
-            info = dev_assistant.detect_project(folder)
             stack = a.get("stack", "auto")
-            if stack == "auto":
-                stack = info.build_tool if info.build_tool in {"maven", "gradle"} else "maven"
-            res = dev_assistant.run_build_profile(folder, f"{stack}_test", approve=approve, cancel=cancel, progress=progress)
-            ok = bool(res.get("ok"))
-            summary = res.get("summary") or res.get("error") or ("Tests passed." if ok else "Tests failed.")
-            return ok, summary
-        git_op = act.replace("git_", "")
-        res = github_workflow.git_inspect(folder, git_op, cancel=cancel)
-        return bool(res.get("ok")), res.get("output") or res.get("error") or f"Git {git_op} unavailable."
+            if stack != "auto" and project.build_system != stack:
+                return False, f"Project '{project.name}' uses {project.build_system}, not {stack}."
+            try:
+                res = dev_assistant.run_build(project, "test", approve, cancel)
+                return bool(res.ok), (
+                    f"{project.build_system.title()} tests {'PASSED' if res.ok else 'FAILED'} in {res.duration_s:.1f}s.\n"
+                    f"{res.diagnostics.root_cause_explanation}"
+                )
+            except dev_assistant.DevError as exc:
+                return False, str(exc)
+        try:
+            if act == "git_diff":
+                d = github_workflow.diff_summary(project.root)
+                return True, dev_assistant.redact_sensitive(d or "No unstaged diff.")
+            st = github_workflow.inspect_repo(project.root)
+            if act == "git_branch":
+                return True, f"Branch: {st.branch} (HEAD {st.head_sha[:10]}, upstream: {st.upstream or 'none'}, +{st.ahead}/-{st.behind})"
+            if act == "git_log":
+                return True, dev_assistant.redact_sensitive("\n".join(st.recent_commits) or "No commits yet.")
+            return True, (
+                f"Repo: {st.root.name} | Branch: {st.branch} ({st.head_sha[:10]})\n"
+                f"Remote: {st.remote_url or 'none'} | Staged: {len(st.staged)} | Modified: {len(st.modified)} | Untracked: {len(st.untracked)}"
+            )
+        except github_workflow.GitWorkflowError as exc:
+            return False, str(exc)
 
     if t == "recall_memory":
         if not box:
             return False, "Memory store unavailable."
-        task_tuple = ("list_memories", {}) if a["action"] == "list_memories" else ("recall", {"query": a["query"]})
+        task_tuple = (
+            ("list_memories", {}) if a["action"] == "list_memories"
+            else ("recall", {"words": re.findall(r"\w+", a["query"].lower())})
+        )
         report = integrations.run(task_tuple, box, approve, notify, cancel, progress)
-        return bool(report), report
+        return bool(report) and not report.startswith(("No matching", "Memory unavailable")), report
+
+    if t == "screen_vision":
+        if a["scope"] == "display":
+            report = vision.run_display(None, a["question"], approve, cancel, progress)
+        else:
+            cache = getattr(targets, "observations", None)
+            report = vision.inspect_structured_first(
+                {"target": a.get("target"), "question": a["question"]},
+                approve,
+                cancel,
+                progress,
+                cache=cache,
+            )
+        low_v = (report or "").lower()
+        ok_vis = bool(report) and not any(
+            m in low_v for m in (
+                "cancelled", "stopped", "revoked", "couldn't", "failed", "not found",
+                "enable screen vision", "full-display vision is off", "blocked",
+                "no matching", "no description", "expired", "unavailable", "needs an api key",
+            )
+        )
+        return ok_vis, report
 
     return False, f"Unsupported tool: {t}"
 

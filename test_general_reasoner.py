@@ -386,6 +386,77 @@ class GeneralReasonerExecutionTests(unittest.TestCase):
         self.assertNotIn("secret_indigo_999", serialized)
         self.assertNotIn("C:\\", serialized)
 
+    def test_execute_step_real_adapter_signatures(self):
+        """Exercise execute_step() directly against real adapter entrypoints (prevents signature drift)."""
+        box = gr.tool_bridge.registry()
+        self.assertIsNotNone(box)
+
+        # 1. spotify_play calls integrations.run(("spotify_play", ...)) — never passes ToolBox as Spotify client
+        step_sp = gr.TypedAction(
+            id="s1", tool="spotify_play",
+            args={"kind": "track", "query": "Reminder by The Weeknd"},
+            label="Play on Spotify: Reminder by The Weeknd (track)",
+        )
+        with patch.object(gr.integrations, "run", return_value="Playing Reminder by The Weeknd on Spotify.") as m_run:
+            ok, rep = gr.execute_step(step_sp, box, self.cancel, self.approve, self.notify, self.progress)
+        self.assertTrue(ok)
+        self.assertIn("Reminder", rep)
+        self.assertEqual(m_run.call_args.args[0], ("spotify_play", {"kind": "track", "query": "Reminder by The Weeknd"}))
+
+        # 2. screen_vision (display & window) respects opt-in gates without claiming vision doesn't exist
+        step_vis_disp = gr.TypedAction(
+            id="s2", tool="screen_vision",
+            args={"scope": "display", "question": "What is my desktop wallpaper?"},
+            label="Inspect desktop display (opt-in vision)", read_only=True, local_only_output=True,
+        )
+        with patch.object(gr.vision, "run_display", return_value="Full-display vision is off. Enable display capture explicitly...") as m_disp:
+            ok_v, rep_v = gr.execute_step(step_vis_disp, box, self.cancel, self.approve, self.notify, self.progress)
+        self.assertFalse(ok_v)
+        self.assertIn("Full-display vision is off", rep_v)
+        m_disp.assert_called_once()
+
+        step_vis_win = gr.TypedAction(
+            id="s3", tool="screen_vision",
+            args={"scope": "window", "target": "vscode", "question": "Read the error"},
+            label="Inspect vscode window (opt-in vision)", read_only=True, local_only_output=True,
+        )
+        with patch.object(gr.vision, "inspect_structured_first", return_value="NullPointerException on line 42") as m_win:
+            ok_w, rep_w = gr.execute_step(step_vis_win, box, self.cancel, self.approve, self.notify, self.progress, targets=self.targets)
+        self.assertTrue(ok_w)
+        self.assertIn("NullPointerException", rep_w)
+        m_win.assert_called_once()
+
+        # 3. youtube_search_play calls search_and_play_first_video (not wrong function name)
+        step_yt = gr.TypedAction(
+            id="s4", tool="youtube_search_play",
+            args={"query": "Spring Boot tutorial"},
+            label="Search YouTube",
+        )
+        with patch.object(gr.browser_control, "search_and_play_first_video", return_value={"ok": True, "message": "Playing video."}) as m_yt:
+            ok_y, rep_y = gr.execute_step(step_yt, box, self.cancel, self.approve, self.notify, self.progress)
+        self.assertTrue(ok_y)
+        self.assertEqual(rep_y, "Playing video.")
+        m_yt.assert_called_once()
+
+        # 4. timer_start verifies via builtin._timers cleanly
+        from jarvis.tools import builtin
+        before = set(builtin._timers)
+        step_tm = gr.TypedAction(id="s5", tool="timer_start", args={"seconds": 60}, label="Set timer for 1 min")
+        try:
+            ok_t, rep_t = gr.execute_step(step_tm, box, self.cancel, self.approve, self.notify, self.progress)
+            self.assertTrue(ok_t, rep_t)
+            self.assertIn("Timer", rep_t)
+        finally:
+            for tid in set(builtin._timers) - before:
+                builtin.cancel_timer(tid)
+
+        # 5. recall_memory passes {"words": [...]} as required by integrations.run
+        step_mem = gr.TypedAction(id="s6", tool="recall_memory", args={"action": "recall", "query": "favorite IDE"}, label="Recall", read_only=True)
+        with patch.object(gr.integrations, "run", return_value="I prefer IntelliJ") as m_mem:
+            ok_m, rep_m = gr.execute_step(step_mem, box, self.cancel, self.approve, self.notify, self.progress)
+        self.assertTrue(ok_m)
+        self.assertEqual(m_mem.call_args.args[0], ("recall", {"words": ["favorite", "ide"]}))
+
 
 if __name__ == "__main__":
     unittest.main()
