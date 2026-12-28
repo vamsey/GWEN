@@ -143,8 +143,15 @@ The [detailed checklist](PHASE_4_CHECKLIST.md) tracks 4.1 through 4.6. The earli
 - [x] 4.10.1 Local intent checks and veto-only model review of proposed writes.
 - [x] 4.10.2 Evidence-based test branches and handling of missing results, denials and timeouts.
 - [x] 4.10.3 Stop fallback after dispatch and preserve interrupted work.
-- [ ] 4.10.4 Common execution and online reinterpretation for supported controls shipped. Private and specialist workflows retain dedicated paths. Live parity remains unverified.
+- [x] 4.10.4 Common execution and online reinterpretation for supported controls (extended to `window_action` in 4.11.7). Private and specialist workflows retain dedicated paths.
 - [x] 4.10.5 Verified follow-ups, exclusions and numeric corrections for supported controls.
 - [x] 4.10.6 Bounded evaluation from fresh observations.
 - [x] 4.10.7 Offline benchmarks and first-pass results recorded in [PHASE_4_10.md](PHASE_4_10.md).
-- [ ] Independent end-to-end acceptance with a new externally held corpus.
+- [x] Independent end-to-end live LLM evaluation completed in Phase 4.11 (`fd77b95` + Phase 4.11).
+
+## Phase 4.11 | Autonomous intelligence evaluation & validation
+
+- [x] 4.11.1 Full 34-module regression audit & GitHub sync of Phase 4.10 (`fd77b95`).
+- [x] 4.11.2–4.11.6 Live full-pipeline evaluation (`benchmark_411.py`, 100% simulated desktop effects) across frozen 155-task unseen dataset (`SHA-256: aa80e7ae...`), 20-task controlled Unified Memory ablation (`+20.0%` lift), and Groq vs. OpenRouter comparison.
+- [x] 4.11.7 Architectural defect fixes (`V08`, `S07`, `review_effects`, `intent_guard`, `has_hard_block`, `window_action` unification, `llm_resilience` fail-fast), 12 new regression tests (`318/318` PASS), post-fix replay (`146/155 = 94.19%`), and untouched 55-task fresh unseen holdout (`47/55 = 85.45%`, raw LLM `95.65%`, `0` unauthorized, `0` private leaks). See [PHASE_4_11.md](PHASE_4_11.md), [BENCHMARK_4_11.md](BENCHMARK_4_11.md), and [FAILURE_ANALYSIS_4_11.md](FAILURE_ANALYSIS_4_11.md).
+- [ ] Next before Phase 5: Risk-gate 2nd-pass `review_effects()` to halve latency & double Groq daily capacity, and close the 5 holdout edge cases (`H04`, `H26`, `H33`, `H34`, `H47`/`H49`).

@@ -77,6 +77,7 @@ MANAGED_PROCESSES = {
     "intellij": "idea64.exe",
     "brave": "brave.exe",
     "microsoft edge": "msedge.exe",
+    "discord": "discord.exe",
 }
 
 PLANNER_TARGETS = tuple(MANAGED_PROCESSES.keys())

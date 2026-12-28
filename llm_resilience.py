@@ -99,12 +99,23 @@ def post_with_retry(
             return resp
 
         status = resp.status_code
-        retry_after = _parse_retry_after(resp.headers.get("Retry-After"))
+        raw_retry_after = resp.headers.get("Retry-After")
+        should_retry_hdr = str(resp.headers.get("x-should-retry", "")).strip().lower()
+        retry_after = _parse_retry_after(raw_retry_after)
         last_retry_after = retry_after
+        long_quota_wait = False
+        if raw_retry_after:
+            try:
+                long_quota_wait = float(str(raw_retry_after).strip()) > 15.0
+            except ValueError:
+                pass
         try:
             resp.close()
         except Exception:
             pass
+
+        if status == 429 and (should_retry_hdr == "false" or long_quota_wait):
+            raise RateLimitError(provider_id, retry_after=last_retry_after)
 
         if attempt >= attempts - 1:
             if status == 429:

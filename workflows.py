@@ -38,8 +38,15 @@ UNSUPPORTED = re.compile(
 )
 
 
+_NON_PROJECT_DOMAIN_RE = re.compile(
+    r"\b(?:timer|countdown|alarm|volume|sound|audio|mute|unmute|spotify|youtube|notepad|paint|calculator|dark mode|light mode|theme)\b"
+)
+
+
 def project_goal(cmd):
     if not re.search(r"\b(?:git|repo|repository|project|codebase|workspace|spring boot|maven|gradle)\b", cmd):
+        return False
+    if _NON_PROJECT_DOMAIN_RE.search(cmd):
         return False
     return bool(re.match(
         r"^(?:diagnose|debug|troubleshoot|fix|why (?:is|does)|run (?:the |my )?(?:project |unit )?tests|"

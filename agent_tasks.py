@@ -18,9 +18,19 @@ LIMIT = 8
 VERB = r"(?:open|launch|focus|check|switch|play|pause|resume|set|reduce|lower|turn|change|start|list|show|activate|mute|unmute|read|recall|bring|put|give|snap|maximize|minimize|restore)"
 # Dangerous system/destructive actions are always blocked everywhere.
 HARD_BLOCK = r"\b(?:delete|remove|send|purchase|pay|install|uninstall|shutdown|restart|format|erase|download|upload|execute|powershell|forget|cancel)\b"
+_SAFE_TEST_EXEC_RE = re.compile(
+    r"\bexecute\s+(?:the\s+|my\s+)?(?:(?:maven|gradle|project|unit|spring\s+boot)\s+)?tests?\b",
+    re.I,
+)
 # Negations and "close" are blocked as commands, but permitted inside explicit media titles (e.g. "play Never Gonna Give You Up").
 SOFT_BLOCK = r"\b(?:close|don't|never|do not)\b"
 BLOCK = r"\b(?:delete|remove|send|purchase|pay|install|uninstall|shutdown|restart|format|erase|download|upload|close|execute|powershell|forget|cancel|don't|never|do not)\b"
+
+
+def has_hard_block(text: str) -> bool:
+    """Check only hard destructive/shell blocks while allowing safe test-suite phrasing."""
+    sanitized = _SAFE_TEST_EXEC_RE.sub("run tests", text or "")
+    return bool(re.search(HARD_BLOCK, sanitized, re.I))
 _MIXER_APP_RE = "|".join(MIXER_APPS)
 _EXTRA_JOIN = rf"(?:also|plus)\s+(?={VERB}\b)"
 _CLAUSE_SPLIT = re.compile(rf"\s+(?:(?:and\s+)?{_EXTRA_JOIN}|(?:and then|and|then|afterwards|followed by)\s+)", re.I)

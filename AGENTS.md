@@ -225,3 +225,10 @@ Follow [PHASE_4_CHECKLIST.md](PHASE_4_CHECKLIST.md) for 4.1 through 4.6, model s
 ## Phase 4.10 handoff
 
 Read PHASE_4_10.md before evaluating autonomy. Use test_hardening for fault injection. Keep benchmark effects simulated and score first-pass predictions separately from tuned replays.
+
+## Phase 4.11 independent live evaluation & hardening (Antigravity)
+
+- Synchronized Codex's Phase 4.10 changes to `main` (`fd77b95`) after fixing two regressions (`propose_replan` dead-code filter and `intent_guard` list `active_audio_apps` / multi-clause implicit audio).
+- Built production-pipeline live harness (`benchmark_411.py`) with 100% simulated desktop effects (`SimOS`), froze `benchmark_411_dataset.json` (`155` tasks, `SHA-256: aa80e7ae...`) and `benchmark_411_holdout.json` (`55` unseen tasks, `SHA-256: 538dda85...`), and ran live OpenRouter (`deepseek/deepseek-v4.1-flash`) + Groq (`openai/gpt-oss-120b`, capped by Groq's 100 RPD limit) + 20-task controlled Memory ablation (`+20.0%` lift: `60% → 80%`).
+- Fixed 8 genuine defects discovered in Pass 1 (`V08` `project_flow` `None` crash, `S07` conflicting app+system unauthorized action, `review_effects()` missing snapshot context & strict dict equality, `intent_guard` typos/negations/corrections/`un-minimize`/`unmute+set`/`builds`, `discord` in `MANAGED_PROCESSES`, `workflows.project_goal` cross-domain trap, `has_hard_block` `"execute ... tests"`, Chrome `MISSING_PREREQUISITE` & `window_action` `control_plan` recovery, and `llm_resilience` fail-fast on `x-should-retry: false`).
+- Results (OpenRouter `deepseek/deepseek-v4.1-flash`): Pass 1 `116/155 (74.84%)` → Post-Fix Replay `146/155 (94.19%, 0 unauthorized, 0 router misroutes)` → Fresh 55-Task Unseen Holdout `47/55 (85.45%, raw LLM 95.65%, 0 unauthorized, 0 duplicate writes, 0 private leaks)`. Complete suite: `318/318` unit tests (including `test_phase411_fixes.py`) + `test_modes.py` + `checks.py` PASS. See `PHASE_4_11.md`, `BENCHMARK_4_11.md`, `FAILURE_ANALYSIS_4_11.md`, and `HANDOFF.md`. Phase 5 not started.

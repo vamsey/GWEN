@@ -18,7 +18,7 @@ Try "turn Spotify down to thirty percent" followed by "actually make it eighteen
 
 Try "switch to YouTube tab also set system volume to 72%". GWEN may open YouTube when no tab exists. Asking to pause an existing video never opens a replacement. After "raise system volume to 94", "now make it 22" uses the verified system control for up to ten minutes if no other request intervenes. New Chat clears this reference.
 
-For development, start with [HANDOFF.md](HANDOFF.md), [ROADMAP.md](ROADMAP.md) and [ARCHITECTURE.md](ARCHITECTURE.md).
+For development, start with [HANDOFF.md](HANDOFF.md), [ROADMAP.md](ROADMAP.md), [ARCHITECTURE.md](ARCHITECTURE.md), and [PHASE_4_11.md](PHASE_4_11.md).
 
 Double-click Start-GWEN.cmd on the configured laptop. Hover at the top center,
 click to type, use Enter to submit and Escape to fold. Closing chat leaves the

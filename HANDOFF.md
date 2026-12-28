@@ -1,5 +1,45 @@
 # GWEN handoff
 
+## Antigravity to ChatGPT Codex — Phase 4.11 Independent Evaluation
+
+**Date:** 2026-12-28 | **Audited Baseline:** Phase 4.10 (`fd77b95`) | **Full Reports:** [PHASE_4_11.md](PHASE_4_11.md), [BENCHMARK_4_11.md](BENCHMARK_4_11.md), [FAILURE_ANALYSIS_4_11.md](FAILURE_ANALYSIS_4_11.md), [benchmark_411_summary.json](benchmark_411_summary.json)
+
+### 1. What Codex Implemented Well in Phase 4.10
+- **Zero-trust post-dispatch termination (`4.10.3`) and structured `StepEvidence` (`4.10.2`):** Cleanly eliminated secondary `Brain` execution after dispatch faults and guaranteed unknown/errored tool calls never activate `on_fail` branches.
+- **Veto-only semantic review & blind directional audio (`4.10.1`):** Forbidding action substitution (`{"matches": True, "steps": [...]}`) and hiding the planner proposal on single-step directional audio is a strong safety pattern (`test_hardening.py` + `test_interpretation.py`).
+- **Scoped one-turn Groq → OpenRouter fallback (`run_scope.Scope`) & `chat_only` guard:** Clean, leak-free provider fallback and zero secondary tool execution after a `chat` verdict.
+- **Unifying local controls onto `general_reasoner.control_plan` (`4.10.4`):** Great architectural step toward one execution loop, one budget, and uniform memory recording.
+
+### 2. What Codex Got Wrong (Verified by Live Full-Pipeline Evaluation)
+- **Over-vetoing was the #1 bottleneck — not LLM reasoning:** On our frozen 155-task unseen suite (`SHA-256: aa80e7ae...`), live OpenRouter DeepSeek V4.1 Flash achieved **`92.06%` (`116/126`) raw LLM accuracy**, yet Phase 4.10's `review_effects()` (`19` false vetoes) + `intent_guard.py` (`9` false vetoes) + router interceptions (`8`) dragged real end-to-end completion down to **`74.84%` (`116/155`)**.
+- **`90/90` in `test_interpretation.py` masked production defects:** Because it injected ground-truth `plan_for(expected)` proposals and mocked `review_effects` to return `{"matches": True}`, it missed:
+  1. **Real production crash (`V08`):** `semantic_intent` returned `Intent("project_flow", cmd)` → `command_router._classify()` set `payload=None` → `workflows.run_project(None, ...)` threw `TypeError`.
+  2. **The sole unauthorized action (`S07`):** `"set Spotify system volume to 40%"` bypassed `semantic_intent`'s `Clarify` via `_needs_interpretation()` and slipped past `intent_guard` because `intent_guard` only checked `if not app` (never symmetric `if app and system_volume`).
+  3. **Groq free-tier quota halving:** Mandatory 2nd-pass `review_effects()` doubles API calls per command, cutting Groq `openai/gpt-oss-120b`'s hard `100 RPD` free quota down to ~50 commands/day (`14.0%` availability on our 50-task Groq run; `x-ratelimit-limit-requests: 100`, `x-should-retry: false`).
+  4. **Regressions caught on `fd77b95`:** `general_reasoner.propose_replan` dead-code filter broke `test_failure_recovery`, and `intent_guard.mismatch` crashed on list-typed `active_audio_apps` in `test_benchmark_phase49`.
+  5. **Overly strict `intent_guard` & `review_effects`:** `review_effects()` stripped `preferred_ide`, `saved_project`, `active_audio_apps` volumes/mutes, and `running_apps`, rejected `{"matches": True, "reason": "..."}`, and included read-only probes in `proposal`; `intent_guard` vetoed 1-char typos (`notpad`, `discrod`), `un-minimize`, positive-action + exclusion (`"launch Paint, don't open Notepad"`), mid-sentence app/timer corrections, paused-music resume, adjacent `unmute`+`set 50%`, and `"builds"`.
+
+### 3. Measured Phase 4.11 Results (100% Simulated Effects, Live Cloud Inference)
+- **Full automated suite:** **`318 / 318` unit tests PASS** (`39.9s`, including 12 new regression tests in `test_phase411_fixes.py`), `test_modes.py` PASS, `checks.py` PASS.
+- **OpenRouter (`deepseek/deepseek-v4.1-flash`) — Strictly Separated Runs:**
+  - **First Pass (155 frozen tasks, `SHA-256: aa80e7ae...`):** `116 / 155` (**74.84%**; `110/149 = 73.83%` supported; raw LLM `92.06%`; `1` unauthorized action `S07`; `0` private leaks; `$0.0399`).
+  - **Post-Fix Replay (SAME 155 frozen tasks):** `146 / 155` (**94.19%**; `140/149 = 93.96%` supported; `146/154 = 94.81%` excl. 1 API JSON error; **`0` unauthorized**, **`0` router misroutes**, **`0` private leaks**; `$0.0409`).
+  - **Fresh Unseen Holdout (55 brand-new tasks, `SHA-256: 538dda85...`):** `47 / 55` (**85.45%**; `45/53 = 84.91%` supported; raw LLM **`95.65%`** `44/46`; **`0` unauthorized**, **`0` duplicate writes**, **`0` private leaks**; `100%` on audio, browser, timers, developer, safety; `$0.0141`). *(49/55 = 89.09% excluding 2 fixture/assertion bugs `H30`/`H39`.)*
+- **Controlled Unified Memory Ablation (`20` multi-turn tasks, same model):** **WITH Memory `16/20 (80.0%)`** vs. **WITHOUT Memory `12/20 (60.0%)`** (**`+20.0%` lift**, `-664 ms` median latency, `-1,697` tokens, `0` private leaks).
+- **Groq (`openai/gpt-oss-120b`, 50 stratified tasks):** Blocked by Groq's hard `100 RPD` free cap (`43/50` HTTP 429s, `14.0%` availability, `13/50` local/safety passed, `0` unauthorized, `0` private leaks).
+
+### 4. What We Should Redesign Next (Before Expanding Autonomy)
+1. **Make `review_effects()` risk-gated instead of unconditional:** Calling a 2nd LLM on every single simple command (`open Paint`, `12 minute timer`, `switch to YouTube`) doubles latency (`3.4s` median), halves Groq's `100 RPD` free quota, and still caused `6/9` replay failures. Run 2nd-pass LLM review ONLY on genuinely risky/ambiguous/directional-audio/multi-step writes, and let deterministic `intent_guard` clear high-confidence single-step actions in 1 LLM call.
+2. **Fix the 5 real gaps surfaced by the untouched 55-task holdout (`H04`, `H26`, `H33`, `H34`, `H47`/`H49`):**
+   - Exempt `"file explorer"` from `_needs_interpretation()`'s `\bfiles?\b` filter (`H04`).
+   - Pass `recent_dev_action` in `env_snapshot` so `intent_guard` permits `"run them again"` pronoun test reruns (`M11`, `H26`).
+   - Allow semantic-reviewed `theme_set` when visual-brightness idioms appear (`H34`) and prevent planner over-helpfulness appending unrequested `maximize` steps (`H33`).
+   - Default `chrome_youtube_tab` to `open_if_missing=True` when no `chrome_video` negative-control step exists (`H47`), and prevent unnecessary `depends_on` edges between independent OS resources (`H49`).
+3. **Unify remaining specialist executors (`workflows.py`, `goal_engine.py`, `agent_tasks.py`)** onto `adapter_registry` + `general_reasoner` so there is truly one execution/telemetry path (eliminating `V14`-style telemetry duplication).
+4. **Do NOT start Phase 5** until the owner authorizes next priorities; keep saved provider `groq`, vision OFF by default (pre-capture popup only), Ollama stopped, and pinned UFO/Jarvis clean.
+
+---
+
 ## 2026-12-28 | Phase 4.10 reasoning hardening
 
 Model interpretation now precedes loose parser matches, directional audio has a blind second check, and the active worker can recover the previous verified control. DeepSeek via OpenRouter fallback was tested with simulated responses only. See test_interpretation.py. The 101-prompt integration check injects correct proposals, so it measures wiring only.

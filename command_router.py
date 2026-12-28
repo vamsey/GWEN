@@ -121,7 +121,7 @@ def _needs_interpretation(text, route):
         return False
     if autonomous_agent.get_mode() == autonomous_agent.AgentMode.OBSERVE:
         return False
-    if contains_secret(text) or looks_like_injection(text) or agent_tasks.has_blocked_request(text):
+    if contains_secret(text) or looks_like_injection(text) or agent_tasks.has_hard_block(text):
         return False
     cmd = tools_gwen.normalize(text)
     if route.kind == "tool":
@@ -199,7 +199,13 @@ def _classify(text: str, targets) -> Route:
                 media_plan = media_router.route(intent.text, {"media_control": True, "app_volume": True})
                 if media_plan:
                     return Route("media", intent.text, media_plan[0], "Checking audio...", use_progress_signal=False)
-            return Route(intent.route, intent.text, None, "Checking the request...", True)
+            return Route(
+                intent.route,
+                intent.text,
+                intent.text if intent.route == "project_flow" else None,
+                "Checking the request...",
+                True,
+            )
         control = reasoning_agent.resolve_control(normalized, getattr(targets, "memory", None))
         if control:
             return Route("agent", control, None, "Checking controls...", True)
@@ -520,7 +526,10 @@ def _dispatch(
     try:
         if kind == "project_flow":
             return _finalize(
-                workflows.run_project(route.payload, cancel, pause, progress, approve, memory=mem, task_id=task_id, structured=True),
+                workflows.run_project(
+                    route.payload or tools_gwen.normalize(route.text),
+                    cancel, pause, progress, approve, memory=mem, task_id=task_id, structured=True,
+                ),
                 tool_name="project_flow",
                 local_only=True,
             )
@@ -785,6 +794,12 @@ def _dispatch(
         mapped = {"volume":"system_volume", "theme":"theme_set", "set_timer":"timer_start"}.get(name)
         if mapped:
             control = (mapped, params)
+        elif name == "window_action":
+            from app_registry import PLANNER_TARGETS, canonical_app
+            w_act = (params.get("action") or "").lower()
+            w_app = canonical_app(tools_gwen.normalize(params.get("name") or params.get("app") or ""))
+            if w_act in {"minimize", "maximize", "restore"} and w_app in PLANNER_TARGETS:
+                control = ("window_action", {"action": w_act, "app": w_app})
     elif kind == "media" and route.payload[0] == "app_volume":
         control = route.payload
     if control:

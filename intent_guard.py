@@ -1,7 +1,11 @@
 """Evidence checks on proposed effects. Never generate actions from text here."""
+import difflib
 import re
 import semantic_intent
 from app_registry import APP_ALIASES, PLANNER_TARGETS, MIXER_APPS
+
+_SINGLE_WORD_APPS = tuple(sorted({name for name in set(PLANNER_TARGETS) | set(MIXER_APPS) if " " not in name}))
+_CORRECTION_SPLIT_RE = re.compile(r"\b(?:i meant|make that|actually(?: make it)?|no make it|wait no|no wait|never ?mind|sorry(?: make it)?)\b")
 
 
 def mentions(text, name):
@@ -15,6 +19,13 @@ def app_names(text):
         names.add("vscode")
     if "intellij" in text:
         names.add("intellij")
+    # Conservative 1-edit typo tolerance for single-word app names (e.g. notpad -> notepad, discrod -> discord)
+    for tok in re.findall(r"[a-z]{5,16}", text):
+        if tok in names:
+            continue
+        hit = difflib.get_close_matches(tok, _SINGLE_WORD_APPS, n=1, cutoff=0.82)
+        if hit:
+            names.add(hit[0])
     return names
 
 
@@ -43,6 +54,34 @@ def volume_values(text):
     return values
 
 
+def _negation_violated(text, step, app, verb):
+    """Reject a step ONLY when it actually violates a negated verb/target in text."""
+    for neg_verb, rest in re.findall(
+        r"\b(?:do not|don't|never|dont)\s+(open|launch|start|set|run|play|change|mute|unmute|touch|switch)\b([^,;.!?]*)",
+        text,
+    ):
+        rest_apps = app_names(rest.split(" and ")[0])
+        if neg_verb == "mute" and step.tool in {"app_volume", "system_volume", "chrome_video"} and verb == "mute":
+            if not rest_apps or not app or app in rest_apps:
+                return True
+        if neg_verb == "unmute" and step.tool in {"app_volume", "system_volume", "chrome_video"} and verb == "unmute":
+            if not rest_apps or not app or app in rest_apps:
+                return True
+        if neg_verb in {"open", "launch", "start"} and (verb == "open" or verb.startswith("open_")):
+            if not rest_apps or app in rest_apps:
+                return True
+        if neg_verb == "play" and step.tool in {"spotify_play", "media_control", "youtube_search_play", "chrome_video"} and verb in {"play", ""}:
+            return True
+        if neg_verb == "run" and step.tool == "dev_project" and verb == "run_tests":
+            return True
+        if neg_verb in {"set", "change", "touch", "switch"}:
+            if rest_apps and app in rest_apps:
+                return True
+            if not rest_apps and re.match(r"^(?:do not|don't|never|dont)\b", text.strip()):
+                return True
+    return False
+
+
 def mismatch(text, steps, snapshot, *, semantic_review=False):
     """Conservative veto of unsupported targets, contrary quantities and unrequested effects."""
     text = text.casefold().replace("’", "'")
@@ -51,7 +90,7 @@ def mismatch(text, steps, snapshot, *, semantic_review=False):
     parts = re.split(r"\b(?:and then|then|afterwards|also|otherwise|and)\b|[,;]", text)
     named = app_names(text)
     excluded = set()
-    for phrase in re.findall(r"\b(?:not|never|don't|dont|instead of|rather than|except|leave)\s+([^,;.]+)", text):
+    for phrase in re.findall(r"\b(?:not|never|don't|dont|do not|instead of|rather than|except|leave)\s+([^,;.]+)", text):
         excluded.update(app_names(phrase.split(" and ")[0]))
     recent = snapshot.get("recent_control")
     if isinstance(recent, dict):
@@ -86,18 +125,35 @@ def mismatch(text, steps, snapshot, *, semantic_review=False):
             continue
         if re.match(r"^(?:explain|what are|how (?:do|can|would)|write a |describe|tell me about)\b", text):
             return "Do you want an explanation or should I perform the action?"
-        if re.search(r"\b(?:do not|don't|never|dont)\s+(?:open|launch|start|set|run|play|change|mute|touch|switch)\b", text):
+        if _negation_violated(text, step, app, verb):
             return "Please specify the actions you want me to take."
         if app and app not in named:
             named_audio = named & set(MIXER_APPS)
-            implicit = (tool in {"app_volume", "media_control"} and not named_audio
-                        and (recent == app or (not recent and playing == [app])))
+            implicit_audio = (
+                tool == "app_volume" and not named_audio
+                and (recent == app or (not recent and playing == [app]))
+            )
+            media_clauses = [p for p in parts if re.search(r"\b(?:music|song|track|tunes|playlist|play|pause|resume|continue|skip|next|previous)\b", p)]
+            media_named_apps = set().union(*(app_names(p) & set(MIXER_APPS) for p in media_clauses)) if media_clauses else set()
+            implicit_media = (
+                tool == "media_control" and not media_named_apps
+                and (
+                    recent == app
+                    or playing == [app]
+                    or (app in audio_map and len(audio_map) == 1)
+                    or (app == "spotify" and bool(re.search(r"\b(?:music|song|track|tunes|playlist)\b", text)))
+                )
+            )
             preferred = tool == "dev_project" and snapshot.get("preferred_ide") == app and not named
-            if not (implicit or preferred):
+            implicit_utility = (
+                semantic_review and not named and tool == "desktop_app" and verb == "open"
+                and app in {"notepad", "calculator", "paint", "settings", "file explorer"}
+            )
+            if not (implicit_audio or implicit_media or preferred or implicit_utility):
                 return "Which app should I use?"
         if tool in {"desktop_app", "window_action", "dev_project"}:
             relevant = [p for p in parts if app and app in app_names(p)] or [text]
-            if verb == "run_tests" and not re.search(r"\b(?:test|tests|suite|build)\b", text):
+            if verb == "run_tests" and not re.search(r"\b(?:test|tests|suite|builds?|compil\w*)\b", text):
                 return "Should I run the project tests?"
             if verb == "open" or verb.startswith("open_"):
                 if all(re.search(r"\b(?:check|whether|already|running\?|is there|do i have|focus|foreground|switch|active window)\b", p)
@@ -107,14 +163,23 @@ def mismatch(text, steps, snapshot, *, semantic_review=False):
                     return "Should I open the app?"
             if not semantic_review and verb == "focus" and not re.search(r"\b(?:focus|foreground|front|switch|jump|active window|select|take me|bring|activate)\b", text):
                 return "Should I switch to the existing window?"
-            if tool == "window_action" and verb not in text and (not semantic_review or re.search(r"\b(?:minimize|maximize|restore)\b", text)):
+            restores = verb == "restore" and bool(re.search(r"\bun-?minimize\b", text))
+            if tool == "window_action" and not restores and verb not in text and (not semantic_review or re.search(r"(?<!un-)(?<!un)\b(?:minimize|maximize|restore)\b", text)):
                 return "What window change should I make?"
         if tool in {"app_volume", "system_volume"}:
             if not app and not recent and not named and re.search(r"\b(?:it|that)\b", text) and not re.search(r"\b(?:master|system|speakers?|computer|laptop|pc)\b", text):
                 return "Which audio control should I change?"
-            audio = [p for p in parts if re.search(r"\b(?:volume|sound|music|tunes|audio|louder|quieter|quiet|silence|mute|unmute|softer|tone|hear|loud|blasting)\b|%|\b\d+\b", p)]
+            audio = [p for p in parts if re.search(r"\b(?:volume|sound|music|tunes|audio|louder|quieter|quiet|silence|mute|unmute|softer|tone|hear|loud|blasting|kill)\b|%|\b\d+\b", p)]
+            # Reject contradictory mixed app + system target in the same audio clause (e.g. "set Spotify system volume to 40%")
+            for p in audio:
+                if (app_names(p) & set(MIXER_APPS)) and re.search(r"\b(?:system|master|computer|pc|laptop)\s+(?:volume|audio|sound)\b", p):
+                    return "Did you mean system volume or an app?"
             candidates = [p for p in audio if app in app_names(p)] if app else [
                 p for p in audio if not (app_names(p) & set(MIXER_APPS)) or re.search(r"\b(?:system|master|computer|pc|laptop)\b", p)]
+            if verb in {"mute", "unmute"}:
+                mute_cands = [p for p in candidates if re.search(r"\b(?:mute|unmute|silence|audible|hear|kill)\b", p)]
+                if mute_cands:
+                    candidates = mute_cands
             if app and not candidates and audio and any((app_names(p) & set(MIXER_APPS)) - {app} for p in audio):
                 return "Which app should I change?"
             if not app and not candidates and (named & set(MIXER_APPS)):
@@ -127,7 +192,7 @@ def mismatch(text, steps, snapshot, *, semantic_review=False):
             if not semantic_review and not re.search(r"\b(?:volume|audio|sound|music|tunes|mute|unmute|silence|quiet|quieter|softer|tone|lower|louder|hear|blasting|loud|distracting|turn|drop|raise|reduce|set|speakers?|loudness|quarter)\b|%", phrase) and not recent:
                 return "What audio setting should I change?"
             # Check quantities locally even for idioms accepted by semantic review.
-            amount = re.split(r"\b(?:i meant|make that|actually(?: make it)?|no make it)\b", phrase)[-1]
+            amount = _CORRECTION_SPLIT_RE.split(phrase)[-1]
             numbers = volume_values(amount) or volume_values(phrase)
             if numbers and verb in {"up","down"} and re.search(r"\bto\b", amount) and not re.search(r"\bby\b", amount):
                 return "Should I set an absolute volume or adjust it by a percentage?"
@@ -148,7 +213,8 @@ def mismatch(text, steps, snapshot, *, semantic_review=False):
         if tool == "timer_start":
             if not semantic_review and not re.search(r"\b(?:timer|countdown|remind|alarm|minutes?|hours?|seconds?)\b", text):
                 return "How long should the timer run?"
-            intervals = re.findall(r"\b(\d+)[ -]*(hour|minute|second)s?\b", text)
+            timer_tail = _CORRECTION_SPLIT_RE.split(text)[-1]
+            intervals = re.findall(r"\b(\d+)[ -]*(hour|minute|second)s?\b", timer_tail) or re.findall(r"\b(\d+)[ -]*(hour|minute|second)s?\b", text)
             if intervals and sum(int(n)*{"hour":3600,"minute":60,"second":1}[u] for n,u in intervals) != a["seconds"]:
                 return "Please confirm the timer duration."
         if tool in {"spotify_play", "media_control", "chrome_video", "youtube_search_play"}:
@@ -161,7 +227,12 @@ def mismatch(text, steps, snapshot, *, semantic_review=False):
 
 def desktop_mismatch(text, steps):
     """Compare the ordered named targets of a complete desktop request to its plan."""
-    text = text.casefold()
+    text = text.casefold().replace("’", "'")
+    # If the user corrected themselves mid-sentence ("open Notepad — wait no, open Settings instead"),
+    # compare against the corrected tail when it names a target app.
+    tail = _CORRECTION_SPLIT_RE.split(text)[-1]
+    if tail != text and app_names(tail):
+        text = tail
     spans = []
     for name in PLANNER_TARGETS:
         for alias in [name] + [k for k, v in APP_ALIASES.items() if v == name]:
@@ -175,7 +246,7 @@ def desktop_mismatch(text, steps):
             end = start - negative_length
     # A negated alternative is not a second requested desktop action.
     excluded = set()
-    for phrase in re.findall(r"\b(?:not|instead of|rather than)\s+([^,;.]+)", text):
+    for phrase in re.findall(r"\b(?:not|never|don't|dont|do not|instead of|rather than)\s+([^,;.]+)", text):
         excluded.update(app_names(phrase.split(" and ")[0]))
     requested = [name for name in requested if name not in excluded]
     actual = [s.args["app"] for s in steps if "app" in s.args]
