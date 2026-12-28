@@ -96,7 +96,7 @@ def compile_step(part, box):
         return Step("project",{"folder":folder},f"Open project folder in Explorer: {folder}")
     if part in ("time","current time","what time is it","date","current date"):
         return Step("clock",{}, "date" if "date" in part else "time")
-    m = re.fullmatch(r"(?:(?:start|set) )?(?:a )?(?:timer (?:for )?)?(\d{1,4})[- ](seconds?|minutes?|hours?)(?: timer)?", part)
+    m = re.fullmatch(r"(?:(?:start|set) )?(?:a )?(?:timer (?:for )?)?(\d{1,5})[- ](seconds?|minutes?|hours?)(?: timer)?", part)
     if m and "timer" in part:
         seconds = int(m[1])*{"s":1,"m":60,"h":3600}[m[2][0]]
         if 1 <= seconds <= 86400:

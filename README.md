@@ -1,5 +1,9 @@
 # GWEN 0.3 for Windows 11
 
+## More ways to give commands
+
+Try "turn Spotify down to thirty percent" followed by "actually make it eighteen" within ten minutes, or "start a timer for an hour and a half". A correction needs a recent verified control. "If my Maven tests fail bring up IntelliJ" runs tests now and opens the app only on a verified failure. It does not monitor future builds.
+
 ## Multi-step controls
 
 Try "switch to YouTube tab also set system volume to 72%". GWEN may open YouTube when no tab exists. Asking to pause an existing video never opens a replacement. After "raise system volume to 94", "now make it 22" uses the verified system control for up to ten minutes if no other request intervenes. New Chat clears this reference.

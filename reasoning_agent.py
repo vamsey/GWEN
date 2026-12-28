@@ -168,6 +168,7 @@ def execute(text, cancel, progress, approve, notify, *, calls=None, targets=None
             reports.append(report)
             if mem and task_id:
                 record = mem.record_action(task_id, step_id=f"action_{attempted}", label=step.label,
+                                  target=step.args.get("app", "") if step.tool == "mixer" else "",
                                   kind=step.tool, status="completed" if ok else "unverified",
                                   verified=ok, detail=report, source="coordinator", local_only=True)
                 if record:

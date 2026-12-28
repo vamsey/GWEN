@@ -12,6 +12,7 @@ from typing import Any, Callable
 
 import agent_tasks
 import reasoning_agent
+import semantic_intent
 import run_scope
 import autonomous_agent
 import browser_control
@@ -105,6 +106,9 @@ def _classify(text: str, targets) -> Route:
         return Route(kind="calculator", text=text, status_text="Checking Calculator...")
 
     try:
+        intent = semantic_intent.resolve(normalized, getattr(targets, "memory", None))
+        if intent:
+            return Route(intent.route, intent.text, None, "Checking the request...", True)
         control = reasoning_agent.resolve_control(normalized, getattr(targets, "memory", None))
         if control:
             return Route("agent", control, None, "Checking controls...", True)
@@ -370,6 +374,8 @@ def _dispatch(
                                 step_id=f"exec_{kind}",
                                 label=route.text[:140],
                                 kind=kind,
+                                target=(route.payload[1].get("app", "") if kind == "media"
+                                        and route.payload[0] == "app_volume" and route.payload[1].get("action") == "set" else ""),
                                 status=step_status,
                                 verified=final_verified,
                                 detail=reply[:400],

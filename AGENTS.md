@@ -45,7 +45,7 @@ Also consult [HANDOFF.md](HANDOFF.md), [ARCHITECTURE.md](ARCHITECTURE.md), and [
 ## 4. Verification Commands
 Run from `c:\Users\saima\Projects\GWEN` in PowerShell:
 ```powershell
-.\.venv\Scripts\python.exe -m unittest test_providers test_agent_tasks test_jarvis test_bridge test_planner test_integrations test_phase3 test_notch test_hygiene test_vision test_screen_context test_desktop_control test_browser_control test_autonomous_agent test_dev_github test_safety_reliability test_workflows test_goals test_memory test_memory_integration test_context_engineering test_reasoning_agent
+.\.venv\Scripts\python.exe -m unittest test_providers test_agent_tasks test_jarvis test_bridge test_planner test_integrations test_phase3 test_notch test_hygiene test_vision test_screen_context test_desktop_control test_browser_control test_autonomous_agent test_dev_github test_safety_reliability test_workflows test_goals test_memory test_memory_integration test_context_engineering test_reasoning_agent test_semantic_intent
 .\.venv\Scripts\python.exe test_modes.py
 .\.venv\Scripts\python.exe checks.py
 ```
@@ -211,3 +211,6 @@ Follow [PHASE_4_CHECKLIST.md](PHASE_4_CHECKLIST.md) for 4.1 through 4.6, model s
 1. Add inspectable, editable and deletable encrypted preferences and project context. Keep session history separate. Never learn credentials, test facts or sensitive information implicitly.
 2. Add explicit project resumption with last verified state, pending tasks and scoped retrieval. Resolve ambiguous projects by asking. Verify recall, correction, expiry, deletion and restart.
 3. Add user-approved routines, scheduling, reminders and optional proactive suggestions. Support quiet hours, pause, revocation, deduplication and missed-run handling. Reconfirm sensitive effects and verify every outcome. Preserve manual controls throughout.
+
+### Codex - Phase 4.9.2 semantic intent
+- Keep semantic_intent.py side-effect free. Run test_semantic_intent with the suite. See HANDOFF for simulated evidence and sync status.

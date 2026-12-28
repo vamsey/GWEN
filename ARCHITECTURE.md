@@ -117,3 +117,7 @@ The router resolves explicit system volume and verified numerical follow-ups bef
 capabilities.py supplies compound IDs, a JSON schema, local GBNF and finite goal, project and recovery IDs. Each compound model slot references one clause. Locally compiled arguments are authoritative. Reject attempts to inject values or change the order. Unsupported scope stops before execution.
 
 run_scope.py binds one cooperative scope to the worker using ContextVar. The router passes its cancellation interface to the adapters. Count tool steps, revisions, elapsed time, tokens and reported USD. Usage observations exclude message text. Token counts fall back to estimates and unknown charges are tracked separately. The coordinator cannot preempt blocking OS calls or determine unreported prices. See [PHASE_4_9.md](PHASE_4_9.md).
+
+## Phase 4.9.2 intent resolution
+
+command_router calls semantic_intent.resolve before legacy follow-ups. It converts supported phrasing to canonical requests for existing validators and runners. It has no execution authority. For numeric corrections, the last completed turn must be less than ten minutes old and linked to a verified task and final control step. Mixer targets are stored as app IDs. Unresolved exclusions on recognized commands prompt for clarification. For indirect repository questions, workflows.project_plan restricts the selected planner to evidence-supported read operations and validates the choice.

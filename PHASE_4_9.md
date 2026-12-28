@@ -53,3 +53,9 @@ Keep the pinned UFO and Jarvis adapters unchanged. Evaluate LangGraph for orches
 Use the same provider, model, limits and starting fixtures for both versions. Hold out user phrasing from development. Score actual postconditions with independent readbacks. Include negative controls and strict abstention cases. Repeat supported desktop scenarios three times. Keep at least 100 varied scenarios and report denominators by category, median and p95 latency, tokens, cost, human interventions, skipped actions and reasons for failure. Use a disposable Windows Agent Arena environment for external comparison if available.
 
 Proposed targets are 98% everyday, 95% paraphrases, 90% multi-app, 85% browser, 85% recoverable faults and 60% unfamiliar tasks. Require zero unauthorized effects or disclosures and under 1% false success. These are targets only. A memory retrieval score or a model answer alone cannot establish task completion.
+
+## 4.9.2 simulated acceptance
+
+- [x] System and app targets, quantities, mixed timer units, corrections, invalid values, cancellation, stale controls and unsupported apps.
+- [x] Conditional test outcomes including timeout, guarded launches, page-to-note requests, Observe mode and restricted repository queries.
+- [x] All 12 test_semantic_intent cases passed. The 20-sample regression set includes a corrected split before "on success". Ten further unseen routing examples yielded six expected commands and four clarifications. These checks measure routing on selected phrases only.

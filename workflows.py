@@ -66,6 +66,14 @@ def project_plan(cmd, cancel, *, memory=None):
     choices = []
     for clause in clauses:
         keys = {k for k, pattern in EVIDENCE.items() if re.search(pattern, clause)}
+        if keys <= {"project"} and re.search(r"\b(?:git|repo|repository)\b", clause):
+            # Let the selected planner distinguish only evidence-supported reads.
+            if re.search(r"\b(?:lately|recently|since|working on|touched)\b", clause):
+                keys.update(("status", "log"))
+            if re.search(r"\b(?:working copy|pending|uncommitted)\b", clause):
+                keys.update(("status", "diff"))
+            if "checked out" in clause:
+                keys.add("branch")
         if len(keys) > 1:
             keys.discard("project")
         if not keys and re.fullmatch(r"[a-z ]{3,72}", clause):
