@@ -77,6 +77,7 @@ class MemoryManager:
         resolved_text: str = "",
         references: dict[str, Any] | None = None,
         turn_id: str | None = None,
+        local_only: bool = False,
     ) -> TurnRecord:
         with self._lock:
             return self.conversation.begin_turn(
@@ -87,6 +88,7 @@ class MemoryManager:
                 resolved_text=resolved_text,
                 references=references,
                 turn_id=turn_id,
+                local_only=local_only,
             )
 
     def complete_turn(
@@ -100,6 +102,7 @@ class MemoryManager:
         tool_names: list[str] | None = None,
         task_id: str | None = None,
         status: str = "completed",
+        local_only: bool | None = None,
     ) -> TurnRecord | None:
         with self._lock:
             rec = self.conversation.complete_turn(
@@ -111,6 +114,7 @@ class MemoryManager:
                 tool_names=tool_names,
                 task_id=task_id,
                 status=status,
+                local_only=local_only,
             )
             if rec is not None and self.conversation.persist_session:
                 self.storage.save_session_snapshot(self.session_id, self.conversation.snapshot())
@@ -142,6 +146,7 @@ class MemoryManager:
         constraints: list[str] | None = None,
         project_id: str = "",
         task_id: str | None = None,
+        local_only: bool = False,
     ) -> WorkingTask:
         with self._lock:
             refs = []
@@ -158,6 +163,7 @@ class MemoryManager:
                 conversation_refs=refs,
                 project_id=project_id or self.project.active_project_id,
                 task_id=task_id,
+                local_only=local_only,
             )
 
     def update_task(
@@ -171,6 +177,7 @@ class MemoryManager:
         verified: bool | None = None,
         project_id: str | None = None,
         outstanding_question: str | None = None,
+        local_only: bool | None = None,
     ) -> WorkingTask | None:
         with self._lock:
             return self.working.update_task(
@@ -182,6 +189,7 @@ class MemoryManager:
                 verified=verified,
                 project_id=project_id,
                 outstanding_question=outstanding_question,
+                local_only=local_only,
             )
 
     def record_action(
@@ -196,6 +204,7 @@ class MemoryManager:
         verified: bool = False,
         detail: str = "",
         source: str = "",
+        local_only: bool = False,
     ) -> StepRecord | None:
         with self._lock:
             return self.working.record_action(
@@ -208,6 +217,7 @@ class MemoryManager:
                 verified=verified,
                 detail=detail,
                 source=source,
+                local_only=local_only,
             )
 
     def record_observation(

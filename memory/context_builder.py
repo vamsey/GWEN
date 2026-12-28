@@ -153,10 +153,17 @@ class ContextBuilder:
         used += estimate_tokens(rolling_summary)
 
         # 3. Active working task state + recent verified tool results + recent observations
+        is_cloud = (provider or "local").strip().lower() != "local"
         active_pid = self.project.active_project_id or self.working.last_project_id
         rem = max(0, total_budget - used)
         active_task_obj = self.working.get_task()
-        if active_task_obj is not None and active_pid and active_task_obj.project_id and active_task_obj.project_id != active_pid:
+        if (
+            active_task_obj is not None
+            and (
+                (is_cloud and active_task_obj.local_only)
+                or (active_pid and active_task_obj.project_id and active_task_obj.project_id != active_pid)
+            )
+        ):
             active_task_raw = ""
         else:
             active_task_raw = self.working.summarize_active()
@@ -168,7 +175,9 @@ class ContextBuilder:
         rem = max(0, total_budget - used)
         tool_cap = min(prof.working_tokens // 2, rem)
         tool_used = 0
-        for item in dedupe_preserve_order(self.working.recent_verified_results(limit=4, project_id=active_pid)):
+        for item in dedupe_preserve_order(
+            self.working.recent_verified_results(limit=4, project_id=active_pid, include_local_only=not is_cloud)
+        ):
             cost = estimate_tokens(item)
             if tool_used + cost > tool_cap:
                 truncated = True
@@ -180,7 +189,11 @@ class ContextBuilder:
         recent_observations: list[str] = []
         if self.working.last_browser_page is not None and not self.working.last_browser_page.stale:
             bp = self.working.last_browser_page
-            obs_line = f"[UNTRUSTED_PAGE {bp.origin}] {bp.title}: {bp.summary[:220]}"
+            obs_line = (
+                f"[UNTRUSTED_PAGE {bp.origin}] (tab_recorded=yes; raw content kept local)"
+                if is_cloud
+                else f"[UNTRUSTED_PAGE {bp.origin}] {bp.title}: {bp.summary[:220]}"
+            )
             obs_cost = estimate_tokens(obs_line)
             if used + obs_cost <= total_budget and prof.working_tokens >= 120:
                 recent_observations.append(obs_line)

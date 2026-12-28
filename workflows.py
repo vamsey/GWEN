@@ -117,7 +117,11 @@ def run_project(cmd, cancel, pause, progress, approve, *, memory=None, task_id=N
     if ("maven" in cmd and project.build_system != "maven"
             or "gradle" in cmd and project.build_system != "gradle"
             or "spring boot" in cmd and not project.is_spring_boot):
-        return "The selected project does not match the requested stack."
+        msg = "The selected project does not match the requested stack."
+        if memory is not None and task_id:
+            from memory.schemas import TaskStatus
+            memory.update_task(task_id, status=TaskStatus.FAILED, final_outcome=msg, verified=False, local_only=True)
+        return msg
     if memory is not None:
         memory.project.upsert_project(
             root=project.root,
@@ -127,15 +131,20 @@ def run_project(cmd, cancel, pause, progress, approve, *, memory=None, task_id=N
             activate=True,
         )
     result = []
+    all_ok = bool(plan)
+    cancelled = False
     deadline = time.monotonic() + 180
     for index, key in enumerate(plan, 1):
         while pause and pause.is_set() and time.monotonic() < deadline and not cancel.wait(.1):
             pass
         if cancel.is_set() or time.monotonic() >= deadline:
             result.append("Stopped before the next step.")
+            all_ok = False
+            cancelled = cancel.is_set()
             break
         if key not in READ_ONLY and aa.get_mode() == aa.AgentMode.OBSERVE:
             result.append("Observe mode blocked this action.")
+            all_ok = False
             break
         progress(f"{index}/{len(plan)} {key} - {project.name}")
         try:
@@ -176,9 +185,11 @@ def run_project(cmd, cancel, pause, progress, approve, *, memory=None, task_id=N
                         result.append("The test run did not reproduce a failure. No edits made.")
                 else:
                     result.append(f"Tests failed. {build.diagnostics.root_cause_explanation}")
+                    repaired = False
                     if re.search(r"(?:^|\bthen |\band )fix\b", cmd) and not cancel.is_set():
                         ok_fix, msg_fix = dev.verified_repair(project, build, approve, cancel, progress)
                         result.append(msg_fix)
+                        repaired = bool(ok_fix)
                         if memory is not None and ok_fix:
                             memory.record_verified_result(
                                 summary=f"Repaired {project.name} compiler error",
@@ -187,35 +198,90 @@ def run_project(cmd, cancel, pause, progress, approve, *, memory=None, task_id=N
                                 actions_attempted=["diagnose", "verified_repair", "test"],
                                 task_id=task_id,
                             )
+                    if not repaired:
+                        all_ok = False
                     break
         except (dev.DevError, git.GitWorkflowError, WorkflowError, OSError) as exc:
             result.append(f"Stopped at {key}. {dev.redact_sensitive(str(exc))}")
+            all_ok = False
             break
-    return "\n".join(result)
+    out = "\n".join(result)
+    if memory is not None and task_id:
+        from memory.schemas import TaskStatus
+        status = TaskStatus.CANCELLED if cancelled else (TaskStatus.COMPLETED if all_ok else TaskStatus.FAILED)
+        memory.record_action(
+            task_id,
+            step_id="exec_project_flow",
+            label=cmd[:140],
+            kind="project_flow",
+            status="completed" if all_ok else "failed",
+            verified=bool(all_ok),
+            detail=out[:400],
+            source="project_flow",
+            local_only=True,
+        )
+        memory.update_task(
+            task_id,
+            status=status,
+            final_outcome=out[:500],
+            verified=bool(all_ok),
+            local_only=True,
+        )
+    return out
 
 
 def summarize_tab(cancel, *, memory=None, task_id=None):
+    def _record_outcome(msg: str, *, ok: bool, cancelled: bool = False) -> str:
+        if memory is not None and task_id:
+            from memory.schemas import TaskStatus
+            status = TaskStatus.CANCELLED if cancelled else (TaskStatus.COMPLETED if ok else TaskStatus.FAILED)
+            memory.record_action(
+                task_id,
+                step_id="exec_page_read",
+                label="Summarize active Chrome tab",
+                kind="page_read",
+                status="completed" if ok else "failed",
+                verified=bool(ok),
+                detail=msg[:400],
+                source="chrome_dom",
+                local_only=True,
+            )
+            memory.update_task(
+                task_id,
+                status=status,
+                final_outcome=msg[:500],
+                verified=bool(ok),
+                local_only=True,
+            )
+        return msg
+
     box = tool_bridge.registry()
     if not box:
-        return "Chrome integration is unavailable."
+        return _record_outcome("Chrome integration is unavailable.", ok=False)
     from jarvis import chrome_bridge
     bridge = chrome_bridge.get(box.cfg)
     if not bridge.connected or cancel.is_set():
-        return "Chrome is disconnected or the request was stopped."
+        return _record_outcome(
+            "Chrome is disconnected or the request was stopped.",
+            ok=False,
+            cancelled=cancel.is_set(),
+        )
     tabs = [t for t in bridge.call("tabs") or [] if t.get("active")]
     if len(tabs) != 1:
-        return "I need a single active Chrome tab. Select one Chrome window."
+        return _record_outcome("I need a single active Chrome tab. Select one Chrome window.", ok=False)
     binding = browser.bind_tab(tabs[0])
     if cancel.is_set():
-        return "Stopped."
+        return _record_outcome("Stopped.", ok=False, cancelled=True)
     page = browser.read_page(bridge, binding)
     if cancel.is_set():
-        return "Stopped."
+        return _record_outcome("Stopped.", ok=False, cancelled=True)
     tab = browser.revalidate_binding(bridge, binding, allow_same_host_path_change=False)
     if not tab.get("active"):
-        return "The active tab changed. Please ask again."
+        return _record_outcome("The active tab changed. Please ask again.", ok=False)
     summary = aa.safe_summarize(page["selection"] or page["text"])
-    if summary and memory is not None and not cancel.is_set():
+    if not summary:
+        return _record_outcome("No readable summary found.", ok=False)
+    if memory is not None and not cancel.is_set():
         memory.record_browser_page(
             tab_id=binding.tab_id,
             origin=binding.origin,
@@ -224,4 +290,4 @@ def summarize_tab(cancel, *, memory=None, task_id=None):
             summary=summary,
             task_id=task_id,
         )
-    return f"{binding.origin}\n{summary}" if summary else "No readable summary found."
+    return _record_outcome(f"{binding.origin}\n{summary}", ok=True)

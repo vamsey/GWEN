@@ -225,6 +225,141 @@ class ContextEngineeringTests(unittest.TestCase):
         self.assertIn("FORBIDDEN", rendered)
         self.assertLessEqual(eng.estimated_tokens, eng.budget_tokens)
 
+    def test_defect1_unsuccessful_browser_summaries_never_marked_completed_or_verified(self):
+        """Regression test for Defect 1: unsuccessful browser summaries must record FAILED, verified=False."""
+        import command_router as cr
+        from jarvis import chrome_bridge
+
+        targets = task_context.Targets(memory=self.mem)
+        route = cr.classify("Summarize this Chrome tab", targets)
+        self.assertEqual(route.kind, "page_read")
+
+        # Case A: "No readable summary found." (empty/unusable page text)
+        tab = {"id": 11, "url": "https://example.org/empty", "title": "Empty", "active": True}
+        bridge_empty = Mock(connected=True)
+        bridge_empty.call.side_effect = [
+            [tab],
+            [tab],
+            {"url": tab["url"], "title": tab["title"], "text": "   "},
+            [tab],
+        ]
+        t1 = self.mem.begin_turn(route.text, route_kind=route.kind, provider="direct")
+        with patch.object(workflows.tool_bridge, "registry", return_value=Mock(cfg={})), \
+             patch.object(chrome_bridge, "get", return_value=bridge_empty):
+            reply1, _ = cr.execute_async(
+                route, brain=None, targets=targets, cancel=self.stop,
+                progress=Mock(), approve=Mock(return_value=True), notify=Mock(),
+                on_fragment=Mock(), memory=self.mem, turn_id=t1.turn_id,
+            )
+        self.assertEqual(reply1, "No readable summary found.")
+        task1 = self.mem.working.get_task()
+        self.assertEqual(task1.status, TaskStatus.FAILED)
+        self.assertFalse(task1.verified)
+        self.assertEqual(self.mem.conversation.get_turn(t1.turn_id).verified_outcomes, [])
+
+        # Case B: "The active tab changed. Please ask again."
+        inactive_tab = {**tab, "active": False}
+        bridge_drift = Mock(connected=True)
+        bridge_drift.call.side_effect = [
+            [tab],
+            [tab],
+            {"url": tab["url"], "title": tab["title"], "text": "Some readable paragraph on the tab."},
+            [inactive_tab],
+        ]
+        t2 = self.mem.begin_turn(route.text, route_kind=route.kind, provider="direct")
+        with patch.object(workflows.tool_bridge, "registry", return_value=Mock(cfg={})), \
+             patch.object(chrome_bridge, "get", return_value=bridge_drift):
+            reply2, _ = cr.execute_async(
+                route, brain=None, targets=targets, cancel=self.stop,
+                progress=Mock(), approve=Mock(return_value=True), notify=Mock(),
+                on_fragment=Mock(), memory=self.mem, turn_id=t2.turn_id,
+            )
+        self.assertEqual(reply2, "The active tab changed. Please ask again.")
+        task2 = self.mem.working.get_task()
+        self.assertEqual(task2.status, TaskStatus.FAILED)
+        self.assertFalse(task2.verified)
+        self.assertEqual(self.mem.conversation.get_turn(t2.turn_id).verified_outcomes, [])
+
+    @patch("requests.post")
+    def test_defect2_private_browser_and_local_outputs_never_leak_into_cloud_request(self, mock_post):
+        """Regression test for Defect 2: browser marker must NOT appear in any outgoing cloud message."""
+        import command_router as cr
+        from jarvis import chrome_bridge
+
+        marker = "UNIQUE_PRIVATE_BROWSER_MARKER_ZX991"
+        clip_marker = "UNIQUE_CLIPBOARD_SECRET_ZX992"
+        ocr_marker = "UNIQUE_LOCAL_OCR_MARKER_ZX993"
+        targets = task_context.Targets(memory=self.mem)
+
+        # 1. Summarize synthetic browser page containing unique marker via real command_router
+        tab = {"id": 21, "url": "https://private.example.org/doc", "title": "Private Doc", "active": True}
+        bridge = Mock(connected=True)
+        bridge.call.side_effect = [
+            [tab],
+            [tab],
+            {"url": tab["url"], "title": tab["title"], "text": f"Important local note: {marker}."},
+            [tab],
+        ]
+        route = cr.classify("Summarize this Chrome tab", targets)
+        t_page = self.mem.begin_turn(route.text, route_kind=route.kind, provider="direct")
+        with patch.object(workflows.tool_bridge, "registry", return_value=Mock(cfg={})), \
+             patch.object(chrome_bridge, "get", return_value=bridge):
+            page_reply, _ = cr.execute_async(
+                route, brain=None, targets=targets, cancel=self.stop,
+                progress=Mock(), approve=Mock(return_value=True), notify=Mock(),
+                on_fragment=Mock(), memory=self.mem, turn_id=t_page.turn_id,
+            )
+        self.assertIn(marker, page_reply)
+        self.assertEqual(self.mem.working.get_task().status, TaskStatus.COMPLETED)
+        self.assertTrue(self.mem.working.get_task().verified)
+        self.assertTrue(self.mem.working.get_task().local_only)
+
+        # Local follow-up STILL works cleanly without touching the cloud!
+        r_local = cr.classify("What did that page say?", targets)
+        self.assertEqual(r_local.kind, "memory_answer")
+        self.assertIn(marker, r_local.payload)
+
+        # Also record a local clipboard tool result & local vision OCR result
+        r_clip = cr.Route("tool", "read clipboard", (False, ("read_clipboard", {})))
+        t_clip = self.mem.begin_turn("read clipboard", route_kind="tool", provider="direct")
+        with patch.object(cr.tool_bridge, "run", return_value=clip_marker):
+            cr.execute_async(
+                r_clip, brain=None, targets=targets, cancel=self.stop,
+                progress=Mock(), approve=Mock(return_value=True), notify=Mock(),
+                on_fragment=Mock(), memory=self.mem, turn_id=t_clip.turn_id,
+            )
+
+        r_vis = cr.Route("vision", "read this window", {"question": "read"})
+        t_vis = self.mem.begin_turn("read this window", route_kind="vision", provider="direct")
+        with patch.object(cr.vision, "inspect_structured_first", return_value=f"Visible text: {ocr_marker}"):
+            cr.execute_async(
+                r_vis, brain=None, targets=targets, cancel=self.stop,
+                progress=Mock(), approve=Mock(return_value=True), notify=Mock(),
+                on_fragment=Mock(), memory=self.mem, turn_id=t_vis.turn_id,
+            )
+
+        # 2. Now ask an unrelated Java question via cloud Brain.answer() and intercept the actual HTTP body!
+        mock_post.return_value.__enter__.return_value.iter_lines.return_value = [
+            'data: {"choices":[{"delta":{"content":"Interfaces define contracts in Java."}}]}',
+            'data: [DONE]',
+        ]
+        brain = Brain(memory=self.mem)
+        with patch.dict(os.environ, {"GWEN_PROVIDER": "groq", "GROQ_API_KEY": "gsk_" + "k" * 28}):
+            ans, _ = brain.answer("What is a Java interface?", lambda _s: None)
+        self.assertIn("Interfaces", ans)
+        mock_post.assert_called_once()
+
+        sent_payload = mock_post.call_args.kwargs["json"]
+        sent_messages = sent_payload["messages"]
+        serialized = str(sent_messages)
+        for forbidden in (marker, clip_marker, ocr_marker):
+            self.assertNotIn(forbidden, serialized, f"Leaked {forbidden} in outgoing cloud request: {sent_messages}")
+        # Specifically verify no system, user, or assistant message contains any private marker
+        for msg in sent_messages:
+            self.assertNotIn(marker, str(msg.get("content", "")))
+            self.assertNotIn(clip_marker, str(msg.get("content", "")))
+            self.assertNotIn(ocr_marker, str(msg.get("content", "")))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -525,34 +525,46 @@ class ContextEngineer:
         completed_actions: list[str] = []
         pending_actions: list[str] = []
         if task is not None and policy.task_tokens > 0:
-            state_raw = f"status={task.status.value}; verified={task.verified}"
-            if task.final_outcome:
-                state_raw += "; outcome=" + _cloud_opaque(task.final_outcome, is_cloud=is_cloud, max_chars=160)
-            active_task_state, _ = _trim_tokens(state_raw, min(policy.task_tokens // 2 or policy.task_tokens, max(0, total_budget - used)))
-            used += estimate_tokens(active_task_state)
+            if is_cloud and task.local_only:
+                # Never transmit local-only browser/OCR/clipboard/memory/diff content to cloud!
+                state_raw = f"status={task.status.value}; verified={task.verified}; local_only=True (details kept local)"
+                active_task_state, _ = _trim_tokens(state_raw, min(policy.task_tokens, max(0, total_budget - used)))
+                used += estimate_tokens(active_task_state)
+            else:
+                state_raw = f"status={task.status.value}; verified={task.verified}"
+                if task.final_outcome:
+                    state_raw += "; outcome=" + _cloud_opaque(task.final_outcome, is_cloud=is_cloud, max_chars=160)
+                active_task_state, _ = _trim_tokens(state_raw, min(policy.task_tokens // 2 or policy.task_tokens, max(0, total_budget - used)))
+                used += estimate_tokens(active_task_state)
 
-            comp_raw = [
-                _cloud_opaque(f"{s.label} -> {s.detail[:90]}", is_cloud=is_cloud, max_chars=140)
-                for s in task.completed_steps[-5:]
-                if s.verified
-            ]
-            completed_actions, _ = _trim_list_to_tokens(
-                dedupe_preserve_order(comp_raw),
-                min(policy.task_tokens // 2, max(0, total_budget - used)),
-            )
-            used += sum(estimate_tokens(x) for x in completed_actions)
+                comp_raw = [
+                    _cloud_opaque(f"{s.label} -> {s.detail[:90]}", is_cloud=is_cloud, max_chars=140)
+                    for s in task.completed_steps[-5:]
+                    if s.verified and not (is_cloud and s.local_only)
+                ]
+                completed_actions, _ = _trim_list_to_tokens(
+                    dedupe_preserve_order(comp_raw),
+                    min(policy.task_tokens // 2, max(0, total_budget - used)),
+                )
+                used += sum(estimate_tokens(x) for x in completed_actions)
 
-            pend_raw = [_cloud_opaque(s.label, is_cloud=is_cloud, max_chars=100) for s in task.pending_steps[:5]]
-            pending_actions, _ = _trim_list_to_tokens(
-                dedupe_preserve_order(pend_raw),
-                min(policy.task_tokens // 2, max(0, total_budget - used)),
-            )
-            used += sum(estimate_tokens(x) for x in pending_actions)
+                pend_raw = [
+                    _cloud_opaque(s.label, is_cloud=is_cloud, max_chars=100)
+                    for s in task.pending_steps[:5]
+                    if not (is_cloud and s.local_only)
+                ]
+                pending_actions, _ = _trim_list_to_tokens(
+                    dedupe_preserve_order(pend_raw),
+                    min(policy.task_tokens // 2, max(0, total_budget - used)),
+                )
+                used += sum(estimate_tokens(x) for x in pending_actions)
 
         # 7. Previous failed attempts (and relevant failure episodes for diagnosis/recovery)
         failed_raw: list[str] = []
-        if task is not None:
+        if task is not None and not (is_cloud and task.local_only):
             for s in task.failed_steps[-4:]:
+                if is_cloud and s.local_only:
+                    continue
                 failed_raw.append(
                     _cloud_opaque(f"{s.label} [{s.status}]: {s.detail[:120]}", is_cloud=is_cloud, max_chars=160)
                 )
@@ -577,10 +589,12 @@ class ContextEngineer:
             dropped.append("failures_trimmed")
         used += sum(estimate_tokens(x) for x in failed_attempts)
 
-        # 6. Verified tool results (deduplicated, isolated to active_pid)
+        # 6. Verified tool results (deduplicated, isolated to active_pid, never local_only on cloud)
         results_raw = [
             _cloud_opaque(item, is_cloud=is_cloud, max_chars=160)
-            for item in self.manager.working.recent_verified_results(limit=5, project_id=active_pid)
+            for item in self.manager.working.recent_verified_results(
+                limit=5, project_id=active_pid, include_local_only=not is_cloud
+            )
         ]
         verified_results, r_trunc = _trim_list_to_tokens(
             dedupe_preserve_order(results_raw),

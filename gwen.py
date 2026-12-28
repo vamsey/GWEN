@@ -673,7 +673,9 @@ class Notch(QWidget):
             return
 
         if route.kind == "memory_answer":
-            self.brain.memory.complete_turn(turn.turn_id, route.payload, route_kind="memory_answer", provider="direct")
+            self.brain.memory.complete_turn(
+                turn.turn_id, route.payload, route_kind="memory_answer", provider="direct", local_only=True
+            )
             self._active_turn_id = None
             self.finish(route.payload, "", spoken)
             return

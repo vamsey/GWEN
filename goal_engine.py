@@ -421,4 +421,14 @@ def execute(text, cancel, pause, progress, approve, notify, targets, *, memory=N
             summary += "\nSaved file: " + report.artifacts["document_path"]
         return summary
     except (Unsupported, aa.PlanValidationError, InterruptedError, TimeoutError) as exc:
-        return str(exc) or "Planning stopped."
+        msg = str(exc) or "Planning stopped."
+        if mem is not None and task_id:
+            from memory.schemas import TaskStatus
+            mem.update_task(
+                task_id,
+                status=TaskStatus.CANCELLED if isinstance(exc, InterruptedError) else TaskStatus.FAILED,
+                final_outcome=msg,
+                verified=False,
+                local_only=True,
+            )
+        return msg

@@ -69,6 +69,7 @@ class ConversationMemory:
         resolved_text: str = "",
         references: dict[str, Any] | None = None,
         turn_id: str | None = None,
+        local_only: bool = False,
     ) -> TurnRecord:
         with self._lock:
             tid = turn_id or new_id("turn")
@@ -88,6 +89,7 @@ class ConversationMemory:
                 task_id=task_id,
                 status="active",
                 is_correction=is_corr,
+                local_only=bool(local_only),
                 references=dict(references or {}),
             )
             self._turns.append(rec)
@@ -110,6 +112,7 @@ class ConversationMemory:
         tool_names: list[str] | None = None,
         task_id: str | None = None,
         status: str = "completed",
+        local_only: bool | None = None,
     ) -> TurnRecord | None:
         with self._lock:
             rec = self._by_id.get(turn_id)
@@ -123,6 +126,8 @@ class ConversationMemory:
                 rec.route_kind = route_kind
             if provider is not None:
                 rec.provider = provider.lower()
+            if local_only is True:
+                rec.local_only = True
             if task_id:
                 rec.task_id = task_id
             if tool_names:
@@ -246,13 +251,15 @@ class ConversationMemory:
         with self._lock:
             if not self._rolling_summary:
                 return ""
-            if target_provider and target_provider.lower() != "local" and not allow_cross_provider:
-                # Only share summary if all compressed turns are readable by target_provider.
+            is_cloud = bool(target_provider and target_provider.lower() != "local")
+            if is_cloud and not allow_cross_provider:
+                # Never include local_only or cross-provider turns in cloud summaries.
                 completed = [t for t in self._turns if t.status == "completed"]
                 aged = completed[:self._summarized_up_to]
                 readable = [
                     t for t in aged
-                    if provider_can_read_turn(t.provider, target_provider, allow_cross_provider=False)
+                    if not t.local_only
+                    and provider_can_read_turn(t.provider, target_provider, allow_cross_provider=False)
                 ]
                 if not readable:
                     return ""
@@ -272,12 +279,14 @@ class ConversationMemory:
         allow_cross_provider: bool = False,
     ) -> list[dict[str, str]]:
         """Return recent completed user/assistant pairs respecting provider privacy and token budget."""
+        is_cloud = bool(target_provider and target_provider.lower() != "local")
         with self._lock:
             completed = [
                 t for t in self._turns
                 if t.status == "completed"
                 and t.user_text
                 and t.assistant_text
+                and not (is_cloud and t.local_only)
                 and provider_can_read_turn(
                     t.provider,
                     target_provider or t.provider,
@@ -322,11 +331,14 @@ class ConversationMemory:
         }
         if not words:
             return []
+        is_cloud = bool(target_provider and target_provider.lower() != "local")
         with self._lock:
             scored: list[tuple[float, TurnRecord]] = []
             total = max(1, len(self._turns))
             for idx, t in enumerate(self._turns):
                 if t.status != "completed":
+                    continue
+                if is_cloud and t.local_only:
                     continue
                 if target_provider and not provider_can_read_turn(t.provider, target_provider):
                     continue

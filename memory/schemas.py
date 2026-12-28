@@ -84,6 +84,7 @@ class TurnRecord:
     verified_outcomes: list[str] = field(default_factory=list)
     status: str = "active"  # active | completed | cancelled | failed
     is_correction: bool = False
+    local_only: bool = False
     references: dict[str, Any] = field(default_factory=dict)
     created_at: float = field(default_factory=time.time)
     completed_at: float | None = None
@@ -103,6 +104,7 @@ class TurnRecord:
             "verified_outcomes": list(self.verified_outcomes),
             "status": self.status,
             "is_correction": bool(self.is_correction),
+            "local_only": bool(self.local_only),
             "references": dict(self.references),
             "created_at": float(self.created_at),
             "completed_at": self.completed_at,
@@ -124,6 +126,7 @@ class TurnRecord:
             verified_outcomes=list(data.get("verified_outcomes") or []),
             status=str(data.get("status", "completed")),
             is_correction=bool(data.get("is_correction", False)),
+            local_only=bool(data.get("local_only", False)),
             references=dict(data.get("references") or {}),
             created_at=float(data.get("created_at", 0.0)),
             completed_at=data.get("completed_at"),
@@ -138,6 +141,7 @@ class StepRecord:
     target: str = ""
     status: str = "pending"  # pending | completed | failed | skipped | unverified
     verified: bool = False
+    local_only: bool = False
     detail: str = ""
     source: str = ""
     timestamp: float = field(default_factory=time.time)
@@ -150,6 +154,7 @@ class StepRecord:
             "target": self.target,
             "status": self.status,
             "verified": bool(self.verified),
+            "local_only": bool(self.local_only),
             "detail": self.detail,
             "source": self.source,
             "timestamp": float(self.timestamp),
@@ -164,6 +169,7 @@ class StepRecord:
             target=str(data.get("target", "")),
             status=str(data.get("status", "pending")),
             verified=bool(data.get("verified", False)),
+            local_only=bool(data.get("local_only", False)),
             detail=str(data.get("detail", "")),
             source=str(data.get("source", "")),
             timestamp=float(data.get("timestamp", 0.0)),
@@ -268,6 +274,7 @@ class WorkingTask:
     status: TaskStatus = TaskStatus.CREATED
     final_outcome: str = ""
     verified: bool = False
+    local_only: bool = False
     project_id: str = ""
     created_at: float = field(default_factory=time.time)
     updated_at: float = field(default_factory=time.time)
@@ -299,6 +306,7 @@ class WorkingTask:
             "status": self.status.value,
             "final_outcome": self.final_outcome,
             "verified": bool(self.verified),
+            "local_only": bool(self.local_only),
             "project_id": self.project_id,
             "created_at": float(self.created_at),
             "updated_at": float(self.updated_at),

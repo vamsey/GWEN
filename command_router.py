@@ -273,43 +273,86 @@ def execute_async(
     if kind == "memory_answer":
         reply = str(route.payload or "")
         if mem is not None and turn_id and not cancel.is_set():
-            mem.complete_turn(turn_id, reply, route_kind=kind, provider="direct")
+            mem.complete_turn(turn_id, reply, route_kind=kind, provider="direct", local_only=True)
         return reply, ""
 
+    _LOCAL_ONLY_ROUTES = frozenset({"page_read", "vision", "memory_answer", "goal", "autonomous", "project_flow"})
+    _LOCAL_ONLY_INTEGRATIONS = frozenset({"chrome_read", "chrome_tabs", "remember", "recall", "list_memories", "forget"})
+    _LOCAL_ONLY_TOOLS = frozenset({"read_clipboard", "copy_to_clipboard", "read_notes", "take_note", "take_screenshot", "find_files"})
+
+    initial_local_only = kind in _LOCAL_ONLY_ROUTES
     task_id = None
     if mem is not None and kind != "brain":
-        task = mem.start_task(route.text, turn_id=turn_id or "", objective=route.text, route_kind=kind)
+        task = mem.start_task(
+            route.text,
+            turn_id=turn_id or "",
+            objective=route.text,
+            route_kind=kind,
+            local_only=initial_local_only,
+        )
         task_id = task.task_id
         from memory.schemas import TaskStatus
-        mem.update_task(task_id, status=TaskStatus.RUNNING)
+        mem.update_task(task_id, status=TaskStatus.RUNNING, local_only=initial_local_only)
 
-    def _finalize(reply: str, suggestion: str = "", *, verified: bool = True, tool_name: str = "") -> tuple[str, str]:
+    def _finalize(
+        reply: str,
+        suggestion: str = "",
+        *,
+        verified: bool = False,
+        status=None,
+        tool_name: str = "",
+        local_only: bool = False,
+    ) -> tuple[str, str]:
         if mem is not None:
+            from memory.schemas import TaskStatus
             if cancel.is_set():
                 mem.cancel_turn(turn_id, reason="Stopped.")
                 return "Stopped.", ""
+            is_local_only = bool(local_only or initial_local_only)
+            is_verified = bool(verified)
             if task_id:
-                from memory.schemas import TaskStatus
                 cur = mem.working.get_task(task_id)
-                if cur is not None and cur.status == TaskStatus.RUNNING:
-                    low = (reply or "").lower()
-                    failed = any(w in low for w in ("failed", "error", "couldn't", "unavailable", "denied", "cancelled", "stopped"))
-                    mem.record_action(
-                        task_id,
-                        step_id=f"exec_{kind}",
-                        label=route.text[:140],
-                        kind=kind,
-                        status="failed" if failed else "completed",
-                        verified=bool(verified and not failed),
-                        detail=reply[:400],
-                        source=kind,
-                    )
-                    mem.update_task(
-                        task_id,
-                        status=TaskStatus.FAILED if failed else TaskStatus.COMPLETED,
-                        final_outcome=reply[:500],
-                        verified=bool(verified and not failed),
-                    )
+                if cur is not None:
+                    if is_local_only:
+                        mem.update_task(task_id, local_only=True)
+                    if cur.status == TaskStatus.RUNNING:
+                        low = (reply or "").strip().lower()
+                        if status is not None:
+                            final_status = status
+                        elif is_verified:
+                            final_status = TaskStatus.COMPLETED
+                        elif low.startswith(("cancelled", "stopped")):
+                            final_status = TaskStatus.CANCELLED
+                        else:
+                            final_status = TaskStatus.FAILED
+                        final_verified = bool(is_verified and final_status == TaskStatus.COMPLETED)
+                        step_status = (
+                            "completed" if final_status == TaskStatus.COMPLETED
+                            else "unverified" if final_status == TaskStatus.PARTIAL
+                            else "failed"
+                        )
+                        mem.record_action(
+                            task_id,
+                            step_id=f"exec_{kind}",
+                            label=route.text[:140],
+                            kind=kind,
+                            status=step_status,
+                            verified=final_verified,
+                            detail=reply[:400],
+                            source=kind,
+                            local_only=is_local_only,
+                        )
+                        mem.update_task(
+                            task_id,
+                            status=final_status,
+                            final_outcome=reply[:500],
+                            verified=final_verified,
+                            local_only=is_local_only,
+                        )
+                        is_verified = final_verified
+                    else:
+                        is_verified = bool(cur.verified and cur.status == TaskStatus.COMPLETED)
+                        is_local_only = bool(is_local_only or cur.local_only)
             if turn_id and kind != "brain":
                 mem.complete_turn(
                     turn_id,
@@ -317,8 +360,9 @@ def execute_async(
                     route_kind=kind,
                     provider="direct",
                     tool_names=[tool_name or kind],
-                    verified_outcomes=[reply[:240]] if verified else [],
+                    verified_outcomes=[reply[:240]] if is_verified else [],
                     task_id=task_id or "",
+                    local_only=is_local_only,
                 )
         return reply, suggestion
 
@@ -327,25 +371,39 @@ def execute_async(
             return _finalize(
                 workflows.run_project(route.payload, cancel, pause, progress, approve, memory=mem, task_id=task_id),
                 tool_name="project_flow",
+                local_only=True,
             )
         if kind == "page_read":
             return _finalize(
                 workflows.summarize_tab(cancel, memory=mem, task_id=task_id),
                 tool_name="page_read",
+                local_only=True,
             )
         if kind == "button":
-            return _finalize(
-                desktop_control.invoke_named_button(*route.payload, approve, cancel),
-                tool_name="button",
-            )
+            from memory.schemas import TaskStatus
+            btn_reply = desktop_control.invoke_named_button(*route.payload, approve, cancel)
+            low_b = btn_reply.lower()
+            if "the window content changed." in low_b:
+                return _finalize(btn_reply, verified=True, status=TaskStatus.COMPLETED, tool_name="button")
+            if low_b.startswith(("cancelled", "stopped")):
+                return _finalize(btn_reply, verified=False, status=TaskStatus.CANCELLED, tool_name="button")
+            if "unverified" in low_b or "couldn't verify" in low_b:
+                return _finalize(btn_reply, verified=False, status=TaskStatus.PARTIAL, tool_name="button")
+            return _finalize(btn_reply, verified=False, status=TaskStatus.FAILED, tool_name="button")
     except (workflows.WorkflowError, browser_control.BrowserError, dev_assistant.DevError,
             desktop_control.ControlError, vision.VisionError, TimeoutError) as exc:
-        return _finalize(str(exc) or "Task timed out.", verified=False, tool_name=kind)
+        return _finalize(
+            str(exc) or "Task timed out.",
+            verified=False,
+            tool_name=kind,
+            local_only=initial_local_only,
+        )
 
     if kind == "goal":
         return _finalize(
             goal_engine.execute(route.text, cancel, pause, progress, approve, notify, targets, memory=mem, task_id=task_id),
             tool_name="goal",
+            local_only=True,
         )
 
     if kind == "autonomous":
@@ -369,22 +427,33 @@ def execute_async(
                     mem.record_action(
                         task_id, step_id=item.step_id, label=item.label, kind=item.kind,
                         status="completed", verified=item.verified, detail=item.detail, source=item.source,
+                        local_only=True,
                     )
                 for item in report.failed:
                     mem.record_action(
                         task_id, step_id=item.step_id, label=item.label, kind=item.kind,
                         status="failed", verified=False, detail=item.detail, source=item.source,
+                        local_only=True,
                     )
+                status_map = {
+                    autonomous_agent.RunStatus.FINISH: TaskStatus.COMPLETED,
+                    autonomous_agent.RunStatus.PARTIAL: TaskStatus.PARTIAL,
+                    autonomous_agent.RunStatus.STOPPED: TaskStatus.CANCELLED,
+                    autonomous_agent.RunStatus.DENIED: TaskStatus.CANCELLED,
+                    autonomous_agent.RunStatus.FAIL: TaskStatus.FAILED,
+                }
                 mem.update_task(
                     task_id,
-                    status=TaskStatus.COMPLETED if report.status == autonomous_agent.RunStatus.FINISH else TaskStatus.PARTIAL,
+                    status=status_map.get(report.status, TaskStatus.FAILED),
                     final_outcome=report.format_summary(),
                     verified=(report.status == autonomous_agent.RunStatus.FINISH),
+                    local_only=True,
                 )
         return _finalize(
             report.format_summary(),
             verified=(report.status == autonomous_agent.RunStatus.FINISH),
             tool_name="autonomous",
+            local_only=True,
         )
 
     if kind == "dev":
@@ -411,6 +480,7 @@ def execute_async(
                 + (f" | Tool: {project.build_executable}" if project.build_executable else ""),
                 verified=True,
                 tool_name="inspect_project",
+                local_only=True,
             )
         if action_kind == "open_ide":
             res = dev_assistant.open_workspace(project, arg, approve, cancel)
@@ -431,7 +501,7 @@ def execute_async(
                 return _finalize(
                     f"{arg.title()} tests {'PASSED' if res.ok else 'FAILED'} in {res.duration_s:.1f}s.\n"
                     f"{res.diagnostics.root_cause_explanation}",
-                    verified=bool(res.exit_code >= 0),
+                    verified=bool(res.ok),
                     tool_name="run_tests",
                 )
             except dev_assistant.DevError as exc:
@@ -440,7 +510,12 @@ def execute_async(
             try:
                 if arg == "diff":
                     d = github_workflow.diff_summary(project.root)
-                    return _finalize(dev_assistant.redact_sensitive(d or "No unstaged diff."), verified=True, tool_name="git_diff")
+                    return _finalize(
+                        dev_assistant.redact_sensitive(d or "No unstaged diff."),
+                        verified=True,
+                        tool_name="git_diff",
+                        local_only=True,
+                    )
                 st = github_workflow.inspect_repo(project.root)
                 if mem is not None:
                     mem.project.upsert_project(
@@ -451,9 +526,18 @@ def execute_async(
                         repo_head_sha=st.head_sha,
                     )
                 if arg == "branch":
-                    return _finalize(f"Branch: {st.branch} (HEAD {st.head_sha[:10]}, upstream: {st.upstream or 'none'}, +{st.ahead}/-{st.behind})", verified=True, tool_name="git_branch")
+                    return _finalize(
+                        f"Branch: {st.branch} (HEAD {st.head_sha[:10]}, upstream: {st.upstream or 'none'}, +{st.ahead}/-{st.behind})",
+                        verified=True,
+                        tool_name="git_branch",
+                    )
                 if arg == "log":
-                    return _finalize(dev_assistant.redact_sensitive("\n".join(st.recent_commits) or "No commits yet."), verified=True, tool_name="git_log")
+                    return _finalize(
+                        dev_assistant.redact_sensitive("\n".join(st.recent_commits) or "No commits yet."),
+                        verified=True,
+                        tool_name="git_log",
+                        local_only=True,
+                    )
                 return _finalize(
                     f"Repo: {st.root.name} | Branch: {st.branch} ({st.head_sha[:10]})\n"
                     f"Remote: {st.remote_url or 'none'} | Staged: {len(st.staged)} | Modified: {len(st.modified)} | Untracked: {len(st.untracked)}",
@@ -488,25 +572,48 @@ def execute_async(
         reply = agent_tasks.run(
             route.text, cancel, progress, approve, notify, targets=targets
         )
-        return _finalize(reply, tool_name="agent")
+        low_a = (reply or "").lower()
+        ok_agent = bool(reply) and not any(
+            m in low_a for m in (
+                "cancelled", "stopped", "timed out", "no steps", "couldn't", "could not",
+                "skipped", "failed", "isn't open", "unavailable", "unverified",
+            )
+        )
+        return _finalize(reply, verified=ok_agent, tool_name="agent")
 
     if kind == "vision":
         cache = getattr(targets, "observations", None)
         reply = vision.inspect_structured_first(route.payload, approve, cancel, progress, cache=cache)
-        return _finalize(reply, tool_name="vision")
+        low_v = (reply or "").lower()
+        ok_vis = bool(reply) and not any(
+            m in low_v for m in (
+                "cancelled", "stopped", "revoked", "couldn't", "failed", "not found",
+                "enable screen vision", "no matching", "no description", "expired", "unavailable",
+            )
+        )
+        return _finalize(reply, verified=ok_vis, tool_name="vision", local_only=True)
 
     if kind == "integration":
         task, box = route.payload
+        iname, iargs = task
         reply = integrations.run(task, box, approve, notify, cancel, progress)
-        targets.observed(task[0], task[1], report=reply)
+        targets.observed(iname, iargs, report=reply)
+        low_i = (reply or "").lower()
+        ok_int = bool(reply) and not any(
+            m in low_i for m in (
+                "cancelled", "stopped", "unavailable", "no matching", "can't save",
+                "what should", "isn't open", "isn't linked", "couldn't", "choose connect",
+                "requires premium", "please reconnect", "unknown routine", "no text selected",
+                "was not verified",
+            )
+        )
         if mem is not None and not cancel.is_set():
-            iname, iargs = task
-            if iname == "remember" and "can't save" not in reply.lower() and "what should" not in reply.lower():
+            if iname == "remember" and ok_int:
                 try:
                     mem.remember(iargs.get("fact", ""), permanent=True, source="user_explicit")
                 except ValueError:
                     pass
-            elif iname == "forget" and reply != "Cancelled." and reply != "No matching memory.":
+            elif iname == "forget" and ok_int:
                 mem.semantic.forget(iargs.get("query", ""))
             elif iname == "list_memories":
                 extra = [r.text for r in mem.inspect_memories(include_legacy=False) if r.permanent]
@@ -514,7 +621,12 @@ def execute_async(
                     for item in extra:
                         if item not in reply:
                             reply = f"{reply}\n{item}"
-        return _finalize(reply, tool_name=task[0])
+        return _finalize(
+            reply,
+            verified=ok_int,
+            tool_name=iname,
+            local_only=(iname in _LOCAL_ONLY_INTEGRATIONS),
+        )
 
     if kind == "tool":
         diagnostic, command = route.payload
@@ -525,7 +637,24 @@ def execute_async(
         )
         if command and command[0] == "window_action" and reply == "Window updated.":
             targets.observed(*command, report=reply)
-        return _finalize(reply, tool_name="diagnostics" if diagnostic else command[0])
+        tname = "diagnostics" if diagnostic else command[0]
+        low_t = (reply or "").lower()
+        ok_tool = bool(diagnostic) or (
+            bool(reply)
+            and not any(
+                m in low_t for m in (
+                    "cancelled", "stopped", "unavailable", "unknown ", "cannot safely",
+                    "nothing saved", "off or the layout changed", "choose ", "use a percentage",
+                    "couldn't", "not confirmed", "failed", "request a screenshot directly",
+                )
+            )
+        )
+        return _finalize(
+            reply,
+            verified=ok_tool,
+            tool_name=tname,
+            local_only=(not diagnostic and tname in _LOCAL_ONLY_TOOLS),
+        )
 
     if kind == "media":
         tool, params = route.payload

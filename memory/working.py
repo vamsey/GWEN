@@ -61,6 +61,7 @@ class WorkingMemory:
         conversation_refs: list[str] | None = None,
         project_id: str = "",
         task_id: str | None = None,
+        local_only: bool = False,
     ) -> WorkingTask:
         with self._lock:
             tid = task_id or new_id("task")
@@ -76,6 +77,7 @@ class WorkingMemory:
                 constraints=[sanitize_for_storage(c, max_chars=200) for c in (constraints or [])],
                 conversation_refs=list(conversation_refs or []),
                 status=TaskStatus.CREATED,
+                local_only=bool(local_only),
                 project_id=project_id,
             )
             self._tasks.append(task)
@@ -111,6 +113,7 @@ class WorkingMemory:
         verified: bool | None = None,
         project_id: str | None = None,
         outstanding_question: str | None = None,
+        local_only: bool | None = None,
     ) -> WorkingTask | None:
         with self._lock:
             task = self._by_id.get(task_id)
@@ -127,6 +130,8 @@ class WorkingMemory:
                 task.final_outcome = sanitize_for_storage(final_outcome, max_chars=1200)
             if verified is not None:
                 task.verified = bool(verified)
+            if local_only is True:
+                task.local_only = True
             if project_id:
                 task.project_id = project_id
                 self.last_project_id = project_id
@@ -149,12 +154,16 @@ class WorkingMemory:
         verified: bool = False,
         detail: str = "",
         source: str = "",
+        local_only: bool = False,
     ) -> StepRecord | None:
         """Record a step outcome; never marks verified=True unless explicitly supplied."""
         with self._lock:
             task = self._by_id.get(task_id)
             if task is None:
                 return None
+            is_local = bool(local_only or task.local_only)
+            if is_local:
+                task.local_only = True
             step = StepRecord(
                 step_id=step_id,
                 label=sanitize_for_storage(label, max_chars=240),
@@ -162,6 +171,7 @@ class WorkingMemory:
                 target=sanitize_for_storage(target, max_chars=120),
                 status=status,
                 verified=bool(verified),
+                local_only=is_local,
                 detail=sanitize_for_storage(detail, max_chars=600),
                 source=source,
             )
@@ -181,6 +191,7 @@ class WorkingMemory:
                 "target": step.target,
                 "status": step.status,
                 "verified": step.verified,
+                "local_only": is_local,
                 "detail": step.detail,
                 "source": step.source,
                 "timestamp": step.timestamp,
@@ -244,6 +255,7 @@ class WorkingMemory:
             self.last_browser_page = rec
             task = self.get_task(task_id)
             if task is not None:
+                task.local_only = True
                 task.browser_targets.append(rec)
                 task.discovered_resources["browser_page"] = rec.to_dict()
                 task.updated_at = time.time()
@@ -334,13 +346,17 @@ class WorkingMemory:
                 parts.append(f"Outcome (verified={task.verified}): {task.final_outcome[:220]}")
             return " | ".join(parts)
 
-    def recent_verified_results(self, limit: int = 5, *, project_id: str = "") -> list[str]:
+    def recent_verified_results(self, limit: int = 5, *, project_id: str = "", include_local_only: bool = True) -> list[str]:
         with self._lock:
             out: list[str] = []
             for task in reversed(self._tasks):
                 if project_id and task.project_id and task.project_id != project_id:
                     continue
+                if not include_local_only and task.local_only:
+                    continue
                 for tr in reversed(task.tool_results):
+                    if not include_local_only and tr.get("local_only"):
+                        continue
                     if tr.get("verified") and tr.get("detail"):
                         line = f"{tr['label']}: {tr['detail'][:180]}"
                         out.append(line)
