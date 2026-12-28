@@ -150,6 +150,79 @@ class NotchThemes(unittest.TestCase):
         self.assertIsNone(n.body.step_progress)
         chat.hide()
 
+    def test_double_click_hold_drag_and_persist_position(self):
+        from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
+        from PySide6.QtGui import QMouseEvent
+
+        n = self.n
+        n.shape(0.0)
+        default_x, default_y = n.x(), n.y()
+        scr = QApplication.primaryScreen().geometry()
+
+        # Double-click & hold on the resting pill body starts drag without opening chat
+        start_global = QPoint(n.x() + n.width() // 2, n.y() + 18)
+        dbl = QMouseEvent(
+            QEvent.MouseButtonDblClick,
+            QPointF(n.body.mapFromGlobal(start_global)),
+            QPointF(start_global),
+            Qt.LeftButton,
+            Qt.LeftButton,
+            Qt.NoModifier,
+        )
+        self.assertTrue(n.eventFilter(n.body, dbl))
+        self.assertTrue(n._dragging)
+        self.assertFalse(n.chat.isVisible())
+
+        # Drag to a desired custom spot (e.g. lower-right area of screen)
+        dest_global = QPoint(scr.x() + scr.width() - 160, scr.y() + scr.height() - 120)
+        move = QMouseEvent(
+            QEvent.MouseMove,
+            QPointF(n.mapFromGlobal(dest_global)),
+            QPointF(dest_global),
+            Qt.NoButton,
+            Qt.LeftButton,
+            Qt.NoModifier,
+        )
+        self.assertTrue(n.eventFilter(n, move))
+        self.assertGreater(n.y(), default_y + 100)
+
+        # Release saves the position and keeps the pill calm
+        rel = QMouseEvent(
+            QEvent.MouseButtonRelease,
+            QPointF(n.mapFromGlobal(dest_global)),
+            QPointF(dest_global),
+            Qt.LeftButton,
+            Qt.NoButton,
+            Qt.NoModifier,
+        )
+        self.assertTrue(n.eventFilter(n, rel))
+        self.assertFalse(n._dragging)
+        self.assertTrue(n.pos_file.exists())
+        saved_x, saved_y = n.x(), n.y()
+
+        # Expanding near bottom-right clamps cleanly inside screen geometry
+        n.display(True)
+        n.motion.stop()
+        n.shape(1.0)
+        self.assertTrue(scr.contains(n.geometry()))
+
+        # Collapsing returns to the exact saved resting pill spot
+        n.display(False)
+        n.motion.stop()
+        n.shape(0.0)
+        self.assertEqual((n.x(), n.y()), (saved_x, saved_y))
+
+        # Reloading Notch preserves persisted custom position
+        n2 = Notch(False)
+        self.addCleanup(n2.close)
+        n2.shape(0.0)
+        self.assertEqual((n2.x(), n2.y()), (saved_x, saved_y))
+
+        # Reset notch position snaps back to top-center & deletes pos file
+        n2.reset_position()
+        self.assertEqual((n2.x(), n2.y()), (default_x, default_y))
+        self.assertFalse(n2.pos_file.exists())
+
     def test_meter_lifetime_and_layout(self):
         n = self.n
         n.display(True)
