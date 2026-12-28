@@ -65,43 +65,79 @@ def _alpha(color, a):
 
 
 def draw_spider_crest(painter, cx, cy, size, color, stroke_width=1.35):
-    """Minimal geometric Spider-Woman crest rendered crisply at any DPI."""
+    """Sharp Spider-Gwen / Spider-Woman suit chest emblem rendered with filled angular blades."""
     s = size / 24.0
     painter.save()
     painter.translate(cx, cy)
     painter.scale(s, s)
-    painter.setPen(QPen(color, stroke_width, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+    painter.setPen(Qt.NoPen)
     painter.setBrush(color)
 
-    abdomen = QPainterPath()
-    abdomen.moveTo(0, -2.5)
-    abdomen.lineTo(3.1, 2.2)
-    abdomen.lineTo(0, 8.6)
-    abdomen.lineTo(-3.1, 2.2)
-    abdomen.closeSubpath()
-    painter.drawPath(abdomen)
-
+    # Central diamond-chevron thorax + head with crisp waist pinch
     head = QPainterPath()
-    head.moveTo(0, -7.8)
-    head.lineTo(2.1, -4.2)
-    head.lineTo(0, -2.3)
-    head.lineTo(-2.1, -4.2)
+    head.moveTo(0.0, -7.8)
+    head.lineTo(1.7, -5.2)
+    head.lineTo(2.4, -2.5)
+    head.lineTo(1.0, -1.0)
+    head.lineTo(-1.0, -1.0)
+    head.lineTo(-2.4, -2.5)
+    head.lineTo(-1.7, -5.2)
     head.closeSubpath()
     painter.drawPath(head)
 
-    painter.setBrush(Qt.NoBrush)
-    legs = [
-        [(-1.8, -4.8), (-6.2, -9.2), (-9.2, -6.4)],
-        [(-2.4, -2.4), (-8.4, -4.6), (-11.0, -0.6)],
-        [(-2.6, 0.8), (-8.6, 1.8), (-10.4, 7.2)],
-        [(-2.0, 3.8), (-5.8, 6.8), (-6.8, 10.6)],
-    ]
+    # Twin sharp mandibles / fangs framing top center
     for side in (-1, 1):
-        for pts in legs:
-            path = QPainterPath(QPointF(pts[0][0] * side, pts[0][1]))
-            for x, y in pts[1:]:
-                path.lineTo(x * side, y)
-            painter.drawPath(path)
+        fang = QPainterPath()
+        fang.moveTo(side * 0.65, -6.8)
+        fang.lineTo(side * 1.45, -8.5)
+        fang.lineTo(side * 1.15, -6.1)
+        fang.closeSubpath()
+        painter.drawPath(fang)
+
+    # Sleek faceted Spider-Woman dagger abdomen tapering to a razor point
+    abdomen = QPainterPath()
+    abdomen.moveTo(0.0, -0.7)
+    abdomen.lineTo(2.1, 0.8)
+    abdomen.lineTo(3.0, 3.3)
+    abdomen.lineTo(1.6, 6.9)
+    abdomen.lineTo(0.0, 10.6)
+    abdomen.lineTo(-1.6, 6.9)
+    abdomen.lineTo(-3.0, 3.3)
+    abdomen.lineTo(-2.1, 0.8)
+    abdomen.closeSubpath()
+    painter.drawPath(abdomen)
+
+    # Four pairs of razor-sharp tapered blade legs (symmetric filled polygons)
+    def blade(pts_outer, pts_inner):
+        for side in (-1, 1):
+            poly = QPainterPath(QPointF(pts_outer[0][0] * side, pts_outer[0][1]))
+            for x, y in pts_outer[1:]:
+                poly.lineTo(x * side, y)
+            for x, y in reversed(pts_inner):
+                poly.lineTo(x * side, y)
+            poly.closeSubpath()
+            painter.drawPath(poly)
+
+    # Leg 1 (swept crown blade rising sharply above the head)
+    blade(
+        [(1.8, -3.5), (5.3, -6.4), (4.4, -10.9), (3.1, -11.4)],
+        [(1.7, -2.5), (3.9, -5.6), (3.5, -9.8)],
+    )
+    # Leg 2 (wide angular shoulder blade)
+    blade(
+        [(2.1, -2.2), (7.6, -4.3), (10.3, -8.9)],
+        [(2.1, -1.2), (6.8, -3.1), (9.4, -7.7)],
+    )
+    # Leg 3 (sharp lower flank blade sweeping downward)
+    blade(
+        [(2.2, -0.4), (7.4, 0.3), (10.7, 4.9)],
+        [(2.0, 0.6), (6.4, 1.4), (9.4, 4.5)],
+    )
+    # Leg 4 (rear dagger blade hugging down past the abdomen tip)
+    blade(
+        [(2.0, 1.6), (6.0, 3.8), (6.7, 10.6)],
+        [(1.7, 2.7), (4.7, 4.6), (5.6, 9.7)],
+    )
     painter.restore()
 
 
@@ -158,7 +194,8 @@ def crest_pixmap(size=28):
     pix.fill(Qt.transparent)
     painter = QPainter(pix)
     painter.setRenderHint(QPainter.Antialiasing)
-    draw_spider_crest(painter, size / 2, size / 2, size * 19 / 28, _alpha(GWEN_PINK, 0.72), 1.6)
+    draw_spider_crest(painter, size / 2 + 0.5, size / 2 + 0.7, size * 20 / 28, QColor(12, 16, 30, 110))
+    draw_spider_crest(painter, size / 2, size / 2, size * 20 / 28, QColor(255, 255, 255, 240))
     painter.end()
     return pix
 
@@ -272,7 +309,7 @@ class GlassPanel(QWidget):
         now = time.monotonic()
         flash_t = max(0.0, min(1.0, (self.flash_until - now) / 1.15)) if self.flash_color else 0.0
 
-        if self.parent().pearl and t > 0:
+        if self.parent().pearl:
             return pearl.paint(self, draw_spider_crest, flash_t)
         painter = QPainter(self)
         painter.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform)
