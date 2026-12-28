@@ -101,7 +101,10 @@ def compile_step(part, box):
         seconds = int(m[1])*{"s":1,"m":60,"h":3600}[m[2][0]]
         if 1 <= seconds <= 86400:
             return Step("timer",{"seconds":seconds},f"Set timer for {seconds} seconds" if seconds % 60 else f"Set timer for {seconds//60} min")
+        raise ValueError("Invalid timer duration.")
     m = re.fullmatch(rf"(?:(?:reduce|lower|set|turn|change) )?(?:the )?({_MIXER_APP_RE})(?:'s)? (?:volume )?(?:down )?to (\d{{1,3}})(?:%| percent)?", part)
+    if m and int(m[2]) > 100:
+        raise ValueError("Invalid mixer volume.")
     if m and int(m[2]) <= 100:
         return Step("mixer",dict(app=m[1],action="set",percent=int(m[2])),f"Set {m[1]} volume to {m[2]}%")
     if part in ("list tabs","list chrome tabs","show tabs","show chrome tabs"):
@@ -110,6 +113,8 @@ def compile_step(part, box):
     if m:
         return Step("tab",{"name":m[1]},part)
     m=re.fullmatch(r"(?:set |raise |increase |change |reduce |lower )?(?:the )?(?:system )?volume to (\d{1,3})(?:%| percent)?",part)
+    if m and int(m[1]) > 100:
+        raise ValueError("Invalid system volume.")
     if m and int(m[1])<=100:
         return Step("volume",{"action":"set","percent":int(m[1])},f"Set system volume to {m[1]}%")
     from jarvis_tools import router

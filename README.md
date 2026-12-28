@@ -1,5 +1,11 @@
 # GWEN 0.3 for Windows 11
 
+## Conditional and independent goals
+
+Try "Run Maven tests then if they pass open Chrome otherwise open Notepad". GWEN runs tests once and uses the verified result to select one app. An unavailable result selects neither.
+
+Try "Ensure Chrome is open then summarize this tab and independently show Git branch then save the report". The branch lookup can still run if opening Chrome fails. GWEN saves the combined report only when all required results are verified. Actions run one at a time.
+
 ## More ways to give commands
 
 Try "turn Spotify down to thirty percent" followed by "actually make it eighteen" within ten minutes, or "start a timer for an hour and a half". A correction needs a recent verified control. "If my Maven tests fail bring up IntelliJ" runs tests now and opens the app only on a verified failure. It does not monitor future builds.

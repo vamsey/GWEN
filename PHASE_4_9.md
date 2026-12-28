@@ -59,3 +59,10 @@ Proposed targets are 98% everyday, 95% paraphrases, 90% multi-app, 85% browser, 
 - [x] System and app targets, quantities, mixed timer units, corrections, invalid values, cancellation, stale controls and unsupported apps.
 - [x] Conditional test outcomes including timeout, guarded launches, page-to-note requests, Observe mode and restricted repository queries.
 - [x] All 12 test_semantic_intent cases passed. The 20-sample regression set includes a corrected split before "on success". Ten further unseen routing examples yielded six expected commands and four clarifications. These checks measure routing on selected phrases only.
+
+## 4.9.3 simulated acceptance
+
+- [x] Build ordered dependencies, independent roots, verified test branches and a combined report with explicit completion checks.
+- [x] Reject missing or changed nodes, invalid arguments, cycles, conflicting volume settings, duplicate outcomes and insufficient remaining steps before execution.
+- [x] Exercise partial completion, failed recovery without replay, sensitive stops and inactive branches. All 12 test_goal_graph tests passed. Five additional mixed requests were routed and compiled without execution.
+- Scope covers one test decision with up to one app action per outcome and explicit independent clauses. Live desktop testing remains deferred.

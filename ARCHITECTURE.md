@@ -121,3 +121,9 @@ run_scope.py binds one cooperative scope to the worker using ContextVar. The rou
 ## Phase 4.9.2 intent resolution
 
 command_router calls semantic_intent.resolve before legacy follow-ups. It converts supported phrasing to canonical requests for existing validators and runners. It has no execution authority. For numeric corrections, the last completed turn must be less than ten minutes old and linked to a verified task and final control step. Mixer targets are stored as app IDs. Unresolved exclusions on recognized commands prompt for clarification. For indirect repository questions, workflows.project_plan restricts the selected planner to evidence-supported read operations and validates the choice.
+
+## Phase 4.9.3 goal dependencies
+
+goal_graph.link builds a directed acyclic graph in request order over TypedStep.preconditions. Each node carries an expected effect and an adapter check. GoalRunner reparses the locally supplied goal and checks the links, targets, arguments and outcomes before review. AgentRunner rejects forward or missing edges, cycles and plans exceeding remaining step capacity. Both sides of a condition count toward the eight-node limit.
+
+Sequential clauses depend on the previous action. Explicitly independent roots can survive ordinary failures. Recovery retries are never promoted to roots. A note joins every prior result. A verified false branch satisfies the join without claiming an action ran or recording a completed effect in memory. A missing test result cannot activate either branch. Execution stays serial. The compound coordinator also rejects conflicting absolute volumes. Specialized workflows retain their own planners.

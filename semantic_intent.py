@@ -201,6 +201,17 @@ def resolve(cmd, memory):
             and not re.search(rf"\b{_ACTION}\b|\b(?:and|then|push|pull|commit|reset|merge|delete|fix|deploy)\b", cmd)
             and not _GUARD.search(cmd)):
         return Intent("project_flow", cmd)
+    branches = re.fullmatch(
+        rf"(?:run|execute) {_TESTS} (?:and |then )?if (?:they|the tests|tests) (pass|fail) "
+        rf"(?:then )?{_LAUNCH} (?:else|otherwise) {_LAUNCH}", cmd)
+    if branches:
+        stack, state, first, second = branches.groups()
+        other = "fail" if state == "pass" else "pass"
+        return Intent("goal", f"run {stack or 'project'} tests then if they {state} open {_app(first)} "
+                      f"then if they {other} open {_app(second)}")
+    if (re.match(rf"(?:run|execute) {_TESTS} ", cmd)
+            and len(re.findall(r"\bif (?:they|tests|the tests) (?:pass|fail) ", cmd)) == 2):
+        return Intent("goal", re.sub("^execute ", "run ", cmd))
     if _GUARD.search(cmd):
         return _single(cmd, memory)
     # Preserve titles and payloads. Only split before a distinct command verb.

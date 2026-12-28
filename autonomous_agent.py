@@ -311,6 +311,7 @@ class AgentReport:
     goal: str
     completed: list[StepOutcome] = field(default_factory=list)
     failed: list[StepOutcome] = field(default_factory=list)
+    not_needed: list[StepOutcome] = field(default_factory=list)
     skipped: list[StepOutcome] = field(default_factory=list)
     unverified: list[StepOutcome] = field(default_factory=list)
     revisions_used: int = 0
@@ -334,6 +335,10 @@ class AgentReport:
         if self.failed:
             lines.append("Failed:")
             for item in self.failed:
+                lines.append(f"  - {item.label}: {item.detail}")
+        if self.not_needed:
+            lines.append("Not needed:")
+            for item in self.not_needed:
                 lines.append(f"  - {item.label}: {item.detail}")
         if self.skipped:
             lines.append("Skipped:")
@@ -1075,6 +1080,24 @@ class AgentRunner:
                 return [repair, failed], f"Tab changed away from {failed.target_origin}. Re-open expected page?"
         return None
 
+    def _validate_run(self, plan):
+        import run_scope
+        warnings = validate_plan(plan, self.mode)
+        scope = run_scope.current()
+        available = self.budget.max_steps
+        if scope:
+            available = min(available, scope.budget.max_steps - scope.steps)
+        if len(plan.steps) > available or self.budget.max_seconds <= 0:
+            raise PlanValidationError("Plan exceeds remaining execution budget.")
+
+        return warnings
+
+    def _branch(self, step, ctx):
+        return "run"
+
+    def _can_continue(self, remaining):
+        return False
+
     def run(
         self,
         plan: AgentPlan,
@@ -1095,7 +1118,7 @@ class AgentRunner:
 
         # 1. Local validation before any review or execution.
         try:
-            warnings = validate_plan(plan, self.mode)
+            warnings = self._validate_run(plan)
         except PlanValidationError as exc:
             report.status = RunStatus.BLOCKED
             report.stop_reason = str(exc)
@@ -1189,10 +1212,25 @@ class AgentRunner:
                     # Never repeat an already-completed side effect.
                     continue
                 if not set(step.preconditions).issubset(confirmed):
+                    if self._can_continue(remaining):
+                        report.skipped.append(StepOutcome(step.id, step.label, step.kind,
+                                                          "skipped", "Missing prerequisite."))
+                        continue
                     remaining.insert(0, step)
                     report.status = RunStatus.PARTIAL
                     report.stop_reason = "Prerequisite not verified. Dependent actions stopped."
                     break
+                branch = self._branch(step, run_ctx)
+                if branch == "unknown":
+                    remaining.insert(0, step)
+                    report.status = RunStatus.PARTIAL
+                    report.stop_reason = "Missing verified condition."
+                    break
+                if branch == "inactive":
+                    report.not_needed.append(StepOutcome(step.id, step.label, step.kind,
+                                                         "not_needed", "Condition was false."))
+                    confirmed.add(step.id)
+                    continue
                 step_index += 1
 
                 # Per-step scope & approval gates
@@ -1364,6 +1402,14 @@ class AgentRunner:
                 report.failed.append(
                     StepOutcome(step.id, step.label, step.kind, "failed", detail, source, False)
                 )
+                if (not res.get("sensitive") and not res.get("origin_changed")
+                        and source not in {"error", "policy"} and self._can_continue(remaining)):
+                    # Discard the failed chain, including synthetic recovery retries.
+                    while remaining and not self._can_continue(remaining[:1]):
+                        blocked = remaining.pop(0)
+                        report.skipped.append(StepOutcome(blocked.id, blocked.label, blocked.kind,
+                                                          "skipped", "Prerequisite failed."))
+                    continue
                 report.stop_reason = detail or f"Step '{step.label}' failed."
                 report.status = RunStatus.PARTIAL if (report.completed or report.unverified) else RunStatus.FAIL
                 break

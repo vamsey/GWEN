@@ -98,6 +98,8 @@ def prepare(steps, text):
         plan.append(step)
     if settings:
         raise ValueError("Missing requested system volume")
+    from goal_graph import check_conflicts
+    check_conflicts(plan)
     return plan
 
 

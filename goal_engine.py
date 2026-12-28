@@ -2,11 +2,13 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from pathlib import Path
 import re
 import time
 import uuid
 
 import agent_tasks
+import goal_graph
 import autonomous_agent as aa
 import browser_control as browser
 import dev_assistant as dev
@@ -43,6 +45,8 @@ def parts(text):
 def requested(text):
     cmd = normalize(text)
     clauses = parts(text)
+    if any(c.startswith("independently ") for c in clauses[1:]):
+        return True
     if cmd.startswith(("goal ", "goal:")) or any(_ENSURE.fullmatch(c) for c in clauses):
         return True
     if len(clauses) < 2:
@@ -70,6 +74,8 @@ def _intent(clause):
     ready = re.fullmatch(r"(?:bring up|pull up|fire up|start up|have) (.+?)(?: ready)?", clause)
     if ready:
         return "ensure_app", app_name(ready[1])
+    if clause.startswith("check ") and clause[6:] in PLANNER_TARGETS:
+        return "check_app", clause[6:]
     task = windows.parse(clause)
     if task and task[0] in {"check", "open", "focus"}:
         return {"check": "check_app", "open": "ensure_app", "focus": "focus_app"}[task[0]], app_name(task[1])
@@ -105,16 +111,17 @@ def _intent(clause):
     raise Unsupported("I couldn't safely map every goal step. No actions ran.")
 
 
-def compile_plan(text, cancel, *, mode, notes_dir=None, memory=None):
+def _parse(text):
     clauses = parts(text)
     if (len(text) > 400 or len(clauses) > aa.MAX_STEPS or agent_tasks.has_blocked_request(text)
             or aa._SHELL_RE.search(text) or _DENY.search(normalize(text))):
         raise Unsupported("Please give up to eight supported actions without exclusions or sensitive data.")
     intents = []
     for clause in clauses:
+        clause = clause.removeprefix("independently ")
         gate = re.match(r"^if (?:the )?(?:tests|they) (pass|fail) ", clause)
         if gate:
-            if not intents or intents[-1][0] != "project_test":
+            if not intents or (intents[-1][0] != "project_test" and not intents[-1][2]):
                 raise Unsupported("A test condition must immediately follow the test run.")
             clause = clause[gate.end():]
         if clause in {"focus it", "switch to it", "read it", "inspect it"}:
@@ -124,6 +131,11 @@ def compile_plan(text, cancel, *, mode, notes_dir=None, memory=None):
             clause = "focus " + name if clause in {"focus it", "switch to it"} else "inspect " + name + " window"
         kind, value = _intent(clause)
         intents.append((kind, value, gate[1] if gate else ""))
+    return clauses, intents
+
+
+def compile_plan(text, cancel, *, mode, notes_dir=None, memory=None):
+    clauses, intents = _parse(text)
     if mode == aa.AgentMode.OBSERVE and any(
             k != "infer" and aa.ALLOWED_STEP_KINDS[k] != "read" for k, _, _ in intents):
         raise Unsupported("Observe mode allows inspection only. No actions ran.")
@@ -203,9 +215,8 @@ def compile_plan(text, cancel, *, mode, notes_dir=None, memory=None):
             label = f"If tests {gate}, {label}"
         steps.append(aa.TypedStep(
             f"g{index}", kind, target, label, payload=payload, risk=aa.ALLOWED_STEP_KINDS[kind],
-            preconditions=(steps[-1].id,) if steps else (), completion_check="Adapter readback",
         ))
-    plan = aa.AgentPlan(text, tuple(steps), frozenset(s.target_app for s in steps), frozenset(),
+    plan = aa.AgentPlan(text, goal_graph.link(steps, clauses), frozenset(s.target_app for s in steps), frozenset(),
                         "Confirm all requested outcomes or explain where execution stopped.")
     aa.validate_plan(plan, mode)
     return plan
@@ -234,11 +245,6 @@ class GoalRunner(aa.AgentRunner):
         if self.cancel.is_set() or aa.get_mode() != self.mode:
             return result(False, "Stopped or execution mode changed.", "policy")
         data = ctx["artifacts"]
-        gate = step.payload.get("condition")
-        if gate and "test_outcome" not in data:
-            return result(False, "Missing test outcome.", "condition")
-        if gate and data.get("test_outcome") != gate:
-            return result(True, f"Tests {data['test_outcome']}. Conditional action not needed.", "condition")
         response = self.action(step, ctx)
         if response.get("verified") and not self.cancel.is_set():
             if self.targets and step.kind == "phase3_step":
@@ -362,12 +368,65 @@ class GoalRunner(aa.AgentRunner):
                 return result(False, "Stopped before saving.", "local")
         return super()._default_execute(step, ctx)
 
+    def _can_continue(self, remaining):
+        return any(s.id in self.independent for s in remaining)
+
+    def _branch(self, step, ctx):
+        gate = step.payload.get("condition")
+        if not gate:
+            return "run"
+        outcome = ctx["artifacts"].get("test_outcome")
+        if outcome not in {"pass", "fail"}:
+            return "unknown"
+        return "run" if gate == outcome else "inactive"
+
+    def _validate_run(self, plan):
+        warnings = super()._validate_run(plan)
+        try:
+            clauses, intents = _parse(plan.goal)
+        except Unsupported as exc:
+            raise aa.PlanValidationError(str(exc)) from exc
+        self.independent = set()
+        for step, clause, (kind, value, gate) in zip(plan.steps, clauses, intents):
+            actual = step.payload.get("value")
+            if kind == "infer":
+                if value == "project":
+                    allowed = step.kind == "project_read" and actual in _READS
+                else:
+                    allowed = step.kind == "observe_page" and actual == "chrome"
+            else:
+                allowed = (kind, value) == (step.kind, actual)
+            if not allowed or step.payload.get("condition") != gate:
+                raise aa.PlanValidationError("Goal arguments or branch changed.")
+            if step.kind == "write_document" and (
+                    step.payload.get("source_artifact") != "report"
+                    or step.payload.get("open_in_notepad") != ("notepad" in clause)
+                    or not re.fullmatch(r"goal_[0-9a-f]{32}\.txt", Path(step.payload.get("path") or "").name)):
+                raise aa.PlanValidationError("Invalid note destination or source.")
+            if clause.startswith("independently "):
+                self.independent.add(step.id)
+        if goal_graph.link(plan.steps, clauses) != tuple(plan.steps):
+            raise aa.PlanValidationError("Dependencies or expected outcomes changed.")
+        self.guard_id = None
+        for step in plan.steps:
+            gate = step.payload.get("condition")
+            if gate:
+                self.guard_id = step.preconditions[0]
+            if step.kind == "phase3_step":
+                try:
+                    expected = agent_tasks.compile_step(step.payload["value"], tool_bridge.registry())
+                except ValueError as exc:
+                    raise aa.PlanValidationError("Invalid control.") from exc
+                if expected != step.payload.get("step"):
+                    raise aa.PlanValidationError("Control arguments changed.")
+
+        return warnings
+
     def run(self, plan, **kwargs):
-        self.guard_id = next((s.preconditions[0] for s in plan.steps if s.payload.get("condition")), None)
         self.deadline = time.monotonic() + self.budget.max_seconds
         report = super().run(plan, **kwargs)
         if report.status == aa.RunStatus.FINISH:
-            completed = {item.step_id for item in report.completed}
+            completed = {item.step_id for item in report.completed + report.not_needed}
             if any(step.id not in completed for step in plan.steps):
                 report.status = aa.RunStatus.PARTIAL
                 report.stop_reason = "Not all requested outcomes were verified."
