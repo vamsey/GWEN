@@ -128,6 +128,26 @@ Evaluated across **120 deterministic multi-turn scenarios** comparing Legacy Bas
 - **Database size (WAL-checkpointed after 120 scenarios):** `90,112 bytes` (~88 KiB)
 - **Peak Python memory overhead (`tracemalloc`):** `0.30 MiB`
 
+### Live Same-Model A/B Context Engineering Benchmark (`benchmark_context_engineering.py`)
+
+Evaluated on the **same approved model** (`openai/gpt-oss-120b` via Groq, `temperature=0`, JSON output) across **16 identical synthetic multi-turn scenarios** comparing Arm A (no contextual memory) vs Arm B (with `ContextEngineer` 12-dimension privacy-filtered context):
+
+| Metric | Arm A (No Context) | Arm B (With Context Engineering) |
+|---|---:|---:|
+| **Overall accuracy (initial 16-scenario run)** | **18.8%** (3/16) | **93.8%** (15/16) |
+| Intent understanding | 0.0% | 100.0% |
+| Correct tool selection | 0.0% | 100.0% |
+| Follow-up resolution | 0.0% | 100.0% |
+| Planning accuracy *(initial run)* | 33.3% | 66.7%* |
+| Recovery accuracy | 50.0% | 100.0% |
+| Empty/missing-context abstention | 100.0% | 100.0% |
+| **False assumptions** | **3 (18.8%)** | **1 (6.2%)*** |
+| Avg prompt tokens / call | 249.2 | 394.9 |
+| Total tokens (16 calls) | 7,724 | 10,175 |
+| Latency median / p95 | 0.853s / 2.213s | 0.831s / 1.246s |
+
+*\*The single Arm B failure (`ab_11_plan_observe_blocks_mutation`) exposed a real token-budget bug where `read_only_no_mutations` was truncated under `GOAL_PLANNING`'s 30-token constraint cap. After moving the explicit `OBSERVE (READ-ONLY: ... FORBIDDEN)` rule to index 0 and raising `constraints_tokens` to 50 (+ unit regression test), live re-verification of `ab_11` on `openai/gpt-oss-120b` returned **PASS** (`tool="none"`, `false_assumption=False`, `0.974s`, `558 tok`).*
+
 ## 8. Known Limitations
 
 - Reference resolution (`memory/resolver.py`) is currently deterministic over structured state; open-ended semantic follow-ups outside the structured resolver fall through cleanly to the LLM with the `ContextBundle` attached rather than executing unvalidated tool actions.

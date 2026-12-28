@@ -8,6 +8,7 @@ from typing import Any, Callable
 
 from approval import RequiredReview
 from memory.context_builder import ContextBuilder
+from memory.context_engineer import ContextEngineer, EngineeredContext, LLMTaskKind
 from memory.conversation import ConversationMemory
 from memory.episodic import EpisodicMemory
 from memory.privacy import contains_secret, sanitize_for_storage
@@ -56,6 +57,7 @@ class MemoryManager:
             self.semantic,
             self.project,
         )
+        self.context_engineer = ContextEngineer(self)
         self.resolver = ReferenceResolver(self)
         self._last_provider: str = "local"
 
@@ -402,6 +404,31 @@ class MemoryManager:
                 provider=provider,
                 include_semantic=include_semantic,
                 include_episodic=include_episodic,
+                allow_cross_provider=allow_cross_provider,
+                max_tokens=max_tokens,
+            )
+
+    def engineer_context(
+        self,
+        user_request: str,
+        *,
+        task_kind: LLMTaskKind = LLMTaskKind.CONVERSATION,
+        provider: str = "local",
+        available_tools: list[str] | None = None,
+        constraints: list[str] | None = None,
+        original_objective: str = "",
+        allow_cross_provider: bool = False,
+        max_tokens: int | None = None,
+    ) -> EngineeredContext:
+        """Build structured, privacy-filtered, task-aware context for any LLM request."""
+        with self._lock:
+            return self.context_engineer.build(
+                user_request,
+                task_kind=task_kind,
+                provider=provider,
+                available_tools=available_tools,
+                constraints=constraints,
+                original_objective=original_objective,
                 allow_cross_provider=allow_cross_provider,
                 max_tokens=max_tokens,
             )

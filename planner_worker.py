@@ -54,7 +54,7 @@ Return JSON only. Example: show recent git activity then write_document
 {"plan":["log","write_document"]}. Unsupported means {"plan":[]}."""
 
 
-def complete(messages):
+def complete(messages, *, mode=None):
     provider = os.getenv("GWEN_PROVIDER", "local").lower()
     if provider == "local":
         from llama_cpp import Llama, LlamaGrammar
@@ -65,15 +65,23 @@ def complete(messages):
         grammar = LlamaGrammar.from_string(
             'root ::= "{\\"plan\\":[" (item ("," item)? ("," item)? ("," item)? ("," item)?)? "]}"\nitem ::= ' + choices,
             verbose=False)
-        cross = messages[0]["content"] in (CROSS_SYSTEM,RECOVERY_SYSTEM,PROJECT_SYSTEM,GOAL_SYSTEM)
+        sys_text = messages[0]["content"] if messages else ""
+        resolved_mode = mode or (
+            "goal" if sys_text.startswith(GOAL_SYSTEM)
+            else "project" if sys_text.startswith(PROJECT_SYSTEM)
+            else "recovery" if sys_text.startswith(RECOVERY_SYSTEM)
+            else "cross_app" if sys_text.startswith(CROSS_SYSTEM)
+            else "desktop"
+        )
+        cross = resolved_mode in ("cross_app", "recovery", "project", "goal")
         if cross:
             grammar = LlamaGrammar.from_string(
                 r"""root ::= "{\"plan\":[" (item ("," item){0,7})? "]}"
 item ::= "\"" [a-zA-Z0-9 .%'-]+ "\""
 """, verbose=False)
-        if messages[0]["content"] in (PROJECT_SYSTEM, GOAL_SYSTEM):
+        if resolved_mode in ("project", "goal"):
             tools = ("project", "status", "diff", "branch", "log", "tests", "diagnose", "vscode", "intellij")
-            if messages[0]["content"] == GOAL_SYSTEM:
+            if resolved_mode == "goal":
                 tools = GOAL_TOOLS
             items = " | ".join(json.dumps(json.dumps(key)) for key in tools)
             grammar = LlamaGrammar.from_string(
@@ -160,12 +168,16 @@ if __name__ == "__main__":
         with contextlib.redirect_stdout(sys.stderr):
             try:
                 payload=json.loads(line)
+                ctx_note = str(payload.get("context") or "").strip()[:1200]
                 if payload.get("goal") or payload.get("project") or payload.get("cross_app") or payload.get("recovery"):
                     if os.getenv("GWEN_PROVIDER","local")=="local":
                         sys.path.append(str(ROOT/".venv/Lib/site-packages"))
-                    messages=[{"role":"system","content":GOAL_SYSTEM if payload.get("goal") else PROJECT_SYSTEM if payload.get("project") else RECOVERY_SYSTEM if payload.get("recovery") else CROSS_SYSTEM},
+                    mode_key = "goal" if payload.get("goal") else "project" if payload.get("project") else "recovery" if payload.get("recovery") else "cross_app"
+                    base_sys = GOAL_SYSTEM if mode_key == "goal" else PROJECT_SYSTEM if mode_key == "project" else RECOVERY_SYSTEM if mode_key == "recovery" else CROSS_SYSTEM
+                    sys_content = f"{base_sys}\n\n{ctx_note}" if ctx_note else base_sys
+                    messages=[{"role":"system","content":sys_content},
                               {"role":"user","content":payload["request"]}]
-                    output={"steps":json.loads(complete(messages))["plan"]}
+                    output={"steps":json.loads(complete(messages, mode=mode_key))["plan"]}
                 else:
                     output={"steps":asyncio.run(plan(payload["request"]))}
             except Exception:

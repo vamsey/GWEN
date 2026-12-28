@@ -100,8 +100,9 @@ The [detailed checklist](PHASE_4_CHECKLIST.md) tracks 4.1 through 4.6. The earli
 
 ### Phase 4.8.5 | Unified memory foundation
 - [x] Build modular `memory/` architecture (conversation, working, episodic, semantic, isolated project memory, DPAPI-encrypted SQLite storage, ephemeral `:memory:` FTS5 search, provider-budgeted context builder, and multi-turn reference resolver). See [MEMORY_ARCHITECTURE.md](MEMORY_ARCHITECTURE.md).
+- [x] Build centralized LLM Context Engineering Layer (`memory/context_engineer.py`) and wire into `brain.py`, `jarvis_tools/cloud.py`, `planner.py`, `planner_worker.py`, `agent_tasks.py`, `recovery.py`, `workflows.py`, and `goal_engine.py` with strict cloud data boundaries and zero-LLM deterministic fast-paths.
 - [x] Integrate `MemoryManager` across chat (`brain.py` fixing tool-turn drop), `command_router.py`, `gwen.py`, `desktop.py`, `task_context.py`, `integrations.py` (secret refusal), `workflows.py`, and `goal_engine.py`.
-- [x] Verify `159/159` automated tests (`test_memory`, `test_memory_integration` + all 18 existing suites), `test_modes.py`, `checks.py`, 120-scenario before/after benchmark (`6.67%` → `100.0%`, `0` leakage/fabrications), and live disposable Maven multi-turn RED→`"Which ones?"`→`"Fix the first one"`→GREEN→`"Run them again"` acceptance.
+- [x] Verify `165/165` automated tests (`test_memory`, `test_memory_integration`, `test_context_engineering` + all 18 existing suites), `test_modes.py`, `checks.py`, 120-scenario memory benchmark (`6.67%` → `100.0%`), live same-model A/B benchmark on Groq GPT-OSS 120B (`18.8%` → `93.8%` initial + `ab_11` `OBSERVE` fix live-verified `PASS`), and live disposable Maven multi-turn E2E acceptance.
 - [ ] Run interactive desktop voice + multi-turn acceptance alongside open Phase 4.7/4.8 live checks before authorizing Phase 4.9.
 
 ## Phase 5 | Voice quality

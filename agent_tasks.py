@@ -172,7 +172,7 @@ def compile_plan(parts,box):
     return steps
 
 
-def propose(text,box,cancel):
+def propose(text,box,cancel,*,memory=None):
     if re.search(r"(?<!\d)(?:10[1-9]|1[1-9]\d|[2-9]\d\d|\d{4,})\s*(?:%|percent)",text,re.I):
         raise ValueError
     if len(text) > 450 or has_blocked_request(text):
@@ -192,7 +192,18 @@ def propose(text,box,cancel):
             raise
     if cancel.is_set():
         raise InterruptedError
-    result=planner.worker.ask(text,cancel,60,cross_app=True)
+    ask_kw = {"cross_app": True}
+    if memory is not None:
+        import os
+        from memory import LLMTaskKind
+        ctx_str = memory.engineer_context(
+            text,
+            task_kind=LLMTaskKind.COMPOUND_PLANNING,
+            provider=os.getenv("GWEN_PROVIDER", "local"),
+        ).render_planner_context()
+        if ctx_str:
+            ask_kw["context"] = ctx_str
+    result=planner.worker.ask(text,cancel,60,**ask_kw)
     if result.get("error"):
         raise RuntimeError
     return validate_proposal(result["steps"],text,box,len(parts))
@@ -375,7 +386,8 @@ def run(text,cancel,progress,approve,notify,*,calls=None,targets=None):
     try:
         progress("Planning actions...")
         box=tool_bridge.registry()
-        steps=propose(text,box,cancel) if calls is None else model_steps(calls,text,box)
+        mem=getattr(targets,"memory",None)
+        steps=propose(text,box,cancel,memory=mem) if calls is None else model_steps(calls,text,box)
         if cancel.is_set() or not approve([s.label for s in steps]):
             return "Cancelled. No steps ran."
         deadline=time.monotonic()+120
@@ -411,7 +423,7 @@ def run(text,cancel,progress,approve,notify,*,calls=None,targets=None):
             if revisions<2 and not cancel.is_set() and time.monotonic()<deadline:
                 progress("Checking recovery options...")
                 try:
-                    revised=recovery.revise(step,report,remaining,completed,cancel,deadline,approve)
+                    revised=recovery.revise(step,report,remaining,completed,cancel,deadline,approve,memory=mem)
                 except Exception as exc:
                     logging.warning("Recovery unavailable (%s)",type(exc).__name__)
             if revised:

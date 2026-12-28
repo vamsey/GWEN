@@ -66,6 +66,17 @@ class Brain:
             )
         self._sync_history(provider)
 
+    def _classify_llm_task(self, text):
+        from memory import LLMTaskKind
+        low = normalize(text)
+        if re.search(r"\b(?:fail|failed|error|exception|stack ?trace|broken|crash|why did|diagnos|debug)\b", low):
+            return LLMTaskKind.FAILURE_DIAGNOSIS
+        if re.search(r"\b(?:continue|resume|next step|finish|unfinished|remaining)\b", low):
+            return LLMTaskKind.TASK_CONTINUATION
+        if re.search(r"\b(?:it|that|those|them|previous|earlier|again|same)\b", low):
+            return LLMTaskKind.FOLLOWUP_INTERPRETATION
+        return LLMTaskKind.CONVERSATION
+
     def answer(self,text,on_text=None,approve=None,notify=None,cancel=None,progress=None,*,turn_id=None):
         from ai_settings import PROVIDERS
         provider=os.getenv("GWEN_PROVIDER")
@@ -76,9 +87,17 @@ class Brain:
                 return f"{label} needs an API key. Use the chat menu to connect.",""
             try:
                 from jarvis_tools.cloud import ChatAgent
-                ctx = self.memory.retrieve_context(text, provider=provider)
-                prompt_history = ctx.to_prompt_messages()
-                context_block = ctx.to_context_block()
+                import tool_bridge
+                task_kind = self._classify_llm_task(text)
+                tool_names = ["current_time", "current_date"] + [t["name"] for t in tool_bridge.schemas(text)]
+                eng = self.memory.engineer_context(
+                    text,
+                    task_kind=task_kind,
+                    provider=provider,
+                    available_tools=tool_names,
+                )
+                prompt_history = eng.to_prompt_messages()
+                context_block = eng.render_system_context()
                 agent=ChatAgent(
                     prompt_history,
                     text,
@@ -122,13 +141,17 @@ class Brain:
             reply = "I can't perform that action yet. Try help for supported commands."
             self._record_exchange(turn_id, user, reply, provider="local", cancel=cancel)
             return reply, ""
-        ctx = self.memory.retrieve_context(user, provider="local", include_semantic=False, include_episodic=False)
+        eng = self.memory.engineer_context(
+            user,
+            task_kind=self._classify_llm_task(user),
+            provider="local",
+        )
         task = ("You are Gwen, a friendly offline desktop assistant. Give a short, direct answer in English. "
                 "Use one sentence under 30 words. You cannot perform actions, access live information or see the screen. Never claim you did.")
-        ctx_block = ctx.to_context_block()
+        ctx_block = eng.render_system_context()
         if ctx_block:
             task = task + " Context: " + ctx_block[:240]
-        reply = self.infer(task,user,ctx.to_prompt_messages(),64)
+        reply = self.infer(task,user,eng.to_prompt_messages(),64)
         if len(reply)>215:
             reply = reply[:212].rsplit(" ",1)[0]+"..."
         final_reply = reply or "Could you rephrase that?"

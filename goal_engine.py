@@ -105,7 +105,7 @@ def _intent(clause):
     raise Unsupported("I couldn't safely map every goal step. No actions ran.")
 
 
-def compile_plan(text, cancel, *, mode, notes_dir=None):
+def compile_plan(text, cancel, *, mode, notes_dir=None, memory=None):
     clauses = parts(text)
     if (len(text) > 400 or len(clauses) > aa.MAX_STEPS or agent_tasks.has_blocked_request(text)
             or aa._SHELL_RE.search(text) or _DENY.search(normalize(text))):
@@ -132,9 +132,20 @@ def compile_plan(text, cancel, *, mode, notes_dir=None):
     if any(k == "infer" for k, _, _ in intents):
         if cancel.is_set():
             raise Unsupported("Stopped.")
-        # Keep user-provided arguments local. Never send DOM, build or UI observations.
+        # Keep user-provided arguments local. Never send raw DOM, build logs or UI observations.
         prompt = " then ".join(c if k == "infer" else k for c, (k, _, _) in zip(clauses, intents))
-        answer = planner.worker.ask(prompt, cancel, 30, goal=True)
+        ask_kw = {"goal": True}
+        if memory is not None:
+            import os
+            from memory import LLMTaskKind
+            ctx_str = memory.engineer_context(
+                prompt,
+                task_kind=LLMTaskKind.GOAL_PLANNING,
+                provider=os.getenv("GWEN_PROVIDER", "local"),
+            ).render_planner_context()
+            if ctx_str:
+                ask_kw["context"] = ctx_str
+        answer = planner.worker.ask(prompt, cancel, 30, **ask_kw)
         proposal = answer.get("steps")
         if not isinstance(proposal, list) or len(proposal) != len(intents):
             raise Unsupported("Planner could not resolve every goal. No actions ran.")
@@ -368,7 +379,7 @@ def execute(text, cancel, pause, progress, approve, notify, targets, *, memory=N
     mem = memory or getattr(targets, "memory", None)
     try:
         progress("Planning goal...")
-        plan = compile_plan(text, cancel, mode=mode)
+        plan = compile_plan(text, cancel, mode=mode, memory=mem)
         runner = GoalRunner(mode=mode, cancel=cancel, pause=pause, progress=progress,
                             approve=approve, notify=notify, targets=targets)
         report = runner.run(plan)

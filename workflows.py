@@ -47,7 +47,7 @@ def project_goal(cmd):
            or re.search(r"\b(?:git|repo|repository)\b", cmd)))
 
 
-def project_plan(cmd, cancel):
+def project_plan(cmd, cancel, *, memory=None):
     if cancel.is_set():
         raise WorkflowError("Stopped.")
     if agent_tasks.has_blocked_request(cmd) or len(cmd) > 400 or UNSUPPORTED.search(cmd):
@@ -75,10 +75,21 @@ def project_plan(cmd, cancel):
     if all(len(keys) == 1 for keys in choices):
         plan = [next(iter(keys)) for keys in choices]
     else:
-        # Only user text goes to the selected planner. Its suggestions cannot add writes.
+        # Only user text + sanitized opaque metadata go to the selected planner. Its suggestions cannot add writes.
         if any(len(group) > 1 and group - READ_ONLY for group in choices):
             raise WorkflowError("Please separate builds and IDE actions into individual steps.")
-        plan = planner.worker.ask(cmd, cancel, 30, project=True).get("steps")
+        ask_kw = {"project": True}
+        if memory is not None:
+            import os
+            from memory import LLMTaskKind
+            ctx_str = memory.engineer_context(
+                cmd,
+                task_kind=LLMTaskKind.PROJECT_PLANNING,
+                provider=os.getenv("GWEN_PROVIDER", "local"),
+            ).render_planner_context()
+            if ctx_str:
+                ask_kw["context"] = ctx_str
+        plan = planner.worker.ask(cmd, cancel, 30, **ask_kw).get("steps")
     # Small planners sometimes emit one log call per requested commit.
     # Collapse only identical read-only log requests for a single history clause.
     if (len(choices) == 1 and isinstance(plan, list) and 1 < len(plan) <= 8
@@ -99,7 +110,7 @@ def project_plan(cmd, cancel):
 
 
 def run_project(cmd, cancel, pause, progress, approve, *, memory=None, task_id=None):
-    plan = project_plan(cmd, cancel)
+    plan = project_plan(cmd, cancel, memory=memory)
     if cancel.is_set():
         return "Stopped."
     project = dev.resolve_project(box=tool_bridge.registry())

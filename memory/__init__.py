@@ -1,5 +1,6 @@
 """GWEN Unified Memory Foundation (Phase 4.8.5)."""
 from memory.context_builder import ContextBuilder, PROVIDER_BUDGETS, ProviderBudget, budget_for_provider
+from memory.context_engineer import ContextEngineer, ContextPolicy, EngineeredContext, LLMTaskKind, policy_for
 from memory.conversation import ConversationMemory
 from memory.episodic import EpisodicMemory
 from memory.manager import MemoryManager, get_memory_manager
@@ -39,11 +40,15 @@ __all__ = [
     "BrowserTargetRecord",
     "ContextBuilder",
     "ContextBundle",
+    "ContextEngineer",
+    "ContextPolicy",
     "ConversationMemory",
     "DiagnosticItem",
+    "EngineeredContext",
     "EphemeralFTSIndex",
     "EpisodeRecord",
     "EpisodicMemory",
+    "LLMTaskKind",
     "MemoryManager",
     "MemoryStorage",
     "PROVIDER_BUDGETS",
@@ -70,6 +75,7 @@ __all__ = [
     "estimate_tokens",
     "get_memory_manager",
     "looks_like_injection",
+    "policy_for",
     "project_id_for_path",
     "provider_can_read_turn",
     "redact_secrets",

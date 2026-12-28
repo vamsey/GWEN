@@ -47,7 +47,7 @@ def alternative_launch(cancel):
     return False,"Windows Store launch could not be verified."
 
 
-def revise(failed,report,pending,completed,cancel,deadline,approve):
+def revise(failed,report,pending,completed,cancel,deadline,approve,*,memory=None):
     from agent_tasks import Step
     if cancel.is_set() or report.startswith(("Cancelled","Stopped","YouTube isn't open")):
         return None
@@ -93,7 +93,19 @@ def revise(failed,report,pending,completed,cancel,deadline,approve):
         prompt=f"Failed: {describe(failed)}. Completed count: {len(completed)}. Pending: {summary}"
         remaining=deadline-time.monotonic()
         if remaining<1:return None
-        answer=planner.worker.ask(prompt,cancel,min(remaining,25),recovery=True)
+        ctx_str = ""
+        if memory is not None:
+            from memory import LLMTaskKind
+            provider = os.getenv("GWEN_PROVIDER", "local")
+            ctx_str = memory.engineer_context(
+                prompt,
+                task_kind=LLMTaskKind.RECOVERY_PLANNING,
+                provider=provider,
+            ).render_planner_context()
+        ask_kw = {"recovery": True}
+        if ctx_str:
+            ask_kw["context"] = ctx_str
+        answer=planner.worker.ask(prompt,cancel,min(remaining,25),**ask_kw)
         ids=answer.get("steps")
         if repair and ids==["0"]:
             plan=[repair,failed]+pending
