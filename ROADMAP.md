@@ -1,5 +1,15 @@
 # GWEN development roadmap
 
+## Phase 4.9 | In progress
+
+See the [nine-stage plan](PHASE_4_9.md). The 4.8.5 memory work and its two follow-up fixes precede this stage.
+
+- [x] Start 4.9.1 with shared compound execution and simulated F1, F2 and F3 regressions.
+- [x] Implement the 4.9.1 capability registry, coordinated results, shared limits and simulated regression checks.
+- [ ] Live F1 through F3 acceptance deferred by owner. D6 and Git synchronization require a writable normal Windows session.
+- [ ] Complete 4.9.2 through 4.9.9 against their acceptance checks.
+
+
 ## Audit on 2026-12-28
 
 Build 80d9021. Local main and GitHub main matched at review. A tick covers only the stated scope. Earlier live evidence is dated in [HANDOFF.md](HANDOFF.md) and [PHASE_4_CHECKLIST.md](PHASE_4_CHECKLIST.md). See [ARCHITECTURE.md](ARCHITECTURE.md) for implementation boundaries.

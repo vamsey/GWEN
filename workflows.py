@@ -4,6 +4,7 @@ from __future__ import annotations
 import re
 import time
 
+import capabilities
 import agent_tasks
 import autonomous_agent as aa
 import browser_control as browser
@@ -109,10 +110,18 @@ def project_plan(cmd, cancel, *, memory=None):
     return tuple(plan)
 
 
-def run_project(cmd, cancel, pause, progress, approve, *, memory=None, task_id=None):
+def run_project(cmd, cancel, pause, progress, approve, *, memory=None, task_id=None, structured=False):
+    from reasoning_agent import Outcome
+    from memory.schemas import TaskStatus
+    import run_scope
     plan = project_plan(cmd, cancel, memory=memory)
     if cancel.is_set():
-        return "Stopped."
+        return Outcome("Stopped.", TaskStatus.CANCELLED) if structured else "Stopped."
+    if any(key not in capabilities.PROJECT_IDS for key in plan):
+        raise WorkflowError("Unsupported project action.")
+    scope = run_scope.current()
+    if scope and len(plan) > scope.budget.max_steps:
+        raise WorkflowError("Project plan exceeds the action budget.")
     project = dev.resolve_project(box=tool_bridge.registry())
     if ("maven" in cmd and project.build_system != "maven"
             or "gradle" in cmd and project.build_system != "gradle"
@@ -121,7 +130,7 @@ def run_project(cmd, cancel, pause, progress, approve, *, memory=None, task_id=N
         if memory is not None and task_id:
             from memory.schemas import TaskStatus
             memory.update_task(task_id, status=TaskStatus.FAILED, final_outcome=msg, verified=False, local_only=True)
-        return msg
+        return Outcome(msg, TaskStatus.FAILED) if structured else msg
     if memory is not None:
         memory.project.upsert_project(
             root=project.root,
@@ -147,6 +156,7 @@ def run_project(cmd, cancel, pause, progress, approve, *, memory=None, task_id=N
             all_ok = False
             break
         progress(f"{index}/{len(plan)} {key} - {project.name}")
+        run_scope.action()
         try:
             if key == "project":
                 result.append(f"{project.name} uses {project.build_system}.")
@@ -187,6 +197,7 @@ def run_project(cmd, cancel, pause, progress, approve, *, memory=None, task_id=N
                     result.append(f"Tests failed. {build.diagnostics.root_cause_explanation}")
                     repaired = False
                     if re.search(r"(?:^|\bthen |\band )fix\b", cmd) and not cancel.is_set():
+                        run_scope.action()
                         ok_fix, msg_fix = dev.verified_repair(project, build, approve, cancel, progress)
                         result.append(msg_fix)
                         repaired = bool(ok_fix)
@@ -200,15 +211,14 @@ def run_project(cmd, cancel, pause, progress, approve, *, memory=None, task_id=N
                             )
                     if not repaired:
                         all_ok = False
-                    break
+                        break
         except (dev.DevError, git.GitWorkflowError, WorkflowError, OSError) as exc:
             result.append(f"Stopped at {key}. {dev.redact_sensitive(str(exc))}")
             all_ok = False
             break
     out = "\n".join(result)
+    status = TaskStatus.CANCELLED if cancelled else (TaskStatus.COMPLETED if all_ok else TaskStatus.FAILED)
     if memory is not None and task_id:
-        from memory.schemas import TaskStatus
-        status = TaskStatus.CANCELLED if cancelled else (TaskStatus.COMPLETED if all_ok else TaskStatus.FAILED)
         memory.record_action(
             task_id,
             step_id="exec_project_flow",
@@ -227,7 +237,7 @@ def run_project(cmd, cancel, pause, progress, approve, *, memory=None, task_id=N
             verified=bool(all_ok),
             local_only=True,
         )
-    return out
+    return Outcome(out, status) if structured else out
 
 
 def summarize_tab(cancel, *, memory=None, task_id=None):

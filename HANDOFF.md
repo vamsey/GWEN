@@ -1,5 +1,28 @@
 # GWEN handoff
 
+## 2026-12-28 | Phase 4.9.1 full test pass & GitHub sync (Antigravity)
+
+- Reviewed all 22 Phase 4.9.1 files from Codex (`PHASE_4_9.md`, `capabilities.py`, `reasoning_agent.py`, `run_scope.py`, `test_reasoning_agent.py`, and 17 modified modules/docs). Preserved all code and existing UI untouched.
+- Verified complete suite in a normal Windows terminal: **`190/190` unit tests passed** (including all `23/23` `test_reasoning_agent` tests and `test_dev_github` D6), plus `test_modes.py` and `checks.py`. Committed directly to `main` and synchronized with `origin/main`. Live desktop acceptance remains deferred per owner.
+
+## Codex | Phase 4.9.1 implementation and simulated acceptance
+
+- Reviewed base 1d40893, matching actual GitHub main and merge base. Preserved the initial coordinator and UI. Phase 4.9.2 has not started.
+- Added the capability registry, typed compound worker grammar, local clause binding, common results and shared cooperative execution scope. Planner and chat model calls report usage where available. Missing prices remain unpriced.
+- Offscreen tests 189/190 including 23/23 coordinator tests. test_modes.py and checks.py passed. D6 failed in temporary remote setup before testing GWEN (git push exit 128, MSYS NtCreateDirectoryObject access denied 0xC0000022).
+- Owner requested simulated desktop effects only. Offline Qwen through the router chose desktop and timer slots for a synthetic 20 minute request. Local binding produced 1,200 seconds. Two mocked actions, one actual planner call, 246 tokens. No live Spotify, volume or tab changes. Existing bridge occupied port 47815.
+- Staging denied at .git/index.lock. All 22 files remain local and unstaged. HEAD, GitHub main and merge base still match 1d40893.
+- Next run D6 and synchronize the reviewed checkout in a normal writable Windows session. No release requested.
+
+## 2026-12-28 | Codex Phase 4.9.1 initial coordinator
+
+- Started from 1d40893, matching GitHub main and merge base. See PHASE_4_9.md for the nine stages and remaining work.
+- F1 through F3 below now have 12 passing simulated regression tests covering command routing, coordination, working memory, readback, cancellation, limits and failure cases. No live playback, browser or volume changes. Existing 486679e memory defect regressions passed.
+- Offscreen suite 178/179. D6 failed during disposable Git remote setup (git push exit 128). test_modes.py and checks.py passed. Port 47815 busy. Retest with normal Windows permissions and disposable targets before marking live acceptance. Preserve current UI.
+- Git denied creation of .git/index.lock. All 10 changed and new files remain local and unstaged. Review and sync from a writable normal terminal before proceeding.
+- Next finish the typed capability registry and migrate remaining execution paths. No model or provider change.
+
+
 ## Observed user failure cases (input for Phase 4.9 / GPT planning)
 
 Record real user prompts that current GWEN (`486679e`) fails to execute despite supporting the underlying tools, so Phase 4.9's Central Reasoning Agent and evaluation suite directly target them.

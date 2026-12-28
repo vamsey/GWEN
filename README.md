@@ -1,5 +1,9 @@
 # GWEN 0.3 for Windows 11
 
+## Multi-step controls
+
+Try "switch to YouTube tab also set system volume to 72%". GWEN may open YouTube when no tab exists. Asking to pause an existing video never opens a replacement. After "raise system volume to 94", "now make it 22" uses the verified system control for up to ten minutes if no other request intervenes. New Chat clears this reference.
+
 For development, start with [HANDOFF.md](HANDOFF.md), [ROADMAP.md](ROADMAP.md) and [ARCHITECTURE.md](ARCHITECTURE.md).
 
 Double-click Start-GWEN.cmd on the configured laptop. Hover at the top center,

@@ -11,6 +11,8 @@ from dataclasses import dataclass
 from typing import Any, Callable
 
 import agent_tasks
+import reasoning_agent
+import run_scope
 import autonomous_agent
 import browser_control
 import dev_assistant
@@ -103,6 +105,9 @@ def _classify(text: str, targets) -> Route:
         return Route(kind="calculator", text=text, status_text="Checking Calculator...")
 
     try:
+        control = reasoning_agent.resolve_control(normalized, getattr(targets, "memory", None))
+        if control:
+            return Route("agent", control, None, "Checking controls...", True)
         resolved = targets.resolve(text)
     except Clarify as exc:
         return Route(kind="clarify", text=text, payload=str(exc))
@@ -246,7 +251,29 @@ def try_local(text: str) -> str | None:
         return "Couldn't open that app. Check that it's installed."
 
 
-def execute_async(
+def execute_async(route, *, brain, targets, cancel, progress, approve, notify,
+                  on_fragment, pause=None, memory=None, turn_id=None, budget=None):
+    """One cooperative scope per turn. The Qt boundary retains its reply tuple."""
+    scope = run_scope.Scope(cancel, pause, budget or autonomous_agent.RunBudget(
+        max_seconds=180 if route.kind == "project_flow" else 120))
+    mem = memory or getattr(targets, "memory", None) or getattr(brain, "memory", None)
+    with run_scope.bind(scope):
+        try:
+            scope.checkpoint()
+            result = _dispatch(route, brain=brain, targets=targets, cancel=scope,
+                               progress=progress, approve=approve, notify=notify,
+                               on_fragment=on_fragment, pause=pause, memory=mem, turn_id=turn_id)
+            if not scope.is_set():
+                return result
+        except InterruptedError:
+            pass
+        reason = scope.reason or "Stopped."
+        if mem and turn_id:
+            mem.cancel_turn(turn_id, reason=reason)
+        return reason, ""
+
+
+def _dispatch(
     route: Route,
     *,
     brain,
@@ -267,6 +294,8 @@ def execute_async(
             mem.cancel_turn(turn_id, reason="Stopped.")
         return "Stopped.", ""
     if not allowed(route):
+        if mem and turn_id:
+            mem.cancel_turn(turn_id, reason=OBSERVE_NOTICE)
         return OBSERVE_NOTICE, ""
     kind = route.kind
 
@@ -276,7 +305,7 @@ def execute_async(
             mem.complete_turn(turn_id, reply, route_kind=kind, provider="direct", local_only=True)
         return reply, ""
 
-    _LOCAL_ONLY_ROUTES = frozenset({"page_read", "vision", "memory_answer", "goal", "autonomous", "project_flow"})
+    _LOCAL_ONLY_ROUTES = frozenset({"agent", "dev", "page_read", "vision", "memory_answer", "goal", "autonomous", "project_flow"})
     _LOCAL_ONLY_INTEGRATIONS = frozenset({"chrome_read", "chrome_tabs", "remember", "recall", "list_memories", "forget"})
     _LOCAL_ONLY_TOOLS = frozenset({"read_clipboard", "copy_to_clipboard", "read_notes", "take_note", "take_screenshot", "find_files"})
 
@@ -295,7 +324,7 @@ def execute_async(
         mem.update_task(task_id, status=TaskStatus.RUNNING, local_only=initial_local_only)
 
     def _finalize(
-        reply: str,
+        reply: str | reasoning_agent.Outcome,
         suggestion: str = "",
         *,
         verified: bool = False,
@@ -303,11 +332,15 @@ def execute_async(
         tool_name: str = "",
         local_only: bool = False,
     ) -> tuple[str, str]:
+        from memory.schemas import TaskStatus
+        if isinstance(reply, reasoning_agent.Outcome):
+            status, verified, reply = reply.status, reply.verified, reply.reply
+        if cancel.is_set():
+            raise InterruptedError
         if mem is not None:
-            from memory.schemas import TaskStatus
-            if cancel.is_set():
-                mem.cancel_turn(turn_id, reason="Stopped.")
-                return "Stopped.", ""
+            if task_id:
+                mem.record_observation(task_id=task_id, source="runtime", summary="Execution usage",
+                                       metadata=cancel.stats(), verified=False)
             is_local_only = bool(local_only or initial_local_only)
             is_verified = bool(verified)
             if task_id:
@@ -331,17 +364,18 @@ def execute_async(
                             else "unverified" if final_status == TaskStatus.PARTIAL
                             else "failed"
                         )
-                        mem.record_action(
-                            task_id,
-                            step_id=f"exec_{kind}",
-                            label=route.text[:140],
-                            kind=kind,
-                            status=step_status,
-                            verified=final_verified,
-                            detail=reply[:400],
-                            source=kind,
-                            local_only=is_local_only,
-                        )
+                        if kind != "agent":
+                            mem.record_action(
+                                task_id,
+                                step_id=f"exec_{kind}",
+                                label=route.text[:140],
+                                kind=kind,
+                                status=step_status,
+                                verified=final_verified,
+                                detail=reply[:400],
+                                source=kind,
+                                local_only=is_local_only,
+                            )
                         mem.update_task(
                             task_id,
                             status=final_status,
@@ -366,10 +400,12 @@ def execute_async(
                 )
         return reply, suggestion
 
+    if kind not in {"agent", "goal", "autonomous", "project_flow", "brain"} and not (kind == "desktop" and route.payload[1]):
+        cancel.action()
     try:
         if kind == "project_flow":
             return _finalize(
-                workflows.run_project(route.payload, cancel, pause, progress, approve, memory=mem, task_id=task_id),
+                workflows.run_project(route.payload, cancel, pause, progress, approve, memory=mem, task_id=task_id, structured=True),
                 tool_name="project_flow",
                 local_only=True,
             )
@@ -401,7 +437,7 @@ def execute_async(
 
     if kind == "goal":
         return _finalize(
-            goal_engine.execute(route.text, cancel, pause, progress, approve, notify, targets, memory=mem, task_id=task_id),
+            goal_engine.execute(route.text, cancel, pause, progress, approve, notify, targets, memory=mem, task_id=task_id, structured=True),
             tool_name="goal",
             local_only=True,
         )
@@ -569,17 +605,10 @@ def execute_async(
         )
 
     if kind == "agent":
-        reply = agent_tasks.run(
-            route.text, cancel, progress, approve, notify, targets=targets
+        result = reasoning_agent.execute(
+            route.text, cancel, progress, approve, notify, targets=targets, task_id=task_id
         )
-        low_a = (reply or "").lower()
-        ok_agent = bool(reply) and not any(
-            m in low_a for m in (
-                "cancelled", "stopped", "timed out", "no steps", "couldn't", "could not",
-                "skipped", "failed", "isn't open", "unavailable", "unverified",
-            )
-        )
-        return _finalize(reply, verified=ok_agent, tool_name="agent")
+        return _finalize(result, tool_name="agent", local_only=True)
 
     if kind == "vision":
         cache = getattr(targets, "observations", None)
@@ -638,20 +667,14 @@ def execute_async(
         if command and command[0] == "window_action" and reply == "Window updated.":
             targets.observed(*command, report=reply)
         tname = "diagnostics" if diagnostic else command[0]
-        low_t = (reply or "").lower()
-        ok_tool = bool(diagnostic) or (
-            bool(reply)
-            and not any(
-                m in low_t for m in (
-                    "cancelled", "stopped", "unavailable", "unknown ", "cannot safely",
-                    "nothing saved", "off or the layout changed", "choose ", "use a percentage",
-                    "couldn't", "not confirmed", "failed", "request a screenshot directly",
-                )
-            )
-        )
+        from memory.schemas import TaskStatus
+        ok_tool = bool(diagnostic) or tool_bridge.verified(tname, command[1], reply)
+        state = TaskStatus.COMPLETED if ok_tool else TaskStatus.PARTIAL
+        if reply == "Cancelled.":
+            state = TaskStatus.CANCELLED
+        outcome = reasoning_agent.Outcome(reply, state)
         return _finalize(
-            reply,
-            verified=ok_tool,
+            outcome,
             tool_name=tname,
             local_only=(not diagnostic and tname in _LOCAL_ONLY_TOOLS),
         )

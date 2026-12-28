@@ -1239,6 +1239,8 @@ class AgentRunner:
                     remaining.insert(0, step)
                     step_index -= 1
                     continue
+                import run_scope
+                run_scope.action()
                 usage.steps_run += 1
                 attempts[step.id] = attempts.get(step.id, 0) + 1
                 try:
@@ -1336,6 +1338,14 @@ class AgentRunner:
                         if res.get("origin_changed"):
                             review = RequiredReview("navigation drift", review)
                         if not self.cancel.is_set() and self.approve(review):
+                            import run_scope
+                            scope = run_scope.current()
+                            if scope:
+                                if scope.revisions >= scope.budget.max_revisions:
+                                    report.stop_reason = "Revision limit reached."
+                                    report.status = RunStatus.FAIL
+                                    break
+                                scope.revisions += 1
                             usage.revisions_used += 1
                             report.revisions_used = usage.revisions_used
                             usage.consecutive_failures = 0

@@ -45,7 +45,7 @@ Also consult [HANDOFF.md](HANDOFF.md), [ARCHITECTURE.md](ARCHITECTURE.md), and [
 ## 4. Verification Commands
 Run from `c:\Users\saima\Projects\GWEN` in PowerShell:
 ```powershell
-.\.venv\Scripts\python.exe -m unittest test_providers test_agent_tasks test_jarvis test_bridge test_planner test_integrations test_phase3 test_notch test_hygiene test_vision test_screen_context test_desktop_control test_browser_control test_autonomous_agent test_dev_github test_safety_reliability test_workflows test_goals test_memory test_memory_integration test_context_engineering
+.\.venv\Scripts\python.exe -m unittest test_providers test_agent_tasks test_jarvis test_bridge test_planner test_integrations test_phase3 test_notch test_hygiene test_vision test_screen_context test_desktop_control test_browser_control test_autonomous_agent test_dev_github test_safety_reliability test_workflows test_goals test_memory test_memory_integration test_context_engineering test_reasoning_agent
 .\.venv\Scripts\python.exe test_modes.py
 .\.venv\Scripts\python.exe checks.py
 ```
@@ -160,6 +160,12 @@ Follow [PHASE_4_CHECKLIST.md](PHASE_4_CHECKLIST.md) for 4.1 through 4.6, model s
 - Built modular `memory/` package (`schemas.py`, `privacy.py`, `storage.py`, `conversation.py`, `working.py`, `episodic.py`, `semantic.py`, `project.py`, `context_builder.py`, `context_engineer.py`, `resolver.py`, `manager.py`), documented in [MEMORY_ARCHITECTURE.md](MEMORY_ARCHITECTURE.md).
 - Integrated `MemoryManager` and `ContextEngineer` across `brain.py` (fixing the `agent.used_tool` early-return history drop), `jarvis_tools/cloud.py`, `gwen.py`, `desktop.py`, `command_router.py`, `task_context.py`, `integrations.py` (secret refusal), `planner.py`, `planner_worker.py`, `agent_tasks.py`, `recovery.py`, `workflows.py`, and `goal_engine.py`.
 - Added `test_memory.py`, `test_memory_integration.py`, `test_context_engineering.py`, `benchmark_memory.py` (120 scenarios: Baseline `6.67%` → Unified `100.0%`, `0` leakage/fabrications), and `benchmark_context_engineering.py` (live same-model A/B on Groq GPT-OSS 120B: `18.8%` → `93.8%` initial run + `ab_11` `OBSERVE` constraint truncation fixed and live-verified `PASS`). Full suite: `165/165` unit & integration tests + `test_modes.py` + `checks.py` + live disposable Maven E2E passed. Preserved Codex's pending audit docs; Phase 4.9 not started.
+
+### Codex - Phase 4.9.1 integration
+- capabilities.py binds model-selected tool IDs to local user clauses. run_scope.py shares per-turn limits. Preserve simulated desktop effects for this acceptance pass per owner. See HANDOFF for D6 and Git restrictions.
+
+### Codex - Phase 4.9.1 start
+- See PHASE_4_9.md and test_reasoning_agent.py for F1 through F3. Preserve the lookup-only video guard and per-step verification. Live desktop acceptance is open.
 
 ## 6. Shared execution roadmap for Antigravity and Codex
 

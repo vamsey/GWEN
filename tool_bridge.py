@@ -227,3 +227,23 @@ def diagnostics():
             state="Access denied" if isinstance(exc,PermissionError) or getattr(exc,"hresult",None)==-2147024891 else "Unavailable"
         lines.append(label+": "+state)
     return "\n".join(lines)
+
+
+def verified(name, args, reply):
+    """Positive evidence only. A dispatch acknowledgment is not a readback."""
+    if not isinstance(reply, str) or not reply:
+        return False
+    if name == "volume":
+        m = re.fullmatch(r"Volume is (\d{1,3})%(?: \(muted\))?\.?", reply)
+        return bool(m and int(m[1]) <= 100 and (
+            args.get("action") == "get" or
+            args.get("action") == "set" and int(m[1]) == args.get("percent")))
+    if name == "theme":
+        return reply == f"Windows is in {args.get('mode')} mode."
+    if name == "window_action":
+        return reply == ("Window focused." if args.get("action") == "focus" else "Window updated.")
+    if name == "close_window":
+        return reply == "Window closed."
+    if name in READ:
+        return not reply.startswith(("That tool isn't", "Windows denied", "I couldn't", "Unavailable"))
+    return False

@@ -160,6 +160,13 @@ class Brain:
 
     def infer(self,system,user,history,limit,grammar=None):
         request = [{"role":"system","content":system}, *history, {"role":"user","content":user}]
+        import run_scope
+        scope = run_scope.current()
+        if scope:
+            scope.model()
         result = model().create_chat_completion(messages=request,temperature=0,
                    max_tokens=limit, grammar=grammar, repeat_penalty=1.1)
+        if scope:
+            scope.charge(result.get("usage"), (request, result.get("choices")), local=True)
+            scope.checkpoint()
         return result["choices"][0]["message"]["content"].strip()

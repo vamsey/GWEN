@@ -7,6 +7,7 @@ import subprocess
 import time
 import threading
 import queue
+import run_scope
 from app_registry import PLANNER_TARGETS as TARGETS
 from tools_gwen import ROOT, normalize
 import windows_agent as desktop
@@ -81,6 +82,9 @@ class PlanningWorker:
                 self.close()
 
     def ask(self, text, cancel, timeout, *, cross_app=False, recovery=False, project=False, goal=False, context=""):
+        scope = run_scope.current()
+        if scope:
+            scope.model()
         with self.lock:
             if self.timer:
                 self.timer.cancel()
@@ -93,6 +97,9 @@ class PlanningWorker:
                 self.replies = queue.Queue()
                 threading.Thread(target=self.read,args=(self.child,self.replies),daemon=True).start()
             try:
+                if scope:
+                    scope.checkpoint()
+                    timeout = min(timeout, scope.remaining())
                 payload = {"request":text[:450],"cross_app":cross_app,"recovery":recovery,"project":project,"goal":goal}
                 if context:
                     payload["context"] = str(context)[:1200]
@@ -109,6 +116,10 @@ class PlanningWorker:
                     if not output:
                         raise RuntimeError("Planner unavailable. Check setup_planner.py.")
                     result = json.loads(output)
+                    if scope:
+                        scope.charge(result.get("usage"), (payload, output),
+                                     os.getenv("GWEN_PROVIDER", "local") == "local")
+                        scope.checkpoint()
                     self.timer = threading.Timer(120, self.expire)
                     self.timer.daemon = True
                     self.timer.start()
@@ -135,7 +146,15 @@ def propose(text, cancel, timeout=90):
     result = worker.ask(text, cancel, timeout)
     if result.get("error"):
         raise RuntimeError(result["error"])
-    return result["steps"]
+    proposed = list(validate(result["steps"]))
+    # A desktop enum is not sufficient authorization to launch a different app.
+    import agent_tasks
+    source = agent_tasks.clauses(text)
+    expected = agent_tasks.compile_plan(source, None)
+    if (any(step.tool != "desktop" for step in expected)
+            or proposed != [step.label for step in expected]):
+        raise ValueError("Desktop proposal changed the request")
+    return proposed
 
 
 def run(text, cancel, progress, approve, provider=propose, execute=desktop.execute):
@@ -145,11 +164,15 @@ def run(text, cancel, progress, approve, provider=propose, execute=desktop.execu
         if cancel.is_set() or not approve(plan):
             return "Cancelled. No steps ran."
         reports = []
+        scope = run_scope.current()
+        if scope and len(plan) > scope.budget.max_steps:
+            return "Action limit exceeded. No steps ran."
         for i, step in enumerate(plan, 1):
             if cancel.is_set():
                 reports.append("Stopped.")
                 break
             progress(f"{i}/{len(plan)}  {step.capitalize()}")
+            run_scope.action()
             task = COMMANDS[step]
             report = execute(task, cancel)
             if not cancel.is_set() and task[0] in ("check", "list") and report.startswith(

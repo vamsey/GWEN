@@ -374,15 +374,28 @@ class GoalRunner(aa.AgentRunner):
         return report
 
 
-def execute(text, cancel, pause, progress, approve, notify, targets, *, memory=None, task_id=None):
+def execute(text, cancel, pause, progress, approve, notify, targets, *, memory=None, task_id=None, structured=False):
+    from reasoning_agent import Outcome
+    from memory.schemas import TaskStatus
     mode = aa.get_mode()
     mem = memory or getattr(targets, "memory", None)
     try:
         progress("Planning goal...")
         plan = compile_plan(text, cancel, mode=mode, memory=mem)
+        import run_scope
+        scope = run_scope.current()
+        if scope and len(plan.steps) > scope.budget.max_steps:
+            raise Unsupported("Goal exceeds the action budget.")
         runner = GoalRunner(mode=mode, cancel=cancel, pause=pause, progress=progress,
                             approve=approve, notify=notify, targets=targets)
         report = runner.run(plan)
+        status_map = {
+            aa.RunStatus.FINISH: TaskStatus.COMPLETED,
+            aa.RunStatus.PARTIAL: TaskStatus.PARTIAL,
+            aa.RunStatus.STOPPED: TaskStatus.CANCELLED,
+            aa.RunStatus.DENIED: TaskStatus.CANCELLED,
+            aa.RunStatus.FAIL: TaskStatus.FAILED,
+        }
         if mem is not None and not cancel.is_set():
             if report.artifacts.get("document_path"):
                 mem.record_file(report.artifacts["document_path"], task_id=task_id)
@@ -403,13 +416,6 @@ def execute(text, cancel, pause, progress, approve, notify, targets, *, memory=N
                         task_id, step_id=item.step_id, label=item.label, kind=item.kind,
                         status="unverified", verified=False, detail=item.detail, source=item.source,
                     )
-                status_map = {
-                    aa.RunStatus.FINISH: TaskStatus.COMPLETED,
-                    aa.RunStatus.PARTIAL: TaskStatus.PARTIAL,
-                    aa.RunStatus.STOPPED: TaskStatus.CANCELLED,
-                    aa.RunStatus.DENIED: TaskStatus.CANCELLED,
-                    aa.RunStatus.FAIL: TaskStatus.FAILED,
-                }
                 mem.update_task(
                     task_id,
                     status=status_map.get(report.status, TaskStatus.FAILED),
@@ -419,7 +425,7 @@ def execute(text, cancel, pause, progress, approve, notify, targets, *, memory=N
         summary = report.format_summary()
         if report.artifacts.get("document_path"):
             summary += "\nSaved file: " + report.artifacts["document_path"]
-        return summary
+        return Outcome(summary, status_map.get(report.status, TaskStatus.FAILED)) if structured else summary
     except (Unsupported, aa.PlanValidationError, InterruptedError, TimeoutError) as exc:
         msg = str(exc) or "Planning stopped."
         if mem is not None and task_id:
@@ -431,4 +437,5 @@ def execute(text, cancel, pause, progress, approve, notify, targets, *, memory=N
                 verified=False,
                 local_only=True,
             )
-        return msg
+        status = TaskStatus.CANCELLED if isinstance(exc, InterruptedError) else TaskStatus.FAILED
+        return Outcome(msg, status) if structured else msg

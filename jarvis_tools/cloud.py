@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import run_scope
 import os
 from typing import Callable
 
@@ -48,6 +49,9 @@ class OpenAICompatProvider(LLMProvider):
                 if data == "[DONE]":
                     break
                 packet=json.loads(data)
+                self._usage = packet.get("usage") or (packet.get("x_groq") or {}).get("usage") or self._usage
+                if run_scope.current():
+                    run_scope.current().checkpoint()
                 if packet.get("error"):raise ValueError("Stream failed")
                 choices = packet.get("choices") or [{}]
                 delta = choices[0].get("delta") or {}
@@ -67,6 +71,10 @@ class OpenAICompatProvider(LLMProvider):
         return msg
 
     def step(self, use_tools: bool = True, on_text: Callable[[str], None] | None = None) -> Turn:
+        scope = run_scope.current()
+        if scope:
+            scope.model()
+        self._usage = None
         self._trim()
         body = {
             "model": self.model,
@@ -81,7 +89,12 @@ class OpenAICompatProvider(LLMProvider):
         else:
             r = requests.post(f"{self.base_url}/chat/completions", json=body, headers=self.headers, timeout=(5,35), allow_redirects=False)
             r.raise_for_status()
-            msg = r.json()["choices"][0]["message"]
+            data = r.json()
+            self._usage = data.get("usage")
+            msg = data["choices"][0]["message"]
+        if scope:
+            scope.charge(self._usage, (body, msg))
+            scope.checkpoint()
         clean = {"role": "assistant", "content": msg.get("content") or ""}
         if msg.get("tool_calls"):
             clean["tool_calls"] = msg["tool_calls"]
@@ -120,10 +133,8 @@ class ChatAgent:
                                            ("current_date","Local date on this PC"))]
         tools.extend(tool_bridge.schemas(request))
         if re.search(r"\b(?:spotify|timer|window|tabs?|chrome|notepad|volume|playlist|apps?)\b",request,re.I):
-            from planner_worker import CROSS_SYSTEM
-            tools.append({"name":"plan_actions","description":"Propose actions for explicit requests only. Use steps, not plan. "+CROSS_SYSTEM,
-                          "parameters":{"type":"object","properties":{"steps":{"type":"array","items":{"type":"string"},"minItems":1,"maxItems":8}},
-                                        "required":["steps"],"additionalProperties":False}})
+            from capabilities import PLAN_SCHEMA, PROMPT
+            tools.append({"name":"plan_actions", "description":PROMPT, "parameters":PLAN_SCHEMA})
         self.allowed={t["name"] for t in tools}
         provider=os.getenv("GWEN_PROVIDER","groq")
         _,model,url,_=PROVIDERS[provider]
@@ -148,16 +159,25 @@ class ChatAgent:
 
     def _execute(self, call):
         import tool_bridge
+        import autonomous_agent as aa
+        run_scope.action()
         self.used_tool=True
         self.used_tool_names.append(call.name)
         if call.name in self.allowed and call.name not in ("current_time","current_date"):
+            if call.name not in tool_bridge.READ:
+                # No model may introduce its own target, payload, or value.
+                if (aa.get_mode() == aa.AgentMode.OBSERVE or
+                        tool_bridge.route(self._request) != (call.name, call.arguments)):
+                    return ToolResult(call, "Unverified request.", spoken="Please specify the action and target.")
             value=tool_bridge.run(call.name,call.arguments,self.approve,self.notify,self._request,model=True)
-            self.tool_outcomes.append(f"{call.name}: {value}")
+            if tool_bridge.verified(call.name, call.arguments, value):
+                self.tool_outcomes.append(f"{call.name}: {value}")
             return ToolResult(call,value,spoken=value)
         from tools_gwen import local
         command={"current_time":"time", "current_date":"date"}.get(call.name)
         value=local(command) if command and not call.arguments else "That tool is unavailable."
-        self.tool_outcomes.append(f"{call.name}: {value}")
+        if command and not call.arguments:
+            self.tool_outcomes.append(f"{call.name}: {value}")
         return ToolResult(call, value, spoken=value)
 
     def _direct_reply(self, results):
@@ -177,14 +197,16 @@ class ChatAgent:
             if on_text and turn.text.strip():
                 on_text(" ")   # keep "Let me check." apart from the answer that follows
             if len(turn.tool_calls)>1 or turn.tool_calls[0].name=="plan_actions":
-                import agent_tasks
+                import reasoning_agent
                 self.used_tool=True
                 self.used_tool_names.extend(call.name for call in turn.tool_calls)
                 if any(call.name not in self.allowed for call in turn.tool_calls):
                     return "That plan includes an unavailable tool. No steps ran."
-                out = agent_tasks.run(text,self.cancel,self.progress,self.approve,self.notify,calls=turn.tool_calls,targets=self.targets)
-                self.tool_outcomes.append(out)
-                return out
+                result = reasoning_agent.execute(text, self.cancel, self.progress, self.approve,
+                                                 self.notify, calls=turn.tool_calls, targets=self.targets)
+                if result.verified:
+                    self.tool_outcomes.append(result.reply)
+                return result.reply
             results = [self._execute(call) for call in turn.tool_calls]
             p.add_tool_results(results)
             direct = self._direct_reply(results)

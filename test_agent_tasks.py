@@ -98,7 +98,7 @@ class AgentTasks(unittest.TestCase):
             mixer.assert_not_called()
 
     def test_model_fallback(self):
-        self.ask.return_value={"steps":["open chrome","start a 20 minute timer"]}
+        self.ask.return_value={"steps":[{"tool":"desktop","slot":1},{"tool":"timer","slot":2}]}
         self.approve.return_value=False
         self.assertIn("Cancelled",self.run_plan("Launch Chrome then give me a twenty minute timer"))
         self.ask.assert_called_once()

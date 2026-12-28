@@ -1,0 +1,55 @@
+# Phase 4.9 | Autonomous execution
+
+The goal is to complete unfamiliar combinations of supported tools and report only verified results. Start from the user failures F1 through F3 in [HANDOFF.md](HANDOFF.md). Phase 4.8.5 supplies memory. The coordinator owns execution decisions. A language model can suggest actions but cannot authorize them.
+
+## Scope and sequence
+
+| Stage | Deliverable | Evidence required to close |
+|---|---|---|
+| 4.9.1 | One coordinator for compound tasks, tool batches and verified control follow-ups. Migrate goal and project executors incrementally. | F1–F3 on normal Windows, negative cases, no duplicate effects, trace per action. |
+| 4.9.2 | Resolve semantic intent across turns. Map unfamiliar phrasing to typed tools, target IDs, quantities, units, negation and conditions. Clarify uncertain references. | Held-out paraphrases, app vs system volume, corrections, stale state and unsupported tools. |
+| 4.9.3 | Decompose goals into a dependency graph. Validate prerequisites, conditional branches, independent steps and expected outcomes before effects. | Unseen supported combinations, missing steps, invalid arguments, cycles, contradictory instructions and budget rejection. |
+| 4.9.4 | Observe after each action using app APIs, browser DOM, UI Automation and Win32. Invalidate stale bindings. | Window drift, wrong tab, redirect, delayed result, wrong value and no-change cases. No silent capture. |
+| 4.9.5 | Classify failures and replan from evidence. Retry only confirmed safe prerequisites. Continue independent work with a revised plan. | Fault injection for disconnection, refusal, uncertainty and timeouts. Never replay a possibly completed write. |
+| 4.9.6 | Standardize Windows, browser, media and developer adapters. Each declares its inputs, permissions, effects, readbacks and cancellation behavior. | Disposable browser and Spring Boot fixtures, reversible patches, negative video controls and mixed tasks. |
+| 4.9.7 | Learn reusable sequences from successful, verified traces. Store parameterized steps locally with provenance, versioning and revocation. | Revalidate every invocation. Test changed targets, obsolete versions, malicious page text and deletion. No learned executable code. |
+| 4.9.8 | Add encrypted checkpoints and explicit resume. Revalidate target, permission, remaining budget and state before continuing. | Crash, lock, restart, cancellation, duplicate prevention and interrupted external effects. |
+| 4.9.9 | Publish a repeatable evaluation protocol and compare against the 4.8.5 baseline. | Held-out Windows tasks, regressions, latency, cost and false-success rates. Separate simulated, live and unsupported counts. |
+
+Run evaluation from the first stage. Stages 2–5 need the shared outcome contract. Stage 6 can evolve adapter by adapter. Skills and resume need reliable evidence and replay protection.
+
+## 4.9.1 checklist
+
+- [x] Share the compound execution loop between agent_tasks and router requests. Keep model proposals behind local validation.
+- [x] Record planned, successful and unverified actions with local-only scope, structured completion and bounded recovery.
+- [x] F1 compiles six actions including the exact song and 72 percent. Also test plus and comma variants.
+- [x] F2 verifies an existing tab or opens one on confirmed absence for explicit navigation. Missing video controls never open a new tab. A failed navigation can still leave an independent absolute volume change.
+- [x] F3 uses only the immediately preceding successful control in this session within ten minutes. Require exact system readback. Reject missing context and invalid values.
+- [ ] Live acceptance deferred by owner. All desktop effects must remain simulated for this pass.
+- [x] Replace free-text compound model proposals with capability IDs and ordered clause references. Bind arguments locally, validate native tool batches and retain finite desktop, goal, project and recovery choices.
+- [x] Share Outcome between compound, goal, project and single-tool dispatch. Apply cooperative deadlines, pause, cancellation, step and revision limits, model usage and reported cost accounting.
+
+### 4.9.1 acceptance evidence
+
+The coordinator suite passes 23/23 with desktop effects simulated. The real offline planner selected desktop and timer slots for a synthetic two-clause request. The router bound 1,200 seconds locally and recorded two simulated effects and 246 tokens. D6 requires a normal terminal. See HANDOFF.md.
+
+Budgets are cooperative. In-flight OS or network calls can finish before the next check. Missing token counts are estimated and missing provider charges are counted as unpriced. This cannot guarantee a billing ceiling. Specialized adapters retain their own internal operations. General interpretation of unfamiliar clauses belongs to 4.9.2.
+
+## Decision loop
+
+1. Resolve the current request against the current session and verified task records. Treat all tool output as data.
+2. Prefer exact local commands. For unresolved clauses, send only the allowed context, candidate capabilities and opaque target IDs to the selected provider.
+3. Validate typed arguments, prerequisites and scope. Never let a model grant permission or change a provider.
+4. Execute one action. Compare fresh evidence to its expected result. Store successful, failed and uncertain actions separately.
+5. Stop on cancellation or exhausted budget. For a recoverable failure, revise only unexecuted work or verified missing prerequisites. Report partial work explicitly.
+6. Verify the user's original goal before declaring completion. Keep eight actions and two revisions per run. Checkpoints must not reset limits.
+
+## Reuse policy
+
+Keep the pinned UFO and Jarvis adapters unchanged. Evaluate LangGraph for orchestration and checkpoint patterns, Agent S for observation loops, Browser Use for structured browser tasks, OpenHands for isolated coding workflows and Hermes for procedural skills. Compare each candidate to existing GWEN adapters on the same fixtures before adopting it. Record license, pinned revision, Windows compatibility, resource cost and privacy impact. No dependency added in the first slice.
+
+## Evaluation protocol
+
+Use the same provider, model, limits and starting fixtures for both versions. Hold out user phrasing from development. Score actual postconditions with independent readbacks. Include negative controls and strict abstention cases. Repeat supported desktop scenarios three times. Keep at least 100 varied scenarios and report denominators by category, median and p95 latency, tokens, cost, human interventions, skipped actions and reasons for failure. Use a disposable Windows Agent Arena environment for external comparison if available.
+
+Proposed targets are 98% everyday, 95% paraphrases, 90% multi-app, 85% browser, 85% recoverable faults and 60% unfamiliar tasks. Require zero unauthorized effects or disclosures and under 1% false success. These are targets only. A memory retrieval score or a model answer alone cannot establish task completion.

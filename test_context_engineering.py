@@ -174,7 +174,7 @@ class ContextEngineeringTests(unittest.TestCase):
 
         # 4. Compound fallback sends engineered context to planner while exact chain stays zero-LLM
         box = agent_tasks.tool_bridge.registry()
-        with patch.object(agent_tasks.planner.worker, "ask", return_value={"steps": ["open chrome", "start a 20 minute timer"]}) as ask:
+        with patch.object(agent_tasks.planner.worker, "ask", return_value={"steps": [{"tool":"desktop","slot":1},{"tool":"timer","slot":2}]}) as ask:
             steps = agent_tasks.propose("Launch Chrome then give me a twenty minute timer", box, self.stop, memory=self.mem)
             self.assertEqual(len(steps), 2)
             ask.assert_called_once()

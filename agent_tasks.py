@@ -5,6 +5,7 @@ import time
 import logging
 from dataclasses import dataclass
 
+import capabilities
 import integrations
 import recovery
 import task_context
@@ -21,7 +22,8 @@ HARD_BLOCK = r"\b(?:delete|remove|send|purchase|pay|install|uninstall|shutdown|r
 SOFT_BLOCK = r"\b(?:close|don't|never|do not)\b"
 BLOCK = r"\b(?:delete|remove|send|purchase|pay|install|uninstall|shutdown|restart|format|erase|download|upload|close|execute|powershell|forget|cancel|don't|never|do not)\b"
 _MIXER_APP_RE = "|".join(MIXER_APPS)
-_CLAUSE_SPLIT = re.compile(r"\s+(?:and then|and|then|afterwards|followed by)\s+", re.I)
+_EXTRA_JOIN = rf"(?:also|plus)\s+(?={VERB}\b)"
+_CLAUSE_SPLIT = re.compile(rf"\s+(?:(?:and\s+)?{_EXTRA_JOIN}|(?:and then|and|then|afterwards|followed by)\s+)", re.I)
 
 
 def has_blocked_clause(part: str) -> bool:
@@ -42,7 +44,7 @@ def has_blocked_request(text: str) -> bool:
         return True
     raw = re.sub(r"^(?:hey gwen[, ]+)?(?:(?:plan|agent)[: ]+)?", "", text.strip(), flags=re.I)
     raw = re.sub(r"[,;]\s*(?:(?:and )?then |and )?", " then ", raw, flags=re.I)
-    raw = re.sub(r"(?<!and)(?<!then) (?=(?:play |(?:reduce|set|lower) (?:spotify|chrome) |start a \d))", " then ", raw, flags=re.I)
+    raw = re.sub(r"(?<!and)(?<!then)(?<!also)(?<!plus) (?=(?:play |(?:reduce|set|lower) (?:spotify|chrome) |start a \d))", " then ", raw, flags=re.I)
     return any(has_blocked_clause(clause) for clause in _CLAUSE_SPLIT.split(raw) if clause.strip())
 
 
@@ -60,6 +62,7 @@ def requested(text):
     return bool(planner.requested(text) or (
         re.match(VERB+r"\b", cmd) and (
             re.search(r"\b(?:then|afterwards|followed by)\b", cmd)
+            or re.search(rf"\b{_EXTRA_JOIN}", cmd)
             or re.search(r"(?:\band\b|[,;])\s*(?:and )?"+VERB+r"\b", text, re.I)
             or len(re.findall(r"\b"+VERB+r"\b", cmd)) >= 2 and
             re.search(r"\b(?:timer|volume|notepad|chrome|spotify)\b",cmd)
@@ -106,7 +109,7 @@ def compile_step(part, box):
     m = re.fullmatch(r"focus (?:the )?(.{1,64}) tab",part)
     if m:
         return Step("tab",{"name":m[1]},part)
-    m=re.fullmatch(r"(?:set |reduce |lower )?(?:system )?volume to (\d{1,3})(?:%| percent)?",part)
+    m=re.fullmatch(r"(?:set |raise |increase |change |reduce |lower )?(?:the )?(?:system )?volume to (\d{1,3})(?:%| percent)?",part)
     if m and int(m[1])<=100:
         return Step("volume",{"action":"set","percent":int(m[1])},f"Set system volume to {m[1]}%")
     from jarvis_tools import router
@@ -172,17 +175,22 @@ def compile_plan(parts,box):
     return steps
 
 
+def clauses(text):
+    raw=re.sub(r"^(?:hey gwen[, ]+)?(?:(?:plan|agent)[: ]+)?","",text.strip(),flags=re.I)
+    raw=re.sub(r"[,;]\s*(?:(?:and )?(?:then|plus|also) |and )?"," then ",raw,flags=re.I)
+    cmd=normalize(raw)
+    # Recognizers often omit commas between commands.
+    cmd=re.sub(r"(?<!and)(?<!then)(?<!also)(?<!plus) (?=(?:play |(?:reduce|set|lower) (?:spotify|chrome) |start a \d))"," then ",cmd)
+    return _CLAUSE_SPLIT.split(cmd)
+
+
 def propose(text,box,cancel,*,memory=None):
     if re.search(r"(?<!\d)(?:10[1-9]|1[1-9]\d|[2-9]\d\d|\d{4,})\s*(?:%|percent)",text,re.I):
         raise ValueError
     if len(text) > 450 or has_blocked_request(text):
         raise ValueError
-    raw=re.sub(r"^(?:hey gwen[, ]+)?(?:(?:plan|agent)[: ]+)?","",text.strip(),flags=re.I)
-    raw=re.sub(r"[,;]\s*(?:(?:and )?then |and )?"," then ",raw,flags=re.I)
-    cmd=normalize(raw)
-    # Recognizers often omit commas between commands.
-    cmd=re.sub(r"(?<!and)(?<!then) (?=(?:play |(?:reduce|set|lower) (?:spotify|chrome) |start a \d))"," then ",cmd)
-    parts=re.split(r"\s+(?:and then|and|then|afterwards|followed by)\s+",cmd)
+    parts=clauses(text)
+    cmd=normalize(text)
     try:
         return compile_plan(parts,box)
     except task_context.Clarify:
@@ -203,33 +211,21 @@ def propose(text,box,cancel,*,memory=None):
         ).render_planner_context()
         if ctx_str:
             ask_kw["context"] = ctx_str
-    result=planner.worker.ask(text,cancel,60,**ask_kw)
+    indexed = "\n".join(f"{i}. {part}" for i, part in enumerate(parts, 1))
+    if len(indexed) > 450:
+        raise ValueError
+    result=planner.worker.ask(indexed,cancel,60,**ask_kw)
     if result.get("error"):
         raise RuntimeError
     return validate_proposal(result["steps"],text,box,len(parts))
 
 
 def validate_proposal(proposed,text,box,minimum=1):
-    if has_blocked_request(text) or not isinstance(proposed, list) or len(proposed) < minimum:
+    parts = clauses(text)
+    if (len(text) > 450 or has_blocked_request(text) or len(parts) < minimum
+            or any(c.startswith("activate ") for c in parts)):
         raise ValueError
-    if any(not isinstance(p,str) or normalize(p).startswith(("activate ","open my coding project")) for p in proposed):
-        raise ValueError
-    steps=compile_plan(proposed,box)
-    for step in steps:
-        request=normalize(text)
-        if step.tool=="desktop" and step.label!="list apps":
-            app=planner.COMMANDS[step.label][1]
-            if not any(alias in request for alias in [app]+[k for k,v in ALIASES.items() if v==app]):
-                raise ValueError
-        if step.tool=="mixer" and step.args["app"] not in request:
-            raise ValueError
-        if step.tool=="timer" and not re.search(r"\b(timer|countdown|remind|alarm|minute|minutes|seconds|hours)\b",request):
-            raise ValueError
-        if step.tool in ("project","recall","list_memories") or step.label.startswith("activate "):
-            raise ValueError
-        if step.tool=="spotify_play" and step.args["query"].lower() not in normalize(text):
-            raise ValueError
-    return steps
+    return capabilities.bind(proposed, parts, lambda items: compile_plan(items, box))
 
 
 def perform(step,box,cancel,approve,notify):
@@ -300,7 +296,7 @@ def perform(step,box,cancel,approve,notify):
             return False,"Connect Spotify in GWEN first."
         report=integrations.playback(client,args,cancel=cancel)
         return report.startswith("Playing "),report
-    if name in ("chrome_tabs","tab","chrome_video"):
+    if name in ("chrome_tabs","tab","chrome_video","ensure_youtube"):
         from jarvis import chrome_bridge
         from jarvis.tools.chrome import find_tab
         bridge=chrome_bridge.get(box.cfg)
@@ -313,6 +309,9 @@ def perform(step,box,cancel,approve,notify):
             return False,"Chrome extension isn't connected."
         if name=="chrome_tabs":
             return True,str(box.run(name,args))[:600]
+        if name=="ensure_youtube":
+            from reasoning_agent import ensure_youtube
+            return ensure_youtube(bridge, cancel)
         if name=="tab":
             tabs=bridge.call("tabs")
             if args["name"] in ("youtube","you tube"):
@@ -346,7 +345,9 @@ def perform(step,box,cancel,approve,notify):
     if name=="theme":
         return report=="Windows is in "+args["mode"]+" mode.",report
     if name=="volume":
-        return bool(re.search(r"(?<!\d)"+str(args.get("percent",r"\d+"))+"%",report)),report
+        if tool_bridge.verified(name, args, report):
+            return True, report
+        return False, "Could not verify system volume. " + report
     return name=="window_action" and report=="Window updated.",report
 
 
@@ -359,6 +360,7 @@ def model_steps(calls,text,box):
     for call in calls:
         name,args=call.name,call.arguments
         if name=="plan_actions" and len(calls)==1:
+            jsonschema.validate(args, capabilities.PLAN_SCHEMA)
             return validate_proposal(args["steps"],text,box)
         if name in ("current_time","current_date") and not args:
             steps.append(Step("clock",{},name.split("_")[1]))
@@ -378,69 +380,16 @@ def model_steps(calls,text,box):
         if name=="window_action" and args["action"] not in ("maximize","minimize","restore"):
             raise ValueError
         steps.append(Step(name,args,name.replace("_"," ")+": "+str(args)))
+    if any(s.tool not in capabilities.READ for s in steps):
+        expected = compile_plan([capabilities.grounded_clause(c) for c in clauses(text)], box)
+        if (len(expected) != len(steps)
+                or any((s.tool, s.args) != (e.tool, e.args) for s, e in zip(steps, expected))):
+            raise ValueError("Model changed the requested effects")
+        return expected
     return steps
 
 
 def run(text,cancel,progress,approve,notify,*,calls=None,targets=None):
-    reports=[]
-    try:
-        progress("Planning actions...")
-        box=tool_bridge.registry()
-        mem=getattr(targets,"memory",None)
-        steps=propose(text,box,cancel,memory=mem) if calls is None else model_steps(calls,text,box)
-        if cancel.is_set() or not approve([s.label for s in steps]):
-            return "Cancelled. No steps ran."
-        deadline=time.monotonic()+120
-        completed=[]
-        remaining=list(steps)
-        revisions=0
-        index=0
-        total=len(steps)
-        while remaining:
-            step=remaining.pop(0)
-            index+=1
-            if cancel.is_set() or time.monotonic()>deadline:
-                reports.append("Stopped." if cancel.is_set() else "Task timed out.")
-                break
-            progress(f"{index}/{total}  {step.label}")
-            try:
-                ok,report=perform(step,box,cancel,approve,notify)
-            except Exception as exc:
-                logging.warning("Step %s failed (%s)",step.tool,type(exc).__name__)
-                ok,report=False,f"Could not verify {step.label}."
-            reports.append(report)
-            if ok:
-                completed.append(step)
-                if targets is not None:
-                    targets.observed(step.tool,step.args,step.label,report)
-                continue
-            if report.startswith("YouTube isn't open"):
-                if remaining and remaining[0].tool=="chrome_video":
-                    reports[-1]="YouTube isn't open in Chrome, so there's no video to control."
-                if len(remaining)>1:reports.append("Remaining steps skipped.")
-                break
-            revised=None
-            if revisions<2 and not cancel.is_set() and time.monotonic()<deadline:
-                progress("Checking recovery options...")
-                try:
-                    revised=recovery.revise(step,report,remaining,completed,cancel,deadline,approve,memory=mem)
-                except Exception as exc:
-                    logging.warning("Recovery unavailable (%s)",type(exc).__name__)
-            if revised:
-                revisions+=1
-                reports.append("Continuing with the revised plan.")
-                remaining=revised
-                total=index+len(remaining)
-                continue
-            if remaining:reports.append("Stopped before "+remaining[0].label+".")
-            break
-        return "\n".join(reports)
-    except task_context.Clarify as exc:
-        return str(exc)
-    except InterruptedError:
-        return "Stopped before execution."
-    except TimeoutError:
-        return "Planning timed out. No steps ran."
-    except Exception as exc:
-        logging.warning("Plan rejected (%s)",type(exc).__name__)
-        return "I couldn't verify the full plan. No steps ran. Try simpler commands joined by 'then'."
+    """Compatibility entry point for chat tool batches and existing callers."""
+    from reasoning_agent import execute
+    return execute(text, cancel, progress, approve, notify, calls=calls, targets=targets).reply
