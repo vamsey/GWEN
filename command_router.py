@@ -54,6 +54,24 @@ _GIT_INSPECT_MAP = {
     "git log": "log",
 }
 
+_SKILL_SAVE_RE = re.compile(
+    r"^(?:save|remember) (?:that|this|what you just did|the last (?:task|workflow|run)|this workflow|that workflow) "
+    r"as (?:a |my )?skill(?: (?:called|named))? ([a-z0-9][a-z0-9 _-]{0,48})$"
+)
+_SKILL_RUN_RE = re.compile(
+    r"^(?:run|use|execute|start) (?:(?:my |the )?skill ([a-z0-9][a-z0-9 _-]{0,48})|(?:my |the )?([a-z0-9][a-z0-9 _-]{0,48}) skill)$"
+)
+_SKILL_LIST_RE = re.compile(r"^(?:list|show) (?:my |all |saved )?skills$")
+_SKILL_DEL_RE = re.compile(
+    r"^(delete|remove|forget|revoke) (?:(?:my |the )?skill ([a-z0-9][a-z0-9 _-]{0,48})|(?:my |the )?([a-z0-9][a-z0-9 _-]{0,48}) skill)$"
+)
+_CKPT_RESUME_RE = re.compile(
+    r"^resume (?:(?:the |my )?(?:interrupted|last|paused) (?:task|workflow|run)|checkpoint(?: ([a-z0-9_-]{4,40}))?)$"
+)
+_CKPT_DISCARD_RE = re.compile(
+    r"^(?:discard|dismiss|clear|delete) (?:the |my )?(?:interrupted|last|paused) (?:task|workflow|checkpoint)$"
+)
+
 
 @dataclass(frozen=True)
 class Route:
@@ -73,6 +91,10 @@ def allowed(route: Route) -> bool:
         return True
     if route.kind in {"agent_mode", "clarify", "vision", "page_read", "goal", "memory_answer"}:
         return True
+    if route.kind == "skill":
+        return bool(route.payload and route.payload[0] == "list")
+    if route.kind == "checkpoint":
+        return bool(route.payload and route.payload[0] == "discard")
     if route.kind == "desktop":
         task, planned = route.payload
         return bool(not planned and task and task[0] in {"check", "list"})
@@ -106,9 +128,36 @@ def _classify(text: str, targets) -> Route:
     if CALCULATOR_RE.fullmatch(normalized):
         return Route(kind="calculator", text=text, status_text="Checking Calculator...")
 
+    m_sk_save = _SKILL_SAVE_RE.fullmatch(normalized)
+    if m_sk_save:
+        return Route(kind="skill", text=text, payload=("save", m_sk_save.group(1).strip()), status_text="Saving skill...")
+    if _SKILL_LIST_RE.fullmatch(normalized):
+        return Route(kind="skill", text=text, payload=("list", ""), status_text="Checking saved skills...")
+    m_sk_del = _SKILL_DEL_RE.fullmatch(normalized)
+    if m_sk_del:
+        act = "revoke" if m_sk_del.group(1) == "revoke" else "delete"
+        return Route(kind="skill", text=text, payload=(act, (m_sk_del.group(2) or m_sk_del.group(3)).strip()), status_text="Updating skills...")
+    m_sk_run = _SKILL_RUN_RE.fullmatch(normalized)
+    if m_sk_run:
+        return Route(kind="skill", text=text, payload=("run", (m_sk_run.group(1) or m_sk_run.group(2)).strip()), status_text="Running saved skill...", cancellable=True)
+
+    m_cp_res = _CKPT_RESUME_RE.fullmatch(normalized)
+    if m_cp_res:
+        return Route(kind="checkpoint", text=text, payload=("resume", (m_cp_res.group(1) or "").strip()), status_text="Checking interrupted task...", cancellable=True)
+    if _CKPT_DISCARD_RE.fullmatch(normalized):
+        return Route(kind="checkpoint", text=text, payload=("discard", ""), status_text="Clearing interrupted task...")
+
     try:
         intent = semantic_intent.resolve(normalized, getattr(targets, "memory", None))
         if intent:
+            if intent.route == "tool":
+                tool_cmd = tool_bridge.route(intent.text)
+                if tool_cmd:
+                    return Route("tool", intent.text, (False, tool_cmd), "Checking audio...")
+            if intent.route == "media":
+                media_plan = media_router.route(intent.text, {"media_control": True, "app_volume": True})
+                if media_plan:
+                    return Route("media", intent.text, media_plan[0], "Checking audio...", use_progress_signal=False)
             return Route(intent.route, intent.text, None, "Checking the request...", True)
         control = reasoning_agent.resolve_control(normalized, getattr(targets, "memory", None))
         if control:
@@ -370,13 +419,18 @@ def _dispatch(
                             else "failed"
                         )
                         if kind != "agent":
+                            rec_kind = "volume" if (kind == "tool" and tool_name == "volume") else kind
+                            rec_target = (
+                                route.payload[1].get("app", "")
+                                if (kind == "media" and route.payload and route.payload[0] == "app_volume")
+                                else ""
+                            )
                             mem.record_action(
                                 task_id,
                                 step_id=f"exec_{kind}",
                                 label=route.text[:140],
-                                kind=kind,
-                                target=(route.payload[1].get("app", "") if kind == "media"
-                                        and route.payload[0] == "app_volume" and route.payload[1].get("action") == "set" else ""),
+                                kind=rec_kind,
+                                target=rec_target,
                                 status=step_status,
                                 verified=final_verified,
                                 detail=reply[:400],
@@ -721,8 +775,77 @@ def _dispatch(
             targets.observed("desktop", {}, " ".join(task), message)
         return _finalize(message, verified=ver, tool_name="desktop")
 
+    if kind == "skill":
+        import skill_store as sk_mod
+        import checkpoint_store as cp_mod
+        action, sname = route.payload
+        sstore = sk_mod.SkillStore()
+        if action == "save":
+            ok_s, reply_s = general_reasoner.save_last_trace_as_skill(sname, store=sstore)
+            return _finalize(reply_s, verified=ok_s, tool_name="skill_save", local_only=True)
+        if action == "list":
+            skills = sstore.list_skills(include_revoked=False)
+            if not skills:
+                return _finalize("No saved skills yet. Run a task and say 'save that as a skill called <name>'.", verified=True, tool_name="skill_list", local_only=True)
+            lines = [f"- {sk.name} ({len(sk.steps)} step{'s' if len(sk.steps) != 1 else ''}): {sk.description[:80]}" for sk in skills]
+            return _finalize("Saved skills:\n" + "\n".join(lines), verified=True, tool_name="skill_list", local_only=True)
+        if action in {"delete", "revoke"}:
+            rec = sstore.find_by_name(sname)
+            if rec is None:
+                return _finalize(f"No saved skill named '{sname}'.", verified=False, tool_name="skill_delete", local_only=True)
+            if action == "revoke":
+                sstore.revoke_skill(rec.skill_id, reason="user_request")
+                return _finalize(f"Revoked skill '{rec.name}'.", verified=True, tool_name="skill_revoke", local_only=True)
+            sstore.delete_skill(rec.skill_id)
+            return _finalize(f"Deleted skill '{rec.name}'.", verified=True, tool_name="skill_delete", local_only=True)
+        if action == "run":
+            out = general_reasoner.run_saved_skill(
+                sname,
+                cancel=cancel,
+                progress=progress,
+                approve=approve,
+                notify=notify,
+                targets=targets,
+                memory=mem,
+                store=sstore,
+                checkpoint_store=cp_mod.CheckpointStore(),
+            )
+            return _finalize(out, tool_name="skill_run", local_only=True)
+
+    if kind == "checkpoint":
+        import checkpoint_store as cp_mod
+        from safety_guard import RequiredReview
+        action, cid = route.payload
+        cstore = cp_mod.CheckpointStore()
+        if action == "discard":
+            resumable = cstore.list_resumable()
+            if not resumable:
+                return _finalize("No interrupted tasks to clear.", verified=True, tool_name="checkpoint_discard", local_only=True)
+            for rec in resumable:
+                cstore.delete(rec.checkpoint_id)
+            return _finalize(f"Cleared {len(resumable)} interrupted task checkpoint{'s' if len(resumable) != 1 else ''}.", verified=True, tool_name="checkpoint_discard", local_only=True)
+        if action == "resume":
+            target_id = cid
+            if not target_id:
+                resumable = cstore.list_resumable()
+                if not resumable:
+                    return _finalize("There is no interrupted task to resume.", verified=False, tool_name="checkpoint_resume", local_only=True)
+                target_id = resumable[0].checkpoint_id
+            out = general_reasoner.resume_checkpoint(
+                target_id,
+                checkpoint_store=cstore,
+                cancel=cancel,
+                progress=progress,
+                approve=lambda steps: approve(RequiredReview("resume_checkpoint", list(steps))),
+                notify=notify,
+                targets=targets,
+                memory=mem,
+            )
+            return _finalize(out, tool_name="checkpoint_resume", local_only=True)
+
     if kind == "brain":
         if general_reasoner.should_reason(route.text, memory=mem):
+            import checkpoint_store as cp_mod
             outcome = general_reasoner.reason_and_execute(
                 route.text,
                 cancel=cancel,
@@ -732,6 +855,7 @@ def _dispatch(
                 targets=targets,
                 memory=mem,
                 turn_id=turn_id,
+                checkpoint_store=cp_mod.CheckpointStore(),
             )
             if outcome is not None:
                 if mem is not None and turn_id and not cancel.is_set():

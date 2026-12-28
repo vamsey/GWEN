@@ -770,6 +770,7 @@ class Notch(QWidget):
         self.body.step_progress = None
         self.chat.set_task_active(False)
         self.chat.set_paused(False)
+        self.chat.refresh_resume_banner()
         self.entry.setReadOnly(False)
         self.send.setEnabled(True)
         if action:

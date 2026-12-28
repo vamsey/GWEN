@@ -1,5 +1,24 @@
 # GWEN handoff
 
+## 2026-12-28 | Live UX Wiring (4.9.7/4.9.8), Spotify Wake-Up Fix, LLM 429 Resilience & Live Shakedown (Antigravity)
+
+- **4.9.7 & 4.9.8 Live Chat/Router UX:**
+  - Wired natural skill commands (`save that as a skill called <name>`, `list my skills`, `run my <name> skill`, `delete/revoke skill <name>`) and checkpoint commands (`resume interrupted task`, `discard interrupted task`) into [command_router.py](command_router.py), [general_reasoner.py](general_reasoner.py), and [reasoning_agent.py](reasoning_agent.py).
+  - Added a dismissible Spider-Verse **"Resume interrupted task"** banner above the composer in [desktop.py](desktop.py) (`refresh_resume_banner` / `dismiss_resume_banner`, wired into [gwen.py](gwen.py) `finish()` and `More` → `Saved skills`, preserving `Chat.feed.count() == 3` after `reset()`).
+  - Fixed multi-instance [checkpoint_store.py](checkpoint_store.py) reload-under-lock so UI banner and background workers never overwrite each other.
+- **Spotify Idle-Device Wake-Up & Track Relinking Fix ([integrations.py](integrations.py)):**
+  - Added `_pick_spotify_device()`, `_wake_spotify_device()` (targeting idle local `Computer` devices directly and waking/launching Windows Store Spotify when asleep), `_start_playback_on_device()` (with `PUT /me/player` wake-transfer fallback), and `_matches_playback()` (handling Spotify regional `linked_from.uri` track relinking and normalized title+artist verification).
+  - **Verified LIVE on Windows 11:** With `GALAXY_BOOK` (`Computer`) idle (`is_active=False`), `integrations.playback(cli, {'query': 'Reminder by The Weeknd', 'kind': 'track'})` woke the device and verified `Playing Reminder on Spotify.` on the first try!
+- **Resilient LLM & Latency Layer ([llm_resilience.py](llm_resilience.py), [general_reasoner.py](general_reasoner.py), [jarvis_tools/cloud.py](jarvis_tools/cloud.py), [semantic_intent.py](semantic_intent.py), [tool_bridge.py](tool_bridge.py)):**
+  - Added bounded jittered HTTP 429/503 backoff + **explicit user-approved one-turn OpenRouter DeepSeek fallback** (`RequiredReview("provider_fallback", ...)`, zero silent switching, default mode stays Groq).
+  - Expanded zero-token local follow-ups (`mute it`, `unmute it`, `louder`, `quieter`, `turn it down/up`, `make it 22`) for verified system and app audio controls, and fixed `tool_bridge.verified()` for `mute`/`unmute`/`up`/`down` readbacks.
+  - Added display-scope routing in [vision.py](vision.py) for `"look at my desktop screen / wallpaper"` (`require_opt_in=False` pre-capture approval).
+- **Live Desktop Shakedown Results (normal Windows 11 laptop, `Medium` integrity):**
+  - `7/7` chained real Windows audio fast follow-ups (`set system volume to 28%` → `now make it 24` → `mute it` → `unmute it` → `quieter` → `louder` → `make it 32`) passed in `~285 ms` each with `0` LLM tokens.
+  - Live Spotify idle-device wake-up for `"Reminder by The Weeknd"` passed on first try and cleanly restored paused state.
+  - Live Groq 429 → approved OpenRouter DeepSeek V4.1 Flash fallback passed on both `"Bro, I can not hear my professor because the music is blasting"` (`app_volume(spotify, set, 20)`) and `"using your vision capabilities tell me what my wallpaper is by looking at my desktop screen"` (`screen_vision(scope="display")`).
+  - Qt `Chat` resume banner & `feed.count() == 3` verified; display Vision correctly gated private windows on display.
+
 ## 2026-12-28 | Phase 4.9.8 & 4.9.9 COMPLETE — Phase 4.9 Finished (Antigravity)
 
 - **Phase 4.9.8 (Encrypted Checkpoints & Explicit Resume):** Added [checkpoint_store.py](checkpoint_store.py) and [test_checkpoints.py](test_checkpoints.py) (4 test methods) and wired checkpoint persistence + `resume_checkpoint()` into [general_reasoner.py](general_reasoner.py). Stores mid-run state in Windows DPAPI-encrypted storage (`.runtime/checkpoints.dpapi`, zero plaintext bytes, atomic writes, corruption fail-closed recovery). `prepare_resume()` enforces expiry, `OBSERVE`-mode blocking, current adapter versions, `expected_targets` drift checks, non-resetting original budgets (`8` steps, `2` revisions, elapsed wall-clock deadline), quarantine of any interrupted `in_flight_step` write into `uncertain_write_sigs` (zero replay), duplicate-write stripping, and mandatory explicit user approval.

@@ -81,6 +81,7 @@ class Chat(QWidget):
         layout.setSpacing(10)
 
         self._build_feed(layout)
+        self._build_resume_banner(layout)
         self._build_composer(layout)
 
         self.status = QLabel()
@@ -89,6 +90,7 @@ class Chat(QWidget):
         self.partial = None
         self.set_mic(n.mic.text())
         self.center = center
+        self.refresh_resume_banner()
 
     def _load_skyline(self):
         sky = QPixmap(str(ROOT / ".runtime" / "skyline.webp"))
@@ -165,6 +167,7 @@ class Chat(QWidget):
         menu.addAction("Disconnect Spotify", lambda: self.submit("disconnect spotify"))
         menu.addAction("Chrome setup", self.chrome_setup)
         menu.addAction("Saved memories", lambda: self.submit("list memories"))
+        menu.addAction("Saved skills", lambda: self.submit("list my skills"))
         menu.addAction("Routines", lambda: self.submit("list routines"))
         menu.addAction("Show commands", lambda: self.submit("Help"))
         menu.addSeparator()
@@ -230,6 +233,63 @@ class Chat(QWidget):
 
         bar = self.scroll.verticalScrollBar()
         bar.rangeChanged.connect(lambda _, m: bar.setValue(m))
+
+    def _build_resume_banner(self, layout):
+        """Sleek dismissible banner shown above the composer when an interrupted checkpoint exists."""
+        self.resume_banner = QFrame()
+        self.resume_banner.setObjectName("resumeBanner")
+        self.resume_banner.setStyleSheet(
+            "QFrame#resumeBanner { background: rgba(24, 20, 46, 220); "
+            "border: 1px solid rgba(56, 224, 255, 140); border-radius: 14px; }"
+        )
+        brow = QHBoxLayout(self.resume_banner)
+        brow.setContentsMargins(14, 7, 10, 7)
+        brow.setSpacing(8)
+        self.resume_label = QLabel()
+        self.resume_label.setStyleSheet("color:#ECF6FF; font:600 12.5px 'Segoe UI'; background:transparent;")
+        self.resume_label.setWordWrap(False)
+        brow.addWidget(self.resume_label, 1)
+        self.resume_btn = button("Resume", lambda: self.submit("resume interrupted task"))
+        self.resume_btn.setStyleSheet(
+            "QPushButton { background:#FF2A7A; color:white; border:none; border-radius:10px; "
+            "padding:4px 12px; font:600 12px 'Segoe UI'; } QPushButton:hover { background:#FF4D91; }"
+        )
+        self.dismiss_resume_btn = button("Dismiss", self.dismiss_resume_banner)
+        self.dismiss_resume_btn.setStyleSheet(
+            "QPushButton { background:rgba(255,255,255,22); color:#D7CCDF; border:none; border-radius:10px; "
+            "padding:4px 10px; font:500 12px 'Segoe UI'; } QPushButton:hover { background:rgba(255,255,255,40); }"
+        )
+        brow.addWidget(self.resume_btn)
+        brow.addWidget(self.dismiss_resume_btn)
+        self.resume_banner.hide()
+        layout.addWidget(self.resume_banner)
+
+    def refresh_resume_banner(self):
+        try:
+            import checkpoint_store
+            resumable = checkpoint_store.CheckpointStore().list_resumable()
+        except Exception:
+            resumable = []
+        if not resumable:
+            self.resume_banner.hide()
+            return
+        rec = resumable[0]
+        summary = (rec.user_text or "Interrupted task").strip()
+        if len(summary) > 54:
+            summary = summary[:51] + "..."
+        left = len(rec.pending_steps)
+        self.resume_label.setText(f"Interrupted task: {summary} ({left} step{'s' if left != 1 else ''} left)")
+        self.resume_banner.show()
+
+    def dismiss_resume_banner(self):
+        try:
+            import checkpoint_store
+            store = checkpoint_store.CheckpointStore()
+            for rec in store.list_resumable():
+                store.delete(rec.checkpoint_id)
+        except Exception:
+            pass
+        self.resume_banner.hide()
 
     def _build_composer(self, layout):
         composer = QFrame(objectName="composer")
@@ -608,6 +668,7 @@ class Chat(QWidget):
         self.n.hide_panel()
         self.intro.show()
         self.hint.show()
+        self.refresh_resume_banner()
 
     def add(self, text, user=False):
         if not user:

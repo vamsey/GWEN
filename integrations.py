@@ -179,10 +179,117 @@ def youtube_video(bridge,action,cancel):
     return control_video(bridge, action, cancel, youtube=True)
 
 
+def _pick_spotify_device(devices):
+    """Choose the best Spotify Connect device: active first, then idle local Computer, else any usable."""
+    usable = [d for d in (devices or []) if isinstance(d, dict) and d.get("id") and not d.get("is_restricted")]
+    if not usable:
+        return None
+    for d in usable:
+        if d.get("is_active"):
+            return d
+    for d in usable:
+        if str(d.get("type", "")).casefold() == "computer":
+            return d
+    return usable[0]
+
+
+def _wake_spotify_device(client, cancel=None):
+    """Return (device_id, was_active) for Spotify, waking/launching local desktop Spotify if idle/absent."""
+    if not hasattr(client, "devices"):
+        return None, False
+    try:
+        dev = _pick_spotify_device(client.devices())
+    except Exception:
+        return None, False
+    if dev is not None:
+        return dev["id"], bool(dev.get("is_active"))
+
+    # No Connect device registered yet — wake or launch local Windows / Store Spotify
+    try:
+        import windows_agent
+        windows_agent.execute(("open", "spotify"), cancel)
+    except Exception:
+        pass
+    try:
+        import recovery
+        recovery.alternative_launch("spotify")
+    except Exception:
+        pass
+
+    for delay in (0.8, 1.0, 1.2, 1.5, 1.5, 2.0):
+        if cancel is None:
+            time.sleep(delay)
+        elif cancel.wait(delay):
+            return None, False
+        try:
+            dev = _pick_spotify_device(client.devices())
+        except Exception:
+            dev = None
+        if dev is not None:
+            return dev["id"], bool(dev.get("is_active"))
+    return None, False
+
+
+def _norm_track_title(name):
+    cleaned = re.sub(r"\s*(?:\([^)]*\)|\[[^\]]*\]|\s+-\s+.*$)", "", str(name or "")).strip()
+    return " ".join(re.findall(r"[a-z0-9]+", cleaned.casefold()))
+
+
+def _matches_playback(state, expected, item, kind):
+    """Verify Spotify playback state, including regional/relinked track URIs."""
+    if not state or not state.get("is_playing"):
+        return False
+    if kind == "liked":
+        return True
+    actual = state.get("item" if kind == "track" else "context") or {}
+    if expected and actual.get("uri") == expected:
+        return True
+    linked = actual.get("linked_from") or {}
+    if expected and linked.get("uri") == expected:
+        return True
+    if kind == "track" and item:
+        want_title = _norm_track_title(item.get("name"))
+        got_title = _norm_track_title(actual.get("name"))
+        if want_title and want_title == got_title:
+            want_artists = {str(a.get("name", "")).casefold() for a in (item.get("artists") or []) if a.get("name")}
+            got_artists = {str(a.get("name", "")).casefold() for a in (actual.get("artists") or []) if a.get("name")}
+            if not want_artists or not got_artists or (want_artists & got_artists):
+                return True
+    return False
+
+
+def _start_playback_on_device(client, body, dev_id, was_active, cancel=None):
+    """Send PUT /me/player/play targeting an idle desktop device reliably when needed."""
+    if dev_id and not was_active and hasattr(client, "call"):
+        try:
+            client.call("PUT", "/me/player/play", {"device_id": dev_id}, body)
+            return
+        except Exception:
+            # Some idle desktop sessions need an explicit transfer wake before /play succeeds
+            try:
+                client.call("PUT", "/me/player", None, {"device_ids": [dev_id], "play": True})
+                if cancel is None:
+                    time.sleep(0.4)
+                elif cancel.wait(0.4):
+                    return
+                client.call("PUT", "/me/player/play", {"device_id": dev_id}, body)
+                return
+            except Exception:
+                pass
+    client._player("PUT", "/me/player/play", body=body)
+
+
 def playback(client,args,cancel=None):
     query=args.get("query","")
     kind=args.get("kind","auto")
+    item=None
     if kind=="liked":
+        dev_id, was_active = _wake_spotify_device(client, cancel)
+        if dev_id and not was_active and hasattr(client, "call"):
+            try:
+                client.call("PUT", "/me/player", None, {"device_ids": [dev_id], "play": False})
+            except Exception:
+                pass
         client.play_liked()
         expected=None
     else:
@@ -202,16 +309,17 @@ def playback(client,args,cancel=None):
         expected=item["uri"]
         body={"uris":[expected]} if kind=="track" else {"context_uri":expected}
         if cancel is not None and cancel.is_set():return "Stopped."
-        client._player("PUT","/me/player/play",body=body)
-    for delay in (.5,1,1.5):
+        dev_id, was_active = _wake_spotify_device(client, cancel)
+        if cancel is not None and cancel.is_set():return "Stopped."
+        _start_playback_on_device(client, body, dev_id, was_active, cancel)
+    for delay in (.5,1.0,1.5,2.0):
         if cancel is None:time.sleep(delay)
         elif cancel.wait(delay):return "Stopped."
         state=client.state() or {}
-        actual=state.get("item" if kind=="track" else "context") or {}
-        if state.get("is_playing") and expected and actual.get("uri")==expected:
+        if _matches_playback(state, expected, item, kind):
+            if kind=="liked":
+                return "Playback is active. I couldn't verify the Liked Songs queue."
             return "Playing "+item.get("name",query)+" on Spotify."
-        if kind=="liked" and state.get("is_playing"):
-            return "Playback is active. I couldn't verify the Liked Songs queue."
     return "Playback requested. I couldn't verify the requested item."
 
 
@@ -271,9 +379,9 @@ def run(task,box,approve,notify,cancel,progress):
             client._tok=None
             return "Spotify connected." if client.connected() else "Spotify sign-in was not verified."
         if not client.connected():return "Choose Connect Spotify from the GWEN menu first."
-        if name=="spotify_play":return playback(client,args)
+        if name=="spotify_play":return playback(client,args,cancel=cancel)
         if name=="shuffle_play":
-            result=playback(client,args)
+            result=playback(client,args,cancel=cancel)
             if result.startswith(("Playing ","Playback is active")):
                 result+=" "+str(client.shuffle("on"))
             return result

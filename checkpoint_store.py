@@ -223,6 +223,7 @@ class CheckpointStore:
             adapter_versions=used_versions,
         )
         with self._lock:
+            self._load()
             self._records[rec.checkpoint_id] = rec
             self._save()
         return rec
@@ -246,6 +247,7 @@ class CheckpointStore:
         elapsed_seconds: float | None = None,
     ) -> CheckpointRecord:
         with self._lock:
+            self._load()
             cur = self._records.get(checkpoint_id)
             if cur is None:
                 raise CheckpointError(f"Unknown checkpoint: {checkpoint_id}")
@@ -281,6 +283,7 @@ class CheckpointStore:
 
     def mark_interrupted(self, checkpoint_id: str, reason: str = "lock") -> CheckpointRecord | None:
         with self._lock:
+            self._load()
             cur = self._records.get(checkpoint_id)
             if cur is None or cur.status in {"completed", "failed", "expired"}:
                 return cur
@@ -288,11 +291,13 @@ class CheckpointStore:
 
     def get(self, checkpoint_id: str) -> CheckpointRecord | None:
         with self._lock:
+            self._load()
             return self._records.get(checkpoint_id)
 
     def list_resumable(self, *, max_age_seconds: float = DEFAULT_MAX_AGE_SECONDS) -> list[CheckpointRecord]:
         now = time.time()
         with self._lock:
+            self._load()
             return [
                 r for r in self._records.values()
                 if r.status in {"in_progress", "paused", "cancelled", "interrupted"}
@@ -302,6 +307,7 @@ class CheckpointStore:
 
     def delete(self, checkpoint_id: str) -> bool:
         with self._lock:
+            self._load()
             if checkpoint_id not in self._records:
                 return False
             del self._records[checkpoint_id]
@@ -319,6 +325,7 @@ class CheckpointStore:
     ) -> ResumePackage:
         """Strictly revalidate target, permission, budget, versions, and interrupted writes before resume."""
         with self._lock:
+            self._load()
             rec = self._records.get(checkpoint_id)
         if rec is None:
             raise CheckpointError(f"Checkpoint '{checkpoint_id}' was not found.")

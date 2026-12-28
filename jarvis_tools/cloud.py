@@ -9,6 +9,7 @@ from typing import Callable
 
 import requests
 from ai_settings import PROVIDERS, options
+import llm_resilience
 
 from .base import LLMProvider, ToolCall, ToolResult, Turn
 
@@ -33,13 +34,22 @@ class OpenAICompatProvider(LLMProvider):
             return f"Can't reach {self.base_url} ({e.__class__.__name__}). Is the server running?"
         return None
 
-    def _stream(self, body: dict, on_text: Callable[[str], None]) -> dict:
+    def _stream(self, body: dict, on_text: Callable[[str], None], *, base_url: str | None = None,
+                headers: dict | None = None, provider_id: str | None = None, cancel=None) -> dict:
         """Server-sent events; tool calls arrive as fragments keyed by index."""
         body = {**body, "stream": True}
         content: list[str] = []
         calls: dict[int, dict] = {}
-        with requests.post(f"{self.base_url}/chat/completions", json=body, headers=self.headers,
-                           timeout=(5,35), allow_redirects=False, stream=True) as r:
+        url = f"{(base_url or self.base_url).rstrip('/')}/chat/completions"
+        with llm_resilience.post_with_retry(
+            url,
+            json_body=body,
+            headers=headers or self.headers,
+            timeout=(5, 35),
+            cancel=cancel,
+            stream=True,
+            provider_id=provider_id or self.provider_id,
+        ) as r:
             r.raise_for_status()
             r.encoding = "utf-8"
             for line in r.iter_lines(chunk_size=64, decode_unicode=True):
@@ -70,28 +80,46 @@ class OpenAICompatProvider(LLMProvider):
             msg["tool_calls"] = [c | {"id": c["id"] or f"call_{i}"} for i, c in sorted(calls.items())]
         return msg
 
-    def step(self, use_tools: bool = True, on_text: Callable[[str], None] | None = None) -> Turn:
+    def step(self, use_tools: bool = True, on_text: Callable[[str], None] | None = None,
+             *, cancel=None, approve=None) -> Turn:
         scope = run_scope.current()
         if scope:
             scope.model()
         self._usage = None
         self._trim()
-        body = {
-            "model": self.model,
-            "messages": [{"role": "system", "content": self.system_prompt}] + self.messages,
-            "temperature": self.temperature,
-            **options(self.provider_id),
-        }
-        if use_tools and self._tool_defs:
-            body["tools"] = self._tool_defs
-        if on_text is not None:
-            msg = self._stream(body, on_text)
-        else:
-            r = requests.post(f"{self.base_url}/chat/completions", json=body, headers=self.headers, timeout=(5,35), allow_redirects=False)
+
+        def _send(pid: str, mid: str, url: str, hdrs: dict) -> tuple[dict, dict]:
+            body = {
+                "model": mid,
+                "messages": [{"role": "system", "content": self.system_prompt}] + self.messages,
+                "temperature": self.temperature,
+                **options(pid),
+            }
+            if use_tools and self._tool_defs:
+                body["tools"] = self._tool_defs
+            if on_text is not None:
+                return body, self._stream(body, on_text, base_url=url, headers=hdrs, provider_id=pid, cancel=cancel)
+            r = llm_resilience.post_with_retry(
+                f"{url.rstrip('/')}/chat/completions",
+                json_body=body,
+                headers=hdrs,
+                timeout=(5, 35),
+                cancel=cancel,
+                provider_id=pid,
+            )
             r.raise_for_status()
             data = r.json()
             self._usage = data.get("usage")
-            msg = data["choices"][0]["message"]
+            return body, data["choices"][0]["message"]
+
+        try:
+            body, msg = _send(self.provider_id, self.model, self.base_url, self.headers)
+        except llm_resilience.RateLimitError:
+            fb = llm_resilience.resolve_approved_fallback(self.provider_id, approve=approve)
+            if fb is None:
+                raise
+            fb_pid, fb_mid, fb_url, fb_key = fb
+            body, msg = _send(fb_pid, fb_mid, fb_url, {"Authorization": f"Bearer {fb_key}"})
         if scope:
             scope.charge(self._usage, (body, msg))
             scope.checkpoint()
@@ -190,7 +218,10 @@ class ChatAgent:
         # small local models tend to chain unrequested tool calls, so they get fewer rounds (config: max_tool_rounds)
         rounds = 2
         for _ in range(rounds):
-            turn = p.step(on_text=on_text)
+            try:
+                turn = p.step(on_text=on_text, cancel=self.cancel, approve=self.approve)
+            except llm_resilience.RateLimitError:
+                return "Groq is temporarily rate-limited right now. Wait a few seconds and try again, or switch models in the menu."
             if self.cancel.is_set():return "Stopped."
             if not turn.tool_calls:
                 return turn.text.strip()
@@ -216,5 +247,8 @@ class ChatAgent:
                     on_text(direct)
                 return direct
         # out of tool rounds: ask for the spoken answer with tools switched off
-        turn = p.step(use_tools=False, on_text=on_text)
+        try:
+            turn = p.step(use_tools=False, on_text=on_text, cancel=self.cancel, approve=self.approve)
+        except llm_resilience.RateLimitError:
+            return "Groq is temporarily rate-limited right now. Wait a few seconds and try again, or switch models in the menu."
         return turn.text.strip() or "I couldn’t get an answer."

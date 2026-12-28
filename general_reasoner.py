@@ -14,6 +14,7 @@ import json
 import logging
 import os
 import re
+import threading
 import time
 from typing import Any, Callable
 
@@ -28,6 +29,7 @@ import dev_assistant
 import failure_recovery
 import github_workflow
 import integrations
+import llm_resilience
 import observation
 import planner
 import reasoning_agent
@@ -957,7 +959,14 @@ Strict safety rules:
 """ + _tool_catalog_prompt()
 
 
-def _call_cloud_json(system_prompt: str, user_payload: str, *, cancel=None, timeout: int = 25) -> dict[str, Any]:
+def _call_cloud_json(
+    system_prompt: str,
+    user_payload: str,
+    *,
+    cancel=None,
+    timeout: int = 25,
+    approve=None,
+) -> dict[str, Any]:
     target = _active_cloud_provider()
     if not target:
         raise RuntimeError("No active cloud provider.")
@@ -968,43 +977,54 @@ def _call_cloud_json(system_prompt: str, user_payload: str, *, cancel=None, time
     if cancel is not None and cancel.is_set():
         raise InterruptedError("Stopped.")
 
-    opts = ai_settings.options(provider_id)
-    body: dict[str, Any] = {
-        "model": model_id,
-        "messages": [
-            {"role": "system", "content": system_prompt},
-            {"role": "user", "content": user_payload},
-        ],
-        "temperature": 0,
-        "response_format": {"type": "json_object"},
-        **opts,
-    }
-    headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
-    resp = requests.post(
-        f"{base_url}/chat/completions",
-        json=body,
-        headers=headers,
-        timeout=(6, timeout),
-        allow_redirects=False,
-    )
-    if resp.status_code == 400 and "response_format" in (resp.text or ""):
-        body.pop("response_format", None)
-        resp = requests.post(
-            f"{base_url}/chat/completions",
-            json=body,
+    def _send(pid: str, mid: str, url: str, key: str) -> dict[str, Any]:
+        opts = ai_settings.options(pid)
+        body: dict[str, Any] = {
+            "model": mid,
+            "messages": [
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_payload},
+            ],
+            "temperature": 0,
+            "response_format": {"type": "json_object"},
+            **opts,
+        }
+        headers = {"Authorization": f"Bearer {key}", "Content-Type": "application/json"}
+        resp = llm_resilience.post_with_retry(
+            f"{url}/chat/completions",
+            json_body=body,
             headers=headers,
             timeout=(6, timeout),
-            allow_redirects=False,
+            cancel=cancel,
+            provider_id=pid,
         )
-    resp.raise_for_status()
-    payload = resp.json()
-    usage = payload.get("usage") or (payload.get("x_groq") or {}).get("usage")
-    msg = (payload.get("choices") or [{}])[0].get("message") or {}
-    if scope:
-        scope.charge(usage, (body, msg))
-        scope.checkpoint()
-    content = msg.get("content") or ""
-    return _extract_json_object(content)
+        if resp.status_code == 400 and "response_format" in (resp.text or ""):
+            body.pop("response_format", None)
+            resp = llm_resilience.post_with_retry(
+                f"{url}/chat/completions",
+                json_body=body,
+                headers=headers,
+                timeout=(6, timeout),
+                cancel=cancel,
+                provider_id=pid,
+            )
+        resp.raise_for_status()
+        payload = resp.json()
+        usage = payload.get("usage") or (payload.get("x_groq") or {}).get("usage")
+        msg = (payload.get("choices") or [{}])[0].get("message") or {}
+        if scope:
+            scope.charge(usage, (body, msg))
+            scope.checkpoint()
+        content = msg.get("content") or ""
+        return _extract_json_object(content)
+
+    try:
+        return _send(provider_id, model_id, base_url, api_key)
+    except llm_resilience.RateLimitError:
+        fb = llm_resilience.resolve_approved_fallback(provider_id, approve=approve)
+        if fb is not None:
+            return _send(*fb)
+        raise
 
 
 def propose_plan(
@@ -1014,6 +1034,7 @@ def propose_plan(
     cancel=None,
     box=None,
     env_snapshot: dict[str, Any] | None = None,
+    approve=None,
 ) -> ReasonedPlan:
     """Use the selected cloud LLM + privacy-filtered Phase 4.8.5 context + live OS snapshot."""
     # Fail closed locally BEFORE any network call on hard-blocked requests or explicit >100% volume
@@ -1055,7 +1076,12 @@ def propose_plan(
         user_payload = "\n\n".join(parts) + "\n\n" + user_payload
 
     try:
-        raw = _call_cloud_json(_SYSTEM_PROMPT, user_payload, cancel=cancel)
+        raw = _call_cloud_json(_SYSTEM_PROMPT, user_payload, cancel=cancel, approve=approve)
+    except llm_resilience.RateLimitError:
+        return ReasonedPlan(
+            mode="clarify",
+            message="Groq is temporarily rate-limited right now. Wait a few seconds and try again, or switch models in the menu.",
+        )
     except ValueError:
         return ReasonedPlan(mode="chat")
     return validate_plan(raw, text, env_snapshot=snap)
@@ -1438,7 +1464,7 @@ def reason_and_execute(
         else:
             if plan is None:
                 progress("Reasoning through request...")
-                plan = propose_plan(text, memory=mem, cancel=cancel, box=box, env_snapshot=env_snapshot)
+                plan = propose_plan(text, memory=mem, cancel=cancel, box=box, env_snapshot=env_snapshot, approve=approve)
 
             if plan.mode == "chat":
                 return None
@@ -1776,6 +1802,7 @@ def reason_and_execute(
         if not reports:
             return _finish_outcome(reasoning_agent.Outcome("No actions were executed.", TaskStatus.FAILED))
         if not incomplete and completed:
+            record_last_verified_trace(text, completed, task_id=task_id or "", turn_id=turn_id or "")
             return _finish_outcome(reasoning_agent.Outcome("\n".join(reports), TaskStatus.COMPLETED))
         if completed:
             return _finish_outcome(reasoning_agent.Outcome("\n".join(reports), TaskStatus.PARTIAL))
@@ -1786,6 +1813,114 @@ def reason_and_execute(
     except Exception as exc:
         logging.warning("General reasoner fell back (%s)", type(exc).__name__)
         return None
+
+
+_TRACE_LOCK = threading.Lock()
+_LAST_VERIFIED_TRACE: dict[str, Any] | None = None
+
+
+def record_last_verified_trace(
+    user_text: str,
+    steps: list[TypedAction] | list[dict[str, Any]],
+    *,
+    task_id: str = "",
+    turn_id: str = "",
+) -> None:
+    """Remember the most recent fully verified action sequence for 'save that as a skill'."""
+    global _LAST_VERIFIED_TRACE
+    serialized: list[dict[str, Any]] = []
+    for st in steps:
+        if isinstance(st, TypedAction):
+            d = _serialize_step(st)
+            d["verified"] = True
+            serialized.append(d)
+        elif isinstance(st, dict) and st.get("tool") in TOOL_SPECS:
+            d = dict(st)
+            d["verified"] = True
+            serialized.append(d)
+    if not serialized:
+        return
+    with _TRACE_LOCK:
+        _LAST_VERIFIED_TRACE = {
+            "user_text": user_text,
+            "steps": serialized,
+            "task_id": task_id,
+            "turn_id": turn_id,
+            "recorded_at": time.time(),
+        }
+
+
+def get_last_verified_trace() -> dict[str, Any] | None:
+    with _TRACE_LOCK:
+        if _LAST_VERIFIED_TRACE is None:
+            return None
+        return dict(_LAST_VERIFIED_TRACE)
+
+
+def clear_last_verified_trace() -> None:
+    global _LAST_VERIFIED_TRACE
+    with _TRACE_LOCK:
+        _LAST_VERIFIED_TRACE = None
+
+
+def save_last_trace_as_skill(name: str, *, store=None) -> tuple[bool, str]:
+    """Save the most recent verified general_reasoner trace as a DPAPI procedural skill."""
+    import skill_store as sk_mod
+    trace = get_last_verified_trace()
+    if not trace or not trace.get("steps"):
+        return False, "No recent verified workflow to save as a skill. Run a task first, then say 'save that as a skill called <name>'."
+    sstore = store or sk_mod.SkillStore()
+    try:
+        rec = sstore.learn_from_verified_trace(
+            name=name.strip(),
+            description=f"Saved from verified task: {trace['user_text'][:120]}",
+            trace_steps=trace["steps"],
+            trace_verified=True,
+            source_task_id=trace.get("task_id", ""),
+            source_turn_id=trace.get("turn_id", ""),
+        )
+        return True, f"Saved skill '{rec.name}' ({len(rec.steps)} verified step{'s' if len(rec.steps) != 1 else ''}). Say 'run my {rec.name} skill' anytime."
+    except sk_mod.SkillValidationError as exc:
+        return False, f"Could not save skill: {exc}"
+
+
+def run_saved_skill(
+    name: str,
+    *,
+    cancel,
+    progress: Callable[[str], None],
+    approve: Callable[[list[str]], bool],
+    notify: Callable[[str], None],
+    targets=None,
+    memory=None,
+    store=None,
+    checkpoint_store=None,
+    params: dict[str, Any] | None = None,
+) -> reasoning_agent.Outcome:
+    """Look up, revalidate, and execute a saved DPAPI procedural skill."""
+    import skill_store as sk_mod
+    sstore = store or sk_mod.SkillStore()
+    rec = sstore.find_by_name(name.strip())
+    if rec is None:
+        return reasoning_agent.Outcome(f"No saved skill named '{name.strip()}'. Say 'list my skills' to see saved skills.", TaskStatus.FAILED)
+    box = tool_bridge.registry()
+    snap = collect_environment_snapshot(memory=memory, box=box)
+    try:
+        plan = sstore.instantiate_skill(rec.skill_id, params or {}, env_snapshot=snap)
+    except sk_mod.SkillValidationError as exc:
+        return reasoning_agent.Outcome(f"Skill '{rec.name}' could not run: {exc}", TaskStatus.FAILED)
+    out = reason_and_execute(
+        f"Run skill {rec.name}",
+        cancel=cancel,
+        progress=progress,
+        approve=approve,
+        notify=notify,
+        targets=targets,
+        memory=memory,
+        plan=plan,
+        checkpoint_store=checkpoint_store,
+    )
+    return out or reasoning_agent.Outcome(f"Skill '{rec.name}' did not execute.", TaskStatus.FAILED)
 
 
 def resume_checkpoint(

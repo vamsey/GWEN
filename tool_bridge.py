@@ -244,9 +244,20 @@ def verified(name, args, reply):
         return False
     if name == "volume":
         m = re.fullmatch(r"Volume is (\d{1,3})%(?: \(muted\))?\.?", reply)
-        return bool(m and int(m[1]) <= 100 and (
-            args.get("action") == "get" or
-            args.get("action") == "set" and int(m[1]) == args.get("percent")))
+        if not (m and int(m[1]) <= 100):
+            return False
+        act = args.get("action")
+        if act == "get":
+            return True
+        if act == "set":
+            return int(m[1]) == args.get("percent")
+        if act == "mute":
+            return "(muted)" in reply
+        if act == "unmute":
+            return "(muted)" not in reply
+        if act in ("up", "down"):
+            return True
+        return False
     if name == "theme":
         return reply == f"Windows is in {args.get('mode')} mode."
     if name == "window_action":

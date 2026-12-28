@@ -129,8 +129,14 @@ def route(text: str) -> dict | None:
     # 1. "look at <target> [and <question>]"
     m = re.fullmatch(r"look at (?:the |my )?(.+?)(?: and (.+))?", cmd)
     if m:
-        target = _clean_target(m[1])
+        raw_target = m[1].strip()
+        target = _clean_target(raw_target)
         question = (m[2] or "").strip() or "Describe what is currently shown in this window."
+        if raw_target in (
+            "desktop", "desktop screen", "my desktop", "my desktop screen",
+            "whole screen", "entire screen", "full screen", "monitor", "display",
+        ) or "wallpaper" in cmd:
+            return {"scope": "display", "target": None, "question": question}
         return {"target": target, "question": question}
 
     # 2. "describe / explain / inspect / summarize [what's in|what is in] <target>"
@@ -634,6 +640,15 @@ def inspect_structured_first(
     if cancel.is_set():
         return "Stopped."
     question = request.get("question") or "Describe what is currently shown in this window."
+    if request.get("scope") == "display":
+        return run_display(
+            request.get("monitor_ids"),
+            question,
+            approve,
+            cancel,
+            progress,
+            require_opt_in=require_opt_in,
+        )
     try:
         progress("Inspecting window structure...")
         selected = (

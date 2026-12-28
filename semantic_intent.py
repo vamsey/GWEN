@@ -111,7 +111,49 @@ def conditional(cmd):
     return Intent("goal", f"run {stack or 'project'} tests then if they {_OUTCOMES[state]} open {_app(target)}")
 
 
+_FAST_MUTE_RE = re.compile(
+    r"^(?:actually |now |please )?(mute|unmute|silence) (?:it|that|the sound|the audio|the volume)(?: please| now)?$"
+)
+_FAST_REL_RE = re.compile(
+    r"^(?:actually |now |please )?(?:(?:make|turn|bring|dial|bump|take|lower|raise|drop) (?:it|that) )?"
+    r"(?:a (?:bit|little) )?"
+    r"(louder|quieter|softer|up|down)(?: a (?:bit|little|notch))?$"
+)
+
+
+def _fast_followup_control(cmd, memory):
+    """Zero-token local resolution for 'mute it', 'unmute it', 'louder', 'quieter', 'turn it down/up'
+    when a verified recent audio control exists within 10 minutes. Returns None if no recent
+    control exists so implicit situational prompts can still reach general_reasoner."""
+    m_mute = _FAST_MUTE_RE.fullmatch(cmd)
+    if m_mute:
+        target = last_control(memory)
+        if not target:
+            return None
+        verb = "unmute" if m_mute.group(1) == "unmute" else "mute"
+        if target == "system":
+            return Intent("tool", verb)
+        return Intent("media", f"{verb} {target}")
+
+    m_rel = _FAST_REL_RE.fullmatch(cmd)
+    if m_rel:
+        # Guard bare "up"/"down" without a verb (e.g. "up" alone is not a volume command)
+        if cmd in {"up", "down"}:
+            return None
+        target = last_control(memory)
+        if not target:
+            return None
+        direction = "up" if m_rel.group(1) in {"louder", "up"} else "down"
+        if target == "system":
+            return Intent("tool", f"volume {direction}")
+        return Intent("media", f"turn {target} {direction}")
+    return None
+
+
 def control(cmd, memory):
+    fast = _fast_followup_control(cmd, memory)
+    if fast is not None:
+        return fast
     cmd = re.sub(r"^(?:actually |no |sorry )(?:please )?(?=(?:set|turn|put|make|change) )", "", cmd)
     correction = re.fullmatch(r"(?:no |actually |sorry |i meant |make that )(?:(?:make|set) (?:it|that) )?(?:to )?(.+)", cmd)
     if correction and number(re.sub(r"\s*(?:%|percent)$", "", correction[1])) is not None:

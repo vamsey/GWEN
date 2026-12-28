@@ -238,6 +238,8 @@ def execute(text, cancel, progress, approve, notify, *, calls=None, targets=None
             reports.append("Continuing with the revised plan.")
             pending = list(revised)
             sync_plan(pending)
+        if not incomplete and completed:
+            _record_verified_compound_trace(text, completed, task_id=task_id or "")
         return finish(status=None if incomplete else TaskStatus.COMPLETED)
     except Clarify as exc:
         return finish(str(exc), TaskStatus.WAITING_FOR_USER)
@@ -249,3 +251,38 @@ def execute(text, cancel, progress, approve, notify, *, calls=None, targets=None
         logging.warning("Coordinator stopped (%s)", type(exc).__name__)
         return finish("Stopped. Remaining steps unverified." if attempted else
                       "I couldn't verify the full plan. No steps ran. Try simpler commands joined by 'then'.")
+
+
+def _record_verified_compound_trace(text: str, completed: list, *, task_id: str = "") -> None:
+    """Record a verified deterministic compound run so 'save that as a skill' works for it too."""
+    try:
+        import general_reasoner
+        mapped: list[dict] = []
+        for idx, st in enumerate(completed, 1):
+            t = st.tool
+            a = dict(st.args or {})
+            sid = f"c{idx}"
+            if t == "desktop" and a.get("action") in {"open", "focus", "check", "list"}:
+                mapped.append({"id": sid, "tool": "desktop_app", "args": a, "label": st.label, "verified": True})
+            elif t == "window" and a.get("action") in {"minimize", "maximize", "restore"}:
+                mapped.append({"id": sid, "tool": "window_action", "args": a, "label": st.label, "verified": True})
+            elif t == "volume" and a.get("action") in {"set", "get", "up", "down", "mute", "unmute"}:
+                mapped.append({"id": sid, "tool": "system_volume", "args": a, "label": st.label, "verified": True})
+            elif t == "mixer" and a.get("action") in {"set", "get", "up", "down", "mute", "unmute"}:
+                mapped.append({"id": sid, "tool": "app_volume", "args": a, "label": st.label, "verified": True})
+            elif t == "media" and a.get("action") in {"play", "pause", "play_pause", "next", "previous", "stop"}:
+                mapped.append({"id": sid, "tool": "media_control", "args": a, "label": st.label, "verified": True})
+            elif t == "spotify_play":
+                mapped.append({"id": sid, "tool": "spotify_play", "args": {"kind": a.get("kind", "track"), "query": a.get("query", "")}, "label": st.label, "verified": True})
+            elif t == "timer" and "seconds" in a:
+                mapped.append({"id": sid, "tool": "timer_start", "args": {"seconds": int(a["seconds"])}, "label": st.label, "verified": True})
+            elif t == "theme" and a.get("mode") in {"dark", "light"}:
+                mapped.append({"id": sid, "tool": "theme_set", "args": {"mode": a["mode"]}, "label": st.label, "verified": True})
+            elif t == "ensure_youtube":
+                mapped.append({"id": sid, "tool": "chrome_youtube_tab", "args": {"open_if_missing": True}, "label": st.label, "verified": True})
+            elif t == "tab" and a.get("name"):
+                mapped.append({"id": sid, "tool": "chrome_tab", "args": {"name": str(a["name"])}, "label": st.label, "verified": True})
+        if mapped:
+            general_reasoner.record_last_verified_trace(text, mapped, task_id=task_id)
+    except Exception:
+        pass
