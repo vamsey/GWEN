@@ -20,6 +20,17 @@ Record real user prompts that current GWEN (`486679e`) fails to execute despite 
     2. `agent_tasks.run()` has a hardcoded `if report.startswith("YouTube isn't open"): ... break` that bypasses `recovery.revise()`, dropping completely independent remaining actions (`set system volume to 72%`).
   - **Phase 4.9 takeaway:** The Central Reasoning Agent should handle goal-level prerequisites intelligently (e.g., if switching to YouTube and no YouTube tab exists and the goal isn't "pause an already-playing video", open `youtube.com` in Chrome and verify the tab; and never let a non-blocking tab failure silently drop unrelated remaining steps like system volume).
 
+- **Case F3 (2026-12-28, Groq GPT-OSS 120B, live chat):**
+  - **Prompt sequence:**
+    1. `"raise system volume to 94"` → `"Volume is 94%."` (succeeded via deterministic volume route)
+    2. `"now make it 22"` → `"I don't have a way to change the volume directly, but you can lower it to 22 % in your system's sound settings. Let me know if you need help finding those controls!"`
+    3. `"set system volume to 22%"` → `"Volume is 22%."` (succeeded once explicitly rephrased)
+  - **Root causes:**
+    1. Phase 4.8.5 Context Engineering **worked** — the cloud LLM correctly inferred from conversation memory that `"it"` meant system volume and `"22"` meant `22%` (evidenced by its reply `"lower it to 22 % in your system's sound settings"`).
+    2. However, `command_router` uses keyword-gated deterministic routing before any LLM reasoning runs, and `ReferenceResolver` only resolves app/project/file/page follow-ups — not prior OS-control actions like system volume/brightness/timers. So `"now make it 22"` missed the volume regex and fell through to plain conversational `Brain` chat.
+    3. The conversational LLM fallback is not wired into a unified callable OS tool registry (like `set_volume`), so even when it understands the follow-up intent from memory, it can only hallucinate a false capability refusal (`"I don't have a way to change the volume directly"`).
+  - **Phase 4.9 takeaway:** Connect the Central Reasoning Agent directly to the unified typed tool registry so context-resolved follow-ups (`"now make it 22"`, `"lower it a bit"`, `"mute it"`) execute real validated tools instead of falling through to tool-less chat refusals.
+
 ## 2026-12-28 | Phase 4.8.5 Unified Memory Foundation (Antigravity)
 
 - Preserved Codex's pending roadmap audit edits (`AGENTS.md`, `HANDOFF.md`, `ROADMAP.md`) and implemented Phase 4.8.5 (`memory/` package + [MEMORY_ARCHITECTURE.md](MEMORY_ARCHITECTURE.md)) without starting Phase 4.9.
