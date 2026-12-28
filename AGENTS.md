@@ -27,7 +27,8 @@ Also consult [HANDOFF.md](HANDOFF.md), [ARCHITECTURE.md](ARCHITECTURE.md), and [
 | `autonomous_agent.py` | **Phase 4.4 autonomous agent execution**: persisted `OBSERVE`/`ASSIST`/`AGENT` modes (`.runtime/agent-mode`), typed `TypedStep`/`AgentPlan` schemas (max 8 steps, max 2 revisions), verified single-action `AgentRunner`, per-run budgets, pause/resume scope revalidation, emergency stop (`release_held_inputs()`), safe extractive summarizer, and itemized `AgentReport`. |
 | `dev_assistant.py` / `github_workflow.py` | **Phase 4.5 developer & GitHub workflows**: Maven/Gradle/Spring Boot detection, IntelliJ/VS Code launch, secret-redacting diagnostics, allowlisted `shell=False` build profiles, diff preview/apply/rollback, PID-scoped `ManagedService` + zero-vision Chrome localhost check, secret-scanned Git commits, fast-forward-only pushes, and `ls-remote` SHA verification. |
 | `safety_guard.py` | **Phase 4.6 safety & reliability guard**: one-click capture revoke, persistent `vision_activity_badge()`, global `Ctrl+Alt+F12` emergency hotkey, sleep/lock/session-change auto-expiry, `SensitiveLogFilter` scrubbing base64/images/secrets from logs, and `RunTracker` discarding late replies. |
-| `agent_tasks.py` / `recovery.py` / `task_context.py` | 8-step cross-app compiler & validator, clause-aware `has_blocked_clause`/`has_blocked_request`, opaque-index bounded recovery (max 2 revisions), 10-min session target follow-ups, and saved Explorer project folder opening. |
+| `memory/` (`manager.py`, `conversation.py`, `working.py`, `episodic.py`, `semantic.py`, `project.py`, `context_builder.py`, `resolver.py`, `storage.py`, `privacy.py`, `schemas.py`) | **Phase 4.8.5 Unified Memory Foundation**: single source of truth for full-session conversation memory (rolling compression, late-reply & cancel guards), structured `WorkingMemory` (`CREATED`..`CANCELLED`), DPAPI-encrypted SQLite persistence (`memory.db`) with in-memory `:memory:` FTS5 search (zero plaintext sensitive DB/indexes), isolated `ProjectMemory`, backward-compatible `SemanticMemory` (`facts.dpapi`), provider-budgeted `ContextBuilder` (cloud 2400 tok / offline 360 tok), and multi-turn `ReferenceResolver`. See [MEMORY_ARCHITECTURE.md](MEMORY_ARCHITECTURE.md). |
+| `agent_tasks.py` / `recovery.py` / `task_context.py` | 8-step cross-app compiler & validator, clause-aware `has_blocked_clause`/`has_blocked_request`, opaque-index bounded recovery (max 2 revisions), 10-min session target follow-ups (linked to `MemoryManager`), and saved Explorer project folder opening. |
 | `ai_settings.py` / `brain.py` / `planner.py` / `planner_worker.py` | Windows DPAPI per-provider key encryption (`groq`, `groq_vision`, `openrouter`, `deepseek`), local Qwen 0.5B chat & 1.5B planner worker, vision model mapping (`VISION_MODELS`). |
 | `core.py` | Offline Vosk wake-word, CPU `faster-whisper` (`_whisper_model_ready` checks required files), Windows `System.Speech` female TTS. |
 | `windows_agent.py` / `tool_bridge.py` / `integrations.py` / `tools_gwen.py` | Isolated UFO/Win32 inspector (SHA-256 verified), guarded Jarvis tool bridge, DPAPI vault (`facts.dpapi`, `routines.dpapi`, `spotify.dpapi`), Chrome WebSocket bridge (port `47815`), safe Start Menu `.lnk` walker (`_walk_links`). |
@@ -44,7 +45,7 @@ Also consult [HANDOFF.md](HANDOFF.md), [ARCHITECTURE.md](ARCHITECTURE.md), and [
 ## 4. Verification Commands
 Run from `c:\Users\saima\Projects\GWEN` in PowerShell:
 ```powershell
-.\.venv\Scripts\python.exe -m unittest test_providers test_agent_tasks test_jarvis test_bridge test_planner test_integrations test_phase3 test_notch test_hygiene test_vision test_screen_context test_desktop_control test_browser_control test_autonomous_agent test_dev_github test_safety_reliability test_workflows test_goals
+.\.venv\Scripts\python.exe -m unittest test_providers test_agent_tasks test_jarvis test_bridge test_planner test_integrations test_phase3 test_notch test_hygiene test_vision test_screen_context test_desktop_control test_browser_control test_autonomous_agent test_dev_github test_safety_reliability test_workflows test_goals test_memory test_memory_integration
 .\.venv\Scripts\python.exe test_modes.py
 .\.venv\Scripts\python.exe checks.py
 ```
@@ -151,6 +152,14 @@ Follow [PHASE_4_CHECKLIST.md](PHASE_4_CHECKLIST.md) for 4.1 through 4.6, model s
 ### Antigravity - Phase 4.7 & 4.8 review, full test pass & GitHub sync (2026-12-28)
 - Reviewed all Phase 4.7 & 4.8 changes (`approval.py`, `workflows.py`, `goal_engine.py`, `test_workflows.py`, `test_goals.py`, and modified adapters/tests/docs) and ran the full suite from a normal Windows terminal: `147/147` unit tests (including `test_workflows`, `test_goals`, `test_notch`, and `test_dev_github` D6), `test_modes.py`, and `checks.py` all passed.
 - Preserved `notch_visuals.py` and `pearl_notch.py` untouched in a separate commit on `main`, committed Phase 4.7 & 4.8 in a second commit, and pushed/verified `HEAD == origin/main` (Phase 5 not started).
+
+### Codex - Phase 1 through 6 roadmap audit
+- Reconciled the checklist with 80d9021 and prior live evidence. Phase 4 acceptance remains open. No feature changes.
+
+### Antigravity - Phase 4.8.5 Unified Memory Foundation (2026-12-28)
+- Built modular `memory/` package (`schemas.py`, `privacy.py`, `storage.py`, `conversation.py`, `working.py`, `episodic.py`, `semantic.py`, `project.py`, `context_builder.py`, `resolver.py`, `manager.py`), documented in [MEMORY_ARCHITECTURE.md](MEMORY_ARCHITECTURE.md).
+- Integrated `MemoryManager` across `brain.py` (fixing the `agent.used_tool` early-return history drop), `jarvis_tools/cloud.py`, `gwen.py`, `desktop.py`, `command_router.py`, `task_context.py`, `integrations.py` (secret refusal), `workflows.py`, and `goal_engine.py`.
+- Added `test_memory.py`, `test_memory_integration.py`, and `benchmark_memory.py` (120 scenarios: Baseline `6.67%` → Unified `100.0%`, 0 leakage/fabrications, med `0.623 ms` retrieval / `0.924 ms` context build, `0.30 MiB` peak RAM). Full suite: `159/159` unit & integration tests + `test_modes.py` + `checks.py` + live disposable Maven RED→`"Which ones?"`→`"Fix the first one"`→GREEN→`"Run them again"` E2E passed. Preserved Codex's pending audit docs; Phase 4.9 not started.
 
 ## 6. Shared execution roadmap for Antigravity and Codex
 

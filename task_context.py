@@ -12,8 +12,9 @@ class Clarify(ValueError):
 
 
 class Targets:
-    def __init__(self):
+    def __init__(self, memory=None):
         self.observations = None
+        self.memory = memory
         self.clear()
 
     def clear(self):
@@ -28,6 +29,8 @@ class Targets:
         self.recent["app"]=(app,now)
         if media:
             self.recent["media"]=(app,now)
+        if self.memory is not None:
+            self.memory.record_app(app, media=media)
 
     def target(self,kind):
         name,when=self.recent.get(kind,(None,0))

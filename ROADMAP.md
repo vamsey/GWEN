@@ -1,25 +1,17 @@
 # GWEN development roadmap
 
+## Audit on 2026-12-28
 
-## Phase 4.8 | Goal execution
-- [x] Connect goal routing to typed plans, conditional execution, verified dependencies, bounded recovery and local report readback.
-- [x] Exercise offline planner to Git summary to note, and real Maven failure to reviewed fixture repair to passing JUnit and note.
-- [x] Live Chrome extension and routed local page summary to temporary note verified 6/6. See HANDOFF for tab restoration details.
-- [ ] Recheck normal Windows focus, Notepad, real voice requests and D6 before accepting this build.
-- [ ] Extend goal coverage beyond the current adapters. Legacy workflows still use their own executors.
+Build 80d9021. Local main and GitHub main matched at review. A tick covers only the stated scope. Earlier live evidence is dated in [HANDOFF.md](HANDOFF.md) and [PHASE_4_CHECKLIST.md](PHASE_4_CHECKLIST.md). See [ARCHITECTURE.md](ARCHITECTURE.md) for implementation boundaries.
 
-## Phase 4.7 local progress
-
-- [x] Bind critical reviews to explicit metadata, isolate command cancellation, enforce Observe at dispatch, and repair the window observation contract.
-- [x] Add active Chrome summaries, desktop button invocation, alternate docs-to-note phrasing and scoped project workflows. Verify the Java semicolon repair with offline Maven and JUnit.
-- [ ] Run live desktop and browser acceptance on the revised build, rerun D6 and synchronize main.
-- [ ] Expand supported repairs, project startup and goal planning beyond the current bounded tools. No universal desktop or code-repair claim.
-
-### Earlier milestones
-
-**Current milestone · Phase 4.6 (`S1–S6` & `M2–M4` complete; `S7` 18/18 live runs verified, awaiting user acceptance).** Phases 1, 3 (Case 4 user-waived), **4.1 (`V1–V8`, `M1–M4`)**, **4.2 (`I1–I6`)**, **4.3 (`B1–B6` + zero-vision YouTube)**, **4.4 (`A1–A6`)**, **4.5 (`D1–D7`)**, and **4.6 (`S1–S6` + 3× consecutive live verification)** are complete as of 2026-12-27. Start with [HANDOFF.md](HANDOFF.md) and [PHASE_4_CHECKLIST.md](PHASE_4_CHECKLIST.md). See [ARCHITECTURE.md](ARCHITECTURE.md) for module boundaries and [README.md](README.md) for setup.
-
-A check mark records the specific implementation or test stated. Only mark a live check complete after observing its result. Update this file when a milestone changes, commit meaningful changes to main and publish releases only on request.
+| Phase | Status | Remaining work |
+|---|---|---|
+| 1 | Delivered | Maintain the installed foundation |
+| 2 | Partial | Broader integrations and project workflows |
+| 3 | Accepted for supported workflows | Exact Notepad case waived |
+| 4 | Implemented through 4.8, acceptance open | Live checks, broader goal coverage and owner sign-off |
+| 5 | Baseline voice available | Quality measurement and improvements |
+| 6 | Basic memory and routines available | Project resumption, preference controls and scheduling |
 
 ## Phase 1 · Foundation delivered
 
@@ -33,14 +25,19 @@ A check mark records the specific implementation or test stated. Only mark a liv
 
 Historical measurements from the first implementation include a 2.94 s Notepad launch and a 1.72 s focus switch on 2026-12-26. The original local planner matched 20/20 expected plans across ten prompts repeated twice. Cold planning took 22.92 s, warm median 3.84 s, peak working set 1021 MiB and total CPU time 241.58 s. These figures are from different tests than the cloud comparison below.
 
-## Phase 2 · Optional integrations deferred
+- [x] Verify the permanent local Projects installation and desktop shortcut.
+- [x] Deliver skyline chat, Pearl V2 and Classic themes. Verify both themes and live speaker metering on the earlier desktop build.
+- [ ] Confirm the exact installed Chrome extension source path. A working connection alone cannot establish the path.
 
-Keep existing integrations working. The user chose to prioritize Phase 3. These items are not prerequisites for Phase 4.
+## Phase 2 | Integrations and development
 
-- [ ] Extended file management, service controls, advanced hardware diagnostics, web information and VLC.
-- [ ] GitHub, Google services, external MCP tools and broader browser actions.
-- [ ] Project-aware IntelliJ and VS Code workflows with verified run results. The current saved-project action opens a folder in Explorer.
-- [ ] Live validation of legacy Ollama and generic HTTPS planning if requested.
+- [x] Support Spotify, app volume, Chrome tab control, playback and selected browser workflows (Phases 3 and 4).
+- [x] Detect saved projects, open IntelliJ or VS Code and run scoped Maven or Gradle profiles. Live Java evidence covers a disposable Maven project.
+- [x] Provide Git status, branch, log and diff commands plus secret scanning, commit and approved push helpers tested against a disposable remote.
+- [ ] Add GitHub issue workflows and broader repository integration.
+- [ ] Extend file management, service controls, hardware diagnostics, web information and VLC.
+- [ ] Connect Google services and external MCP tools.
+- [ ] Validate legacy Ollama and generic HTTPS planning live if requested.
 
 ## Phase 3 · Supported workflows implemented
 
@@ -51,7 +48,7 @@ Keep existing integrations working. The user chose to prioritize Phase 3. These 
 - [x] Add local encrypted facts, reviewed routines, recent verified targets, conversational context and saved project folder resolution.
 - [x] Add bounded replanning with approved alternatives, prerequisite repair and independent pending steps. Exercise synthetic recovery prompts on Groq, OpenRouter DeepSeek and local Qwen.
 - [x] Compare online chat, tool selection and plan generation with both configured providers.
-- [x] Run the [12-case acceptance pass](HANDOFF.md#run-the-acceptance-pass) on the latest build. Record evidence for context reset, project folder verification, mixer reordering, failure recovery and provider switching. *(Cases 1–3, 5–11, 12 OR 1/6 & Offline 1 passed live on `697f27a` after `SW_RESTORE` fix; Case 4 Paint substitute passed on `108e0ef`. Exact Notepad Case 4 waived by user on 2026-12-27 to preserve unsaved work.)*
+- [x] Run the [12-case acceptance pass](HANDOFF.md#run-the-acceptance-pass) on the Phase 3 build. Record evidence for context reset, project folder verification, mixer reordering, failure recovery and provider switching. *(Cases 1–3, 5–11, 12 OR 1/6 & Offline 1 passed live on `697f27a` after `SW_RESTORE` fix; Case 4 Paint substitute passed on `108e0ef`. Exact Notepad Case 4 waived by user on 2026-12-27 to preserve unsaved work.)*
 - [x] Verify the alternate Spotify launch if the Windows Store edition is present. Record unavailable branches separately from passes. *(Verified live on `SpotifyAB.SpotifyMusic_zpdnekdrzrea0`: `recovery.alternative_launch` returned `(True, "Spotify is open.")`.)*
 
 ## Paired model benchmark
@@ -70,41 +67,54 @@ Historical live measurements from 2026-12-27, transcribed from the development s
 
 Groq was faster in this sample. Direct model planning bypassed fast routing. Network time is included. Voice and desktop execution are excluded. This small comparison does not establish overall reasoning quality.
 
-## Phase 4 · Vision and computer use
+## Phase 4 | Vision and computer use
 
-Follow [PHASE_4_CHECKLIST.md](PHASE_4_CHECKLIST.md) for 4.1 through 4.6, model selection and live acceptance. Phase 3 remains the entry gate.
-
+The [detailed checklist](PHASE_4_CHECKLIST.md) tracks 4.1 through 4.6. The earlier live runs predate the 4.7 and 4.8 routing changes.
 
 - [x] Evaluate Jarvis vision and UFO capabilities against a vision-capable provider. Keep screen capture opt-in (`.runtime/vision.enabled` + per-capture `ReviewDialog`) and make the destination clear (`ai_settings.VISION_MODELS`, no silent cloud fallback).
 - [x] Begin with a selected window and read-only explanations (`vision.py`). Test missing permissions, private content handling and cancellation (`test_vision.py`).
 - [ ] Run live desktop read-only vision verification against a real visible window and evaluate visual fallback only where structured tools fall short, with verified effects and approval for sensitive actions.
+- [x] 4.1 Structured UI Automation, local OCR, display safeguards and synthetic vision benchmarks. Cloud repeats were waived.
+- [x] 4.2 UI Automation and bounded mouse and keyboard actions on a disposable test window.
+- [x] 4.3 Chrome origin checks, form controls and zero-vision YouTube playback.
+- [x] 4.4 Observe, Assist and Agent modes, execution budgets, pause, resume and stop.
+- [x] 4.5 Java diagnostics, reviewed patches, rollback and a disposable Spring Boot, Chrome and Git workflow.
+- [x] 4.6 Safety controls and 18/18 earlier live repetitions across six supported scenarios.
+- [ ] Verify physical multi-monitor behavior beyond simulated tests.
+- [ ] Obtain explicit owner acceptance for S7 after reviewing live results and limitations.
 
-## Phase 5 · Voice quality
+### Phase 4.7 | Routing and approvals
 
-- [ ] Measure wake and recognition errors independently of command routing. Improve Indian English and evaluate Telugu-English speech.
-- [ ] Evaluate natural female speech, interruption, audio ducking and follow-up conversations.
+- [x] Bind critical reviews to explicit metadata, isolate command cancellation, enforce Observe at dispatch, and repair the window observation contract.
+- [x] Add active Chrome summaries, desktop button invocation, alternate docs-to-note phrasing and scoped project workflows. Verify the Java semicolon repair with offline Maven and JUnit.
+- [x] Rerun D6 in a normal Windows terminal and synchronize the 4.7 and 4.8 code with GitHub main (80d9021).
+- [ ] Recheck Observe mode, cancellation during review, stop followed by a new command and disposable editor control on the interactive desktop.
+- [ ] Expand supported repairs, project startup and goal planning beyond the current bounded tools. No universal desktop or code-repair claim.
 
-## Phase 6 · Personal intelligence
+### Phase 4.8 | Goal execution
+- [x] Connect goal routing to typed plans, conditional execution, verified dependencies, bounded recovery and local report readback.
+- [x] Exercise offline planner to Git summary to note, and real Maven failure to reviewed fixture repair to passing JUnit and note.
+- [x] Live Chrome extension and routed local page summary to temporary note verified 6/6. See HANDOFF for tab restoration details.
+- [ ] Recheck normal Windows focus, Notepad and real voice requests before accepting this build.
+- [ ] Extend goal coverage beyond the current adapters. Legacy workflows still use their own executors.
 
-- [ ] Add editable preferences, project awareness and richer opt-in memory with review and deletion.
-- [ ] Extend routines with scheduling, reminders and user-controlled proactive assistance.
+### Phase 4.8.5 | Unified memory foundation
+- [x] Build modular `memory/` architecture (conversation, working, episodic, semantic, isolated project memory, DPAPI-encrypted SQLite storage, ephemeral `:memory:` FTS5 search, provider-budgeted context builder, and multi-turn reference resolver). See [MEMORY_ARCHITECTURE.md](MEMORY_ARCHITECTURE.md).
+- [x] Integrate `MemoryManager` across chat (`brain.py` fixing tool-turn drop), `command_router.py`, `gwen.py`, `desktop.py`, `task_context.py`, `integrations.py` (secret refusal), `workflows.py`, and `goal_engine.py`.
+- [x] Verify `159/159` automated tests (`test_memory`, `test_memory_integration` + all 18 existing suites), `test_modes.py`, `checks.py`, 120-scenario before/after benchmark (`6.67%` → `100.0%`, `0` leakage/fabrications), and live disposable Maven multi-turn RED→`"Which ones?"`→`"Fix the first one"`→GREEN→`"Run them again"` acceptance.
+- [ ] Run interactive desktop voice + multi-turn acceptance alongside open Phase 4.7/4.8 live checks before authorizing Phase 4.9.
 
-## Installation checkpoint, 2026-12-27
+## Phase 5 | Voice quality
 
-- [x] Preserve the installed UI, refine notch rendering and run staged regression checks.
-- [ ] Verify the permanent local installation, shortcut and Chrome extension path.
-- [ ] Complete the outstanding live checks recorded in HANDOFF.md before enabling vision.
+- [x] Establish baseline wake detection, transcription, female speech output, microphone indicators and audio fixture checks in earlier phases.
+- [ ] Measure misses, false triggers, transcription, routing, latency and interruption separately for Indian English and Telugu-English.
+- [ ] Compare female voices, prosody and time to first audio.
+- [ ] Verify barge-in, echo handling, ducking and restoration, follow-up listening, mute, sleep, headset loss and offline fallback.
 
-## Notch V2
+## Phase 6 | Personal intelligence
 
-- [x] Stage the floating pearl notch, classic theme switch and output-responsive waveform with regression tests.
-- [ ] Verify both themes and live speech on the permanent installation and confirm Chrome uses the local extension before retiring OneDrive.
-
-## Desktop appearance checkpoint
-
-Delivered the skyline chat, updated navigation and composer, and restored classic detailing inside the collapsed V2 pill. Phase 3 acceptance remains the next milestone.
-
-
-## Codex checkpoint
-
-GitHub synchronization and local project development are active priorities. Follow the detailed AGENTS.md sequence. Phase 3 acceptance still gates vision and computer use.
+- [x] Store encrypted facts and named routines locally. Support recall, forgetting and manually triggered routines.
+- [x] Resolve saved project folders and use temporary verified targets for follow-up commands.
+- [ ] Add inspectable, editable and deletable preferences and project memory with explicit scope.
+- [ ] Resume projects from verified state and pending work. Test ambiguity, correction, expiry, deletion and restart.
+- [ ] Add scheduling, reminders and optional suggestions with quiet hours, pause, revocation, deduplication and missed-run handling.

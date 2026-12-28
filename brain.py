@@ -15,14 +15,58 @@ OPTIONS = ["open calculator","open notepad","open settings","open spotify",
            "open themes","open sound","open bluetooth","open wifi","open youtube"]
 
 class Brain:
-    def __init__(self):
+    def __init__(self, memory=None):
+        from memory import MemoryManager
         from task_context import Targets
         from screen_context import ObservationCache
-        self.targets=Targets()
-        self.targets.observations=ObservationCache()
+        self.memory = memory or MemoryManager()
+        self.targets = Targets(memory=self.memory)
+        self.targets.observations = ObservationCache()
         self.history = []
 
-    def answer(self,text,on_text=None,approve=None,notify=None,cancel=None,progress=None):
+    def reset_session(self):
+        self.targets.clear()
+        self.history.clear()
+        self.memory.clear_session()
+
+    def on_provider_change(self, provider, *, reset_session=True):
+        self.memory.on_provider_change(provider, reset_session=reset_session)
+        if reset_session:
+            self.targets.clear()
+            self.history.clear()
+
+    def _sync_history(self, provider):
+        self.history = self.memory.conversation.recent_messages(
+            max_exchanges=10 if provider != "local" else 3,
+            target_provider=provider,
+        )
+
+    def _record_exchange(self, turn_id, text, reply, *, provider, tool_names=None, outcomes=None, cancel=None):
+        if cancel is not None and cancel.is_set():
+            self.memory.cancel_turn(turn_id, reason="Stopped.")
+            return
+        if turn_id:
+            self.memory.complete_turn(
+                turn_id,
+                reply,
+                route_kind="brain",
+                provider=provider,
+                tool_names=tool_names or [],
+                verified_outcomes=outcomes or [],
+            )
+        else:
+            rec = self.memory.begin_turn(text, route_kind="brain", provider=provider)
+            self.memory.complete_turn(
+                rec.turn_id,
+                reply,
+                route_kind="brain",
+                provider=provider,
+                tool_names=tool_names or [],
+                verified_outcomes=outcomes or [],
+            )
+        self._sync_history(provider)
+
+    def answer(self,text,on_text=None,approve=None,notify=None,cancel=None,progress=None,*,turn_id=None):
         from ai_settings import PROVIDERS
         provider=os.getenv("GWEN_PROVIDER")
         if provider in PROVIDERS:
@@ -32,12 +76,34 @@ class Brain:
                 return f"{label} needs an API key. Use the chat menu to connect.",""
             try:
                 from jarvis_tools.cloud import ChatAgent
-                agent=ChatAgent(self.history,text,approve,notify,cancel,progress,targets=self.targets)
+                ctx = self.memory.retrieve_context(text, provider=provider)
+                prompt_history = ctx.to_prompt_messages()
+                context_block = ctx.to_context_block()
+                agent=ChatAgent(
+                    prompt_history,
+                    text,
+                    approve,
+                    notify,
+                    cancel,
+                    progress,
+                    targets=self.targets,
+                    context_block=context_block,
+                )
                 reply=agent._run(text, on_text).strip()
-                if agent.used_tool:return reply,""
+                if cancel is not None and cancel.is_set():
+                    self.memory.cancel_turn(turn_id, reason="Stopped.")
+                    return "Stopped.", ""
                 if not reply:
                     return f"{label} returned no answer.",""
-                self.history=self.history[-6:]+[{"role":"user","content":text},{"role":"assistant","content":reply}]
+                self._record_exchange(
+                    turn_id,
+                    text,
+                    reply,
+                    provider=provider,
+                    tool_names=list(agent.used_tool_names) if agent.used_tool else [],
+                    outcomes=list(agent.tool_outcomes) if agent.used_tool else [],
+                    cancel=cancel,
+                )
                 return reply,""
             except Exception:
                 return f"{label} couldn't reply. Check the connection, key and rate limit.",""
@@ -49,16 +115,25 @@ class Brain:
             task = "Select the best Windows shortcut from this list, or none if unrelated. Answer only with the shortcut. " + ", ".join(OPTIONS)
             choice = self.infer(task,user,[],14,grammar)
             if choice in OPTIONS:
-                return "Suggested shortcut: " + choice + ". Press Enter to run it.",choice
+                reply = "Suggested shortcut: " + choice + ". Press Enter to run it."
+                self._record_exchange(turn_id, user, reply, provider="local", cancel=cancel)
+                return reply, choice
         if re.match(r"^(?:change|switch|turn|delete|close|send|install|shutdown|set|restart|remove|move|download|write|type|mute|increase|decrease)\b",normalize(text)):
-            return "I can't perform that action yet. Try help for supported commands.",""
+            reply = "I can't perform that action yet. Try help for supported commands."
+            self._record_exchange(turn_id, user, reply, provider="local", cancel=cancel)
+            return reply, ""
+        ctx = self.memory.retrieve_context(user, provider="local", include_semantic=False, include_episodic=False)
         task = ("You are Gwen, a friendly offline desktop assistant. Give a short, direct answer in English. "
                 "Use one sentence under 30 words. You cannot perform actions, access live information or see the screen. Never claim you did.")
-        reply = self.infer(task,user,self.history,64)
+        ctx_block = ctx.to_context_block()
+        if ctx_block:
+            task = task + " Context: " + ctx_block[:240]
+        reply = self.infer(task,user,ctx.to_prompt_messages(),64)
         if len(reply)>215:
             reply = reply[:212].rsplit(" ",1)[0]+"..."
-        self.history = [{"role":"user","content":user},{"role":"assistant","content":reply}]
-        return reply or "Could you rephrase that?",""
+        final_reply = reply or "Could you rephrase that?"
+        self._record_exchange(turn_id, user, final_reply, provider="local", cancel=cancel)
+        return final_reply, ""
 
     def infer(self,system,user,history,limit,grammar=None):
         request = [{"role":"system","content":system}, *history, {"role":"user","content":user}]

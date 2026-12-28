@@ -98,7 +98,7 @@ def project_plan(cmd, cancel):
     return tuple(plan)
 
 
-def run_project(cmd, cancel, pause, progress, approve):
+def run_project(cmd, cancel, pause, progress, approve, *, memory=None, task_id=None):
     plan = project_plan(cmd, cancel)
     if cancel.is_set():
         return "Stopped."
@@ -107,6 +107,14 @@ def run_project(cmd, cancel, pause, progress, approve):
             or "gradle" in cmd and project.build_system != "gradle"
             or "spring boot" in cmd and not project.is_spring_boot):
         return "The selected project does not match the requested stack."
+    if memory is not None:
+        memory.project.upsert_project(
+            root=project.root,
+            name=project.name,
+            build_system=project.build_system,
+            framework="Spring Boot" if project.is_spring_boot else "",
+            activate=True,
+        )
     result = []
     deadline = time.monotonic() + 180
     for index, key in enumerate(plan, 1):
@@ -126,6 +134,14 @@ def run_project(cmd, cancel, pause, progress, approve):
                 result.append(dev.redact_sensitive(git.diff_summary(project.root) or "No unstaged changes."))
             elif key in {"branch", "log", "status"}:
                 state = git.inspect_repo(project.root)
+                if memory is not None:
+                    memory.project.upsert_project(
+                        root=project.root,
+                        name=project.name,
+                        repo_branch=state.branch,
+                        repo_remote=state.remote_url or "",
+                        repo_head_sha=state.head_sha,
+                    )
                 if key == "branch":
                     result.append(f"Branch {state.branch} at {state.head_sha[:10]}")
                 elif key == "log":
@@ -136,9 +152,13 @@ def run_project(cmd, cancel, pause, progress, approve):
                 opened = dev.open_workspace(project, "vs code" if key == "vscode" else key, approve, cancel)
                 if not opened.get("ok"):
                     raise WorkflowError(opened.get("error") or "IDE launch unverified.")
+                if memory is not None:
+                    memory.project.upsert_project(root=project.root, name=project.name, preferred_ide=opened["ide"])
                 result.append(f"Opened {project.name} in {opened['ide']}.")
             else:
                 build = dev.run_build(project, "test", approve, cancel, timeout=min(120, max(1, deadline-time.monotonic())))
+                if memory is not None and not cancel.is_set() and build.exit_code >= 0:
+                    memory.record_build_result(project_info=project, build_result=build, task_id=task_id)
                 if build.ok:
                     result.append(f"{project.build_system.title()} tests passed in {build.duration_s:.1f}s.")
                     if key == "diagnose":
@@ -146,7 +166,16 @@ def run_project(cmd, cancel, pause, progress, approve):
                 else:
                     result.append(f"Tests failed. {build.diagnostics.root_cause_explanation}")
                     if re.search(r"(?:^|\bthen |\band )fix\b", cmd) and not cancel.is_set():
-                        result.append(dev.repair_compiler_error(project, build, approve, cancel, progress))
+                        ok_fix, msg_fix = dev.verified_repair(project, build, approve, cancel, progress)
+                        result.append(msg_fix)
+                        if memory is not None and ok_fix:
+                            memory.record_verified_result(
+                                summary=f"Repaired {project.name} compiler error",
+                                outcome=msg_fix,
+                                category="build",
+                                actions_attempted=["diagnose", "verified_repair", "test"],
+                                task_id=task_id,
+                            )
                     break
         except (dev.DevError, git.GitWorkflowError, WorkflowError, OSError) as exc:
             result.append(f"Stopped at {key}. {dev.redact_sensitive(str(exc))}")
@@ -154,7 +183,7 @@ def run_project(cmd, cancel, pause, progress, approve):
     return "\n".join(result)
 
 
-def summarize_tab(cancel):
+def summarize_tab(cancel, *, memory=None, task_id=None):
     box = tool_bridge.registry()
     if not box:
         return "Chrome integration is unavailable."
@@ -175,4 +204,13 @@ def summarize_tab(cancel):
     if not tab.get("active"):
         return "The active tab changed. Please ask again."
     summary = aa.safe_summarize(page["selection"] or page["text"])
+    if summary and memory is not None and not cancel.is_set():
+        memory.record_browser_page(
+            tab_id=binding.tab_id,
+            origin=binding.origin,
+            url=binding.url,
+            title=binding.title,
+            summary=summary,
+            task_id=task_id,
+        )
     return f"{binding.origin}\n{summary}" if summary else "No readable summary found."

@@ -282,6 +282,15 @@ class GoalRunner(aa.AgentRunner):
                 return result(False, "Active tab changed.", "chrome_dom")
             ctx["tabs"]["default"] = binding
             summary = aa.safe_summarize(page["selection"] or page["text"])
+            mem = getattr(self.targets, "memory", None)
+            if summary and mem is not None and not self.cancel.is_set():
+                mem.record_browser_page(
+                    tab_id=binding.tab_id,
+                    origin=binding.origin,
+                    url=binding.url,
+                    title=binding.title,
+                    summary=summary,
+                )
             return result(bool(summary), summary or "No usable text.", "chrome_dom")
         if kind in {"project_read", "project_test", "project_repair"}:
             project = dev.resolve_project(box=self._get_box())
@@ -306,6 +315,12 @@ class GoalRunner(aa.AgentRunner):
                                       timeout=max(1, min(100, self.deadline - time.monotonic())))
                 if build.exit_code < 0 or self.cancel.is_set():
                     return result(False, "Test result unavailable.", "build")
+                mem = getattr(self.targets, "memory", None)
+                if mem is not None and getattr(project, "root", None):
+                    try:
+                        mem.record_build_result(project_info=project, build_result=build)
+                    except Exception:
+                        pass
                 data["test_outcome"] = "pass" if build.ok else "fail"
                 detail = "Tests passed." if build.ok else "Build/test failure: " + build.diagnostics.root_cause_explanation
                 if not build.ok and value == "repair" and len(build.diagnostics.compiler_errors) == 1:
@@ -348,14 +363,48 @@ class GoalRunner(aa.AgentRunner):
         return report
 
 
-def execute(text, cancel, pause, progress, approve, notify, targets):
+def execute(text, cancel, pause, progress, approve, notify, targets, *, memory=None, task_id=None):
     mode = aa.get_mode()
+    mem = memory or getattr(targets, "memory", None)
     try:
         progress("Planning goal...")
         plan = compile_plan(text, cancel, mode=mode)
         runner = GoalRunner(mode=mode, cancel=cancel, pause=pause, progress=progress,
                             approve=approve, notify=notify, targets=targets)
         report = runner.run(plan)
+        if mem is not None and not cancel.is_set():
+            if report.artifacts.get("document_path"):
+                mem.record_file(report.artifacts["document_path"], task_id=task_id)
+            if task_id:
+                from memory.schemas import TaskStatus
+                for item in report.completed:
+                    mem.record_action(
+                        task_id, step_id=item.step_id, label=item.label, kind=item.kind,
+                        status="completed", verified=item.verified, detail=item.detail, source=item.source,
+                    )
+                for item in report.failed:
+                    mem.record_action(
+                        task_id, step_id=item.step_id, label=item.label, kind=item.kind,
+                        status="failed", verified=False, detail=item.detail, source=item.source,
+                    )
+                for item in report.unverified:
+                    mem.record_action(
+                        task_id, step_id=item.step_id, label=item.label, kind=item.kind,
+                        status="unverified", verified=False, detail=item.detail, source=item.source,
+                    )
+                status_map = {
+                    aa.RunStatus.FINISH: TaskStatus.COMPLETED,
+                    aa.RunStatus.PARTIAL: TaskStatus.PARTIAL,
+                    aa.RunStatus.STOPPED: TaskStatus.CANCELLED,
+                    aa.RunStatus.DENIED: TaskStatus.CANCELLED,
+                    aa.RunStatus.FAIL: TaskStatus.FAILED,
+                }
+                mem.update_task(
+                    task_id,
+                    status=status_map.get(report.status, TaskStatus.FAILED),
+                    final_outcome=report.stop_reason or report.format_summary(),
+                    verified=(report.status == aa.RunStatus.FINISH),
+                )
         summary = report.format_summary()
         if report.artifacts.get("document_path"):
             summary += "\nSaved file: " + report.artifacts["document_path"]

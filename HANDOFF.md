@@ -1,5 +1,21 @@
 # GWEN handoff
 
+## 2026-12-28 | Phase 4.8.5 Unified Memory Foundation (Antigravity)
+
+- Preserved Codex's pending roadmap audit edits (`AGENTS.md`, `HANDOFF.md`, `ROADMAP.md`) and implemented Phase 4.8.5 (`memory/` package + [MEMORY_ARCHITECTURE.md](MEMORY_ARCHITECTURE.md)) without starting Phase 4.9.
+- Fixed the core memory limitations: `brain.py` no longer drops tool-assisted exchanges (`if agent.used_tool`), all direct/tool/compound/dev/browser/goal/autonomous/chat routes share one turn & working-task lifecycle (`MemoryManager`), encrypted SQLite persistence (`memory.db` with DPAPI BLOBs and ephemeral `:memory:` FTS5 search — zero plaintext private DB/indexes), isolated `ProjectMemory`, backward-compatible `SemanticMemory` (`facts.dpapi` + secret refusal), provider-budgeted `ContextBuilder` (2400 tok cloud / 360 tok local Qwen), and multi-turn `ReferenceResolver` (`"Which ones?"`, `"Fix the second one"`, `"Run them again"`, `"What did you just do?"`, `"What did that page say?"`, `"Where did you save it?"`, `"Actually, use VS Code for this project"`, `"Switch to <project>"`, `"Continue"`).
+- **Automated suite (normal Windows terminal):** `159/159` tests passed across all 20 modules (including `test_memory`, `test_memory_integration`, `test_workflows`, `test_goals`, `test_dev_github` D6), plus `test_modes.py` and `checks.py`.
+- **Benchmark (`benchmark_memory.py`, 120 scenarios):** Baseline `6.67%` → Phase 4.8.5 `100.0%`; `0` incorrect retrievals, `0` cross-project/provider/session leakages, `0` unauthorized actions, `0` fabricated outcomes; retrieval med `0.623 ms` (p95 `2.045 ms`), context build med `0.924 ms` (p95 `2.091 ms`), avg tokens `373.7` cloud / `108.6` local, WAL-checkpointed DB `90,112 bytes`, peak RAM `0.30 MiB`.
+- **Live non-destructive E2E (disposable Maven fixture):** Real `mvn.cmd` RED (`App.java:[4,18] ';' expected`) → `"Which ones?"` → `"Fix the first one"` (reviewed semicolon fix, full test pass) → `"Run them again"` (real `mvn.cmd` GREEN in `3.7s`) → `"Which ones?"` (`passed with no failures`); verified zero plaintext `App.java` bytes in `live_mem.db`.
+- **Runtime state unchanged:** `.runtime/vision.enabled=False`, `.runtime/vision-display.enabled=False`, `.runtime/confirm-everyday` absent, Ollama stopped, pinned UFO/Jarvis clean. Phase 4.9 awaits explicit owner authorization.
+
+## 2026-12-28 | Codex roadmap audit
+
+- Reviewed phases 1 through 6 on 80d9021. Local HEAD, actual GitHub main and merge base matched. Updated ROADMAP and shared handoff notes. No runtime changes.
+- Normal Windows results below remain the reference for D6. Offscreen rerun here passed 146/147 with D6 blocked at temporary remote setup (git push exit 128). test_modes.py and checks.py passed. No live desktop, microphone or vision acceptance in this audit.
+- Audit docs only (AGENTS.md, HANDOFF.md, ROADMAP.md) remain unstaged because Git could not create .git/index.lock. Commit and synchronize from a writable checkout.
+- Keep S7 open. Await owner direction before starting new work.
+
 ## 2026-12-28 | Phase 4.7 & 4.8 review, full test pass, and GitHub sync (Antigravity)
 
 - Reviewed all uncommitted Phase 4.7 and 4.8 changes (`approval.py`, `workflows.py`, `goal_engine.py`, `test_workflows.py`, `test_goals.py`, and modified adapters/tests/docs); no failures or unintended regressions found.

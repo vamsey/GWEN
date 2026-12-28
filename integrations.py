@@ -246,7 +246,12 @@ def run(task,box,approve,notify,cancel,progress):
                 hits=[f["fact"] for f in mem.facts if q and q in f["fact"].lower()]
                 if not hits:return "No matching memory."
                 if not approve(RequiredReview("forget", ["Forget "+fact for fact in hits])):return "Cancelled."
-            if name=="remember" and not args["fact"].strip(". "):return "What should I remember?"
+            if name=="remember":
+                fact_text = args["fact"].strip(". ")
+                if not fact_text:return "What should I remember?"
+                from memory.privacy import contains_secret
+                if contains_secret(args["fact"]):
+                    return "I can't save passwords, API keys, or authentication tokens as memory."
             return box.run(name,args)
         if name.startswith("chrome_"):
             bridge=chrome_bridge.get(box.cfg)

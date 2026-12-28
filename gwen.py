@@ -171,6 +171,7 @@ class Notch(QWidget):
         self.agent_pause = threading.Event()
         self._run_tracker = safety_guard.RunTracker()
         self._active_run_id = 0
+        self._active_turn_id = None
         self.brain = Brain()
         self.suggestion = None
         self.thinking = False
@@ -201,6 +202,9 @@ class Notch(QWidget):
     def emergency_stop_and_revoke(self, reason="user_revoke"):
         import safety_guard
         self._run_tracker.cancel()
+        if self._active_turn_id:
+            self.brain.memory.cancel_turn(self._active_turn_id, reason=f"Stopped ({reason}).")
+            self._active_turn_id = None
         safety_guard.revoke_all_capture(
             stop_event=self.desktop_stop,
             pause_event=self.agent_pause,
@@ -243,6 +247,9 @@ class Notch(QWidget):
 
     def stop_desktop_task(self):
         self._run_tracker.cancel()
+        if self._active_turn_id:
+            self.brain.memory.cancel_turn(self._active_turn_id, reason="Stopped.")
+            self._active_turn_id = None
         self.desktop_stop.set()
         self.agent_pause.clear()
         try:
@@ -621,6 +628,14 @@ class Notch(QWidget):
         pause = self.agent_pause = threading.Event()
         targets = self.brain.targets
         route = command_router.classify(text, targets)
+        provider = os.getenv("GWEN_PROVIDER", "local")
+        turn = self.brain.memory.begin_turn(
+            text,
+            route_kind=route.kind,
+            provider=provider if route.kind in ("local_or_brain", "brain") else "direct",
+            resolved_text=route.text,
+        )
+        self._active_turn_id = turn.turn_id
 
         if route.kind == "agent_mode":
             import autonomous_agent
@@ -629,12 +644,15 @@ class Notch(QWidget):
                 try:
                     mode = autonomous_agent.set_mode(req["mode"])
                     self.chat.sync_agent_mode()
-                    self.finish(f"Execution mode set to {mode.value.upper()}.", "", spoken)
+                    msg = f"Execution mode set to {mode.value.upper()}."
                 except (ValueError, OSError):
-                    self.finish("Could not change execution mode.", "", spoken)
+                    msg = "Could not change execution mode."
             else:
                 mode = autonomous_agent.get_mode()
-                self.finish(f"Execution mode is {mode.value.upper()}.", "", spoken)
+                msg = f"Execution mode is {mode.value.upper()}."
+            self.brain.memory.complete_turn(turn.turn_id, msg, route_kind="agent_mode", provider="direct")
+            self._active_turn_id = None
+            self.finish(msg, "", spoken)
             return
 
         if route.kind == "calculator":
@@ -645,16 +663,26 @@ class Notch(QWidget):
                 os.startfile("calc.exe")
             except OSError:
                 pass
-            QTimer.singleShot(1250, lambda: not stop.is_set() and self.verify_calc(spoken))
+            QTimer.singleShot(1250, lambda tid=turn.turn_id: not stop.is_set() and self.verify_calc(spoken, tid))
             return
 
         if route.kind == "clarify":
+            self.brain.memory.complete_turn(turn.turn_id, route.payload, route_kind="clarify", provider="direct")
+            self._active_turn_id = None
+            self.finish(route.payload, "", spoken)
+            return
+
+        if route.kind == "memory_answer":
+            self.brain.memory.complete_turn(turn.turn_id, route.payload, route_kind="memory_answer", provider="direct")
+            self._active_turn_id = None
             self.finish(route.payload, "", spoken)
             return
 
         if route.kind == "local_or_brain":
             message = command_router.try_local(route.text)
             if message:
+                self.brain.memory.complete_turn(turn.turn_id, message, route_kind="local", provider="direct")
+                self._active_turn_id = None
                 self.finish(message, "", spoken)
                 return
             route = command_router.Route(
@@ -687,6 +715,7 @@ class Notch(QWidget):
 
         run_id = self._run_tracker.start()
         self._active_run_id = run_id
+        turn_id = turn.turn_id
 
         def worker():
             try:
@@ -696,26 +725,35 @@ class Notch(QWidget):
                     approve=lambda steps: self.approve_plan(steps, stop),
                     notify=self.timer_notice.emit,
                     on_fragment=lambda frag: self.fragment.emit(run_id, frag),
+                    memory=self.brain.memory,
+                    turn_id=turn_id,
                 )
             except Exception as exc:
                 reply, action = f"Task interrupted ({type(exc).__name__}). Check the result before retrying.", ""
+                self.brain.memory.cancel_turn(turn_id, reason=reply)
             if not stop.is_set():
                 self.answered.emit(run_id, reply, action, spoken)
 
         threading.Thread(target=worker, daemon=True).start()
 
-    def verify_calc(self, spoken):
+    def verify_calc(self, spoken, turn_id=None):
         u = ctypes.windll.user32
         h = u.FindWindowW(None, "Calculator")
         if h and u.IsWindowVisible(h):
             u.ShowWindow(h, 9)
             u.SetForegroundWindow(h)
             message = "Calculator is open."
+            self.brain.targets.record("calculator")
         else:
             self.calc.showNormal()
             self.calc.raise_()
             self.calc.activateWindow()
             message = "GWEN Calculator is open." if self.calc.isVisible() else "Calculator couldn't open."
+            if self.calc.isVisible():
+                self.brain.targets.record("calculator")
+        if turn_id:
+            self.brain.memory.complete_turn(turn_id, message, route_kind="calculator", provider="direct", verified_outcomes=[message])
+        self._active_turn_id = None
         self.finish(message, "", spoken)
 
     def finish(self, message, action, spoken):

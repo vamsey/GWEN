@@ -529,8 +529,7 @@ class Chat(QWidget):
                     return
                 ai_settings.save(key, provider)
             ai_settings.activate(online, provider=provider)
-            self.n.brain.targets.clear()
-            self.n.brain.history.clear()
+            self.n.brain.on_provider_change(provider if online else "local", reset_session=True)
             self.set_mic(self.mic_status)
         except ValueError as exc:
             QMessageBox.warning(self, "GWEN", str(exc))
@@ -560,8 +559,7 @@ class Chat(QWidget):
                 return
             if active:
                 ai_settings.activate(False)
-                self.n.brain.targets.clear()
-                self.n.brain.history.clear()
+                self.n.brain.on_provider_change("local", reset_session=True)
                 self.set_mic(self.mic_status)
             ai_settings.key_path(provider).unlink(missing_ok=True)
         except Exception:
@@ -605,8 +603,7 @@ class Chat(QWidget):
         self.clear_thinking()
         while self.feed.count() > 3:
             self.feed.takeAt(3).widget().deleteLater()
-        self.n.brain.targets.clear()
-        self.n.brain.history.clear()
+        self.n.brain.reset_session()
         self.input.clear()
         self.n.hide_panel()
         self.intro.show()

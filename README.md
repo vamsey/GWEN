@@ -244,3 +244,12 @@ After restarting from the tray, try these examples with the selected apps and pr
 - Fix my Spring Boot error and save the report.
 
 The last example handles a supported missing Java semicolon and asks before editing. New reports are local text files under .runtime/notes. GWEN returns the path and checks file contents. Use the goal prefix to request the goal runner explicitly. Unsupported goals can stop before any action. Existing direct commands and specialist workflows remain available.
+
+## Unified memory foundation (Phase 4.8.5)
+
+GWEN now maintains unified session, working, episodic, semantic, and project-scoped memory in `memory/` (documented in [MEMORY_ARCHITECTURE.md](MEMORY_ARCHITECTURE.md)):
+
+- **Full-session continuity**: Direct commands, tool-assisted replies, workflows, goals, and chat turns share one conversation lifecycle with rolling compression and provider-specific token budgets (`2400` tok online / `360` tok offline Qwen).
+- **Project & diagnostic follow-ups**: After running Maven/Gradle tests, ask *"Which ones?"*, *"What is the second error?"*, *"Fix the second one"*, *"Run them again"*, *"Actually, use VS Code for this project"*, or *"Switch to `<project>` project"* with strict cross-project isolation.
+- **Execution & page follow-ups**: Ask *"What did you just do?"*, *"What happened?"*, *"What did that page say?"*, or *"Where did you save it?"* — external page text is sanitized and tagged untrusted.
+- **Privacy & encryption**: Persistent episodes, preferences, and project memories are stored in `.runtime/memory.db` as Windows DPAPI-encrypted `BLOB`s with in-memory FTS5 search (zero plaintext private indexes on disk). Secrets/passwords/API keys are rejected before storage. Raw chat history remains session-only by default, **New chat** clears session memory while keeping permanent preferences, and switching AI providers prevents silent cross-provider disclosure of prior chat turns.
