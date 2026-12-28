@@ -143,3 +143,11 @@ When an online cloud provider is active and an unfamiliar, implicit, conversatio
 ## Phase 4.9.5 | Failure classification & safe replanning (`failure_recovery.py`)
 
 `failure_recovery.classify_failure` maps adapter reports and exceptions into `CANCELLED`, `REFUSAL`, `DISCONNECTED`, `TIMEOUT`, `UNCERTAIN_WRITE`, `MISSING_PREREQUISITE`, `TARGET_DRIFT`, `READBACK_MISMATCH`, or `UNRECOVERABLE`. Both `recovery.revise` and `general_reasoner.reason_and_execute` track `completed_write_sigs`, `uncertain_write_sigs`, and `attempted_prereqs`, filtering all deterministic and LLM-proposed revisions through `filter_safe_revision` so possibly completed writes are never replayed. Confirmed pre-write absences may insert a safe prerequisite at most once, while `is_step_independent` preserves strictly independent remaining actions across distinct OS resources.
+
+## Phase 4.9.6 | Standardized capability adapters (`adapter_registry.py`)
+
+`adapter_registry.ADAPTERS` declares 22 standardized adapters spanning Windows, Browser, Media/Audio, Developer (including reversible SHA-256 `dev_patch_apply` and `dev_patch_rollback`), Memory, and Pre-Capture Vision. Every adapter specifies its domain, input schema, permission level, effects, readback strategy, cancellation behavior, reversibility, cloud privacy flag, and version tag. `adapter_registry.invoke()` returns a unified `AdapterResult` with centralized pre/post cancellation checks and `OBSERVE`-mode read-only enforcement, and serves as the single execution backend for `general_reasoner.execute_step()`.
+
+## Phase 4.9.7 | Local parameterized procedural skills (`skill_store.py`)
+
+`skill_store.SkillStore` persists parameterized multi-step tool sequences learned strictly from verified traces into Windows DPAPI-encrypted storage (`.runtime/skills.dpapi`, zero plaintext on disk, zero learned executable code). Every `instantiate_skill()` call revalidates existence, non-revocation, `SKILL_SCHEMA_VERSION`, current adapter version fingerprints, expected target bindings, parameter bounds, malicious/prompt-injection/secret payloads, `OBSERVE` mode, and `general_reasoner.validate_plan()` before execution.

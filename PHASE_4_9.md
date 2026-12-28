@@ -85,3 +85,13 @@ Proposed targets are 98% everyday, 95% paraphrases, 90% multi-app, 85% browser, 
 
 - [x] Centralized evidence-based failure classifier (`failure_recovery.py`) across `recovery.py` and `general_reasoner.py` (`CANCELLED`, `REFUSAL`, `DISCONNECTED`, `TIMEOUT`, `UNCERTAIN_WRITE`, `MISSING_PREREQUISITE`, `TARGET_DRIFT`, `READBACK_MISMATCH`, `UNRECOVERABLE`).
 - [x] Fault-injection verified in `test_failure_recovery.py` (8 test methods): disconnection (closed Chrome recovers once without looping), refusal (`PermissionError` + Observe mode), uncertainty (`Playback could not be verified` + adversarial LLM replan blocked from replaying completed or uncertain writes), timeouts (`TimeoutError` runs write once and continues independent volume), target drift, and readback mismatch. Live desktop acceptance remains deferred.
+
+## 4.9.6 simulated & disposable-fixture acceptance
+
+- [x] Standardized **22 capability adapters** in `adapter_registry.py` across Windows, Browser, Media/Audio, Developer (`dev_project`, reversible `dev_patch_apply`/`dev_patch_rollback`), Memory, and Pre-Capture Vision with declarative inputs, permissions, effects, readback strategies, cancellation semantics, and version tags; wired `general_reasoner.execute_step()` through `adapter_registry.invoke()`.
+- [x] Verified `test_adapters.py` (5 test methods): metadata contract completeness, centralized cancellation & `OBSERVE` gating, disposable local HTTP browser fixture + negative YouTube video control (never opens a tab), disposable real Spring Boot Maven/Git fixture with reversible SHA-256 patch apply & rollback preserving unrelated `NOTES.md`, and mixed cross-domain execution.
+
+## 4.9.7 procedural skills acceptance
+
+- [x] Implemented DPAPI-encrypted local parameterized procedural skill store in `skill_store.py` (`SKILL_SCHEMA_VERSION = 1`, `.runtime/skills.dpapi`, zero executable code, strict provenance & adapter-version tracking).
+- [x] Verified `test_skills.py` (5 test methods): learning strictly from verified traces, DPAPI ciphertext verification + reload + parameterized execution via `general_reasoner`, rejection of unverified/partial traces and disallowed/code tools, malicious page text / prompt-injection / code / secret refusal, changed-target revalidation failure, obsolete schema & adapter version rejection, `OBSERVE`-mode enforcement, revocation, and permanent deletion.

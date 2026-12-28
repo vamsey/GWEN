@@ -19,6 +19,7 @@ from typing import Any, Callable
 
 import requests
 
+import adapter_registry
 import agent_tasks
 import ai_settings
 import autonomous_agent as aa
@@ -1255,234 +1256,19 @@ def execute_step(
     *,
     targets=None,
 ) -> tuple[bool, str]:
-    """Execute one locally-validated TypedAction via GWEN's real verified adapters."""
-    t, a = step.tool, step.args
-
-    if t == "desktop_app":
-        action = a["action"]
-        cmd = "list apps" if action == "list" else f"{action} {a['app']}"
-        task = planner.COMMANDS[cmd]
-        report = windows_agent.execute(task, cancel)
-        ok = windows_agent.verified(task, report)
-        if not ok and action in {"open", "check"} and not cancel.wait(0.4):
-            check_task = ("check", a["app"])
-            probe = windows_agent.execute(check_task, cancel)
-            if windows_agent.verified(check_task, probe):
-                return True, probe
-        return ok, report
-
-    if t == "window_action":
-        report = tool_bridge.run("window_action", a, approve, notify, step.label)
-        return tool_bridge.verified("window_action", a, report), report
-
-    if t == "system_volume":
-        act = a["action"]
-        if act in {"up", "down"}:
-            cur_rep = tool_bridge.run("volume", {"action": "get"}, approve, notify, "Check system volume")
-            m = re.search(r"(\d{1,3})\s*%", cur_rep or "")
-            if not m:
-                return False, "Could not read current system volume."
-            cur = int(m[1])
-            delta = int(a.get("percent", 15))
-            # Cap vague relative increases at 85% so speakers never blast unexpectedly
-            target_pct = max(0, cur - delta) if act == "down" else min(85, cur + delta)
-            v_args = {"action": "set", "percent": target_pct}
-        elif act in {"mute", "unmute"}:
-            v_args = {"action": act}
-        elif act == "set":
-            v_args = {"action": "set", "percent": a["percent"]}
-        else:
-            v_args = {"action": "get"}
-        report = tool_bridge.run("volume", v_args, approve, notify, step.label)
-        if v_args["action"] == "mute":
-            return bool(report and "(muted)" in report.lower()), report
-        if v_args["action"] == "unmute":
-            return bool(report and "volume is " in report.lower() and "(muted)" not in report.lower()), report
-        return tool_bridge.verified("volume", v_args, report), report
-
-    if t == "app_volume":
-        ok, report = appvolume.control(**a)
-        if not ok and a.get("action") == "set" and not cancel.is_set():
-            # Bounded read-only poll in case mixer session is settling
-            got = observation.observe(
-                lambda: appvolume.control(app=a["app"], action="get"),
-                lambda res: bool(res and res[0] and f"{a['percent']}%" in res[1]),
-                cancel,
-                delays=(0.1, 0.2),
-            )
-            if got:
-                return True, got[1]
-        return ok, report
-
-    if t == "media_control":
-        return media.control(**a)
-
-    if t == "spotify_play":
-        if not box:
-            return False, "Spotify integration unavailable."
-        report = integrations.run(("spotify_play", a), box, approve, notify, cancel, progress)
-        ok = bool(report) and report.startswith(("Playing ", "Playback is active"))
-        return ok, report
-
-    if t == "spotify_playlists":
-        if not box:
-            return False, "Spotify integration unavailable."
-        report = integrations.run(("spotify_playlist", {"action": "list"}), box, approve, notify, cancel, progress)
-        ok = bool(report) and not any(x in report.lower() for x in ("isn't linked", "couldn't", "unavailable", "no playlists"))
-        return ok, report
-
-    if t == "chrome_youtube_tab":
-        from jarvis import chrome_bridge
-        bridge = chrome_bridge.get(box.cfg) if box else None
-        if not bridge or not bridge.connected:
-            return False, "Chrome extension isn't connected."
-        if a.get("open_if_missing", True):
-            return reasoning_agent.ensure_youtube(bridge, cancel)
-        report = integrations.run(("chrome_tab", {"name": "youtube"}), box, approve, notify, cancel, progress)
-        ok = bool(report) and not any(x in report.lower() for x in ("isn't open", "couldn't", "unavailable", "no matching"))
-        return ok, report
-
-    if t == "chrome_tab":
-        if not box:
-            return False, "Chrome integration unavailable."
-        report = integrations.run(("chrome_tab", a), box, approve, notify, cancel, progress)
-        ok = bool(report) and not any(x in report.lower() for x in ("isn't open", "couldn't", "unavailable", "no matching"))
-        return ok, report
-
-    if t == "chrome_tabs_list":
-        if not box:
-            return False, "Chrome integration unavailable."
-        report = integrations.run(("chrome_tabs", {}), box, approve, notify, cancel, progress)
-        ok = bool(report) and "isn't connected" not in report.lower() and "couldn't" not in report.lower()
-        return ok, report
-
-    if t == "chrome_video":
-        if not box:
-            return False, "Chrome integration unavailable."
-        report = integrations.run(("chrome_video", a), box, approve, notify, cancel, progress)
-        ok = report in {"Video paused.", "Video playing.", "Video muted.", "Video unmuted."}
-        return ok, report
-
-    if t == "youtube_search_play":
-        if not box:
-            return False, "Chrome integration unavailable."
-        res = browser_control.search_and_play_first_video(a["query"], box, cancel=cancel, progress=progress)
-        return bool(res.get("ok")), res.get("message") or res.get("error") or "YouTube search failed."
-
-    if t == "chrome_read_page":
-        if not box:
-            return False, "Chrome integration unavailable."
-        ok, report, _ = workflows.summarize_tab(box, cancel, progress)
-        return ok, report
-
-    if t == "timer_start":
-        if not box:
-            return False, "Timer tool unavailable."
-        from jarvis.tools import builtin
-        box.context["notify"] = notify
-        report = box.run("set_timer", {"seconds": a["seconds"]})
-        match = re.match(r"Timer (\d+) set", report or "")
-        entry = builtin._timers.get(int(match[1])) if match else None
-        return bool(entry and entry[0].is_alive()), report if entry else "Timer could not be verified."
-
-    if t == "timer_list":
-        report = tool_bridge.run("list_timers", {}, approve, notify, step.label)
-        return bool(report), report
-
-    if t == "theme_set":
-        report = tool_bridge.run("theme", {"mode": a["mode"]}, approve, notify, step.label)
-        return tool_bridge.verified("theme", {"mode": a["mode"]}, report), report
-
-    if t == "system_info":
-        kind = a["kind"]
-        if kind in {"time", "date"}:
-            return True, tools_gwen.local(kind)
-        tname = "system_status" if kind == "status" else "system_stats"
-        report = tool_bridge.run(tname, {}, approve, notify, step.label)
-        return bool(report) and "unavailable" not in report.lower(), report
-
-    if t == "dev_project":
-        act = a["action"]
-        try:
-            project = dev_assistant.resolve_project(box=box)
-        except Exception as exc:
-            return False, str(exc) or "No saved coding project configured."
-        if act == "inspect":
-            return True, (
-                f"Project: {project.name} ({project.root})\n"
-                f"Build: {project.build_system}"
-                + (" (Spring Boot)" if project.is_spring_boot else "")
-                + f" | Git: {'yes' if project.is_git_repo else 'no'}"
-            )
-        if act in {"open_vscode", "open_intellij"}:
-            ide = "intellij" if act == "open_intellij" else "vs code"
-            res = dev_assistant.open_workspace(project, ide, approve, cancel)
-            return bool(res.get("ok")), (
-                f"Opened {project.name} in {res['ide']}." if res.get("ok")
-                else res.get("error", "Could not open IDE.")
-            )
-        if act == "run_tests":
-            stack = a.get("stack", "auto")
-            if stack != "auto" and project.build_system != stack:
-                return False, f"Project '{project.name}' uses {project.build_system}, not {stack}."
-            try:
-                res = dev_assistant.run_build(project, "test", approve, cancel)
-                return bool(res.ok), (
-                    f"{project.build_system.title()} tests {'PASSED' if res.ok else 'FAILED'} in {res.duration_s:.1f}s.\n"
-                    f"{res.diagnostics.root_cause_explanation}"
-                )
-            except dev_assistant.DevError as exc:
-                return False, str(exc)
-        try:
-            if act == "git_diff":
-                d = github_workflow.diff_summary(project.root)
-                return True, dev_assistant.redact_sensitive(d or "No unstaged diff.")
-            st = github_workflow.inspect_repo(project.root)
-            if act == "git_branch":
-                return True, f"Branch: {st.branch} (HEAD {st.head_sha[:10]}, upstream: {st.upstream or 'none'}, +{st.ahead}/-{st.behind})"
-            if act == "git_log":
-                return True, dev_assistant.redact_sensitive("\n".join(st.recent_commits) or "No commits yet.")
-            return True, (
-                f"Repo: {st.root.name} | Branch: {st.branch} ({st.head_sha[:10]})\n"
-                f"Remote: {st.remote_url or 'none'} | Staged: {len(st.staged)} | Modified: {len(st.modified)} | Untracked: {len(st.untracked)}"
-            )
-        except github_workflow.GitWorkflowError as exc:
-            return False, str(exc)
-
-    if t == "recall_memory":
-        if not box:
-            return False, "Memory store unavailable."
-        task_tuple = (
-            ("list_memories", {}) if a["action"] == "list_memories"
-            else ("recall", {"words": re.findall(r"\w+", a["query"].lower())})
-        )
-        report = integrations.run(task_tuple, box, approve, notify, cancel, progress)
-        return bool(report) and not report.startswith(("No matching", "Memory unavailable")), report
-
-    if t == "screen_vision":
-        if a["scope"] == "display":
-            report = vision.run_display(None, a["question"], approve, cancel, progress, require_opt_in=False)
-        else:
-            cache = getattr(targets, "observations", None)
-            report = vision.inspect_structured_first(
-                {"target": a.get("target"), "question": a["question"]},
-                approve,
-                cancel,
-                progress,
-                cache=cache,
-                require_opt_in=False,
-            )
-        low_v = (report or "").lower()
-        ok_vis = bool(report) and not any(
-            m in low_v for m in (
-                "cancelled", "stopped", "revoked", "couldn't", "failed", "not found",
-                "enable screen vision", "full-display vision is off", "blocked",
-                "no matching", "no description", "expired", "unavailable", "needs an api key",
-            )
-        )
-        return ok_vis, report
-
-    return False, f"Unsupported tool: {t}"
+    """Execute one locally-validated TypedAction via GWEN's standardized adapter registry."""
+    res = adapter_registry.invoke(
+        step.tool,
+        step.args,
+        label=step.label,
+        box=box,
+        cancel=cancel,
+        approve=approve,
+        notify=notify,
+        progress=progress,
+        targets=targets,
+    )
+    return res.verified, res.message
 
 
 # ---------------------------------------------------------------------------
