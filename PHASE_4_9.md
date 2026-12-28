@@ -73,3 +73,8 @@ Proposed targets are 98% everyday, 95% paraphrases, 90% multi-app, 85% browser, 
 - [x] Delayed media, navigation and mixer results, wrong Spotify item, unchanged navigation and playback, and no second write while polling.
 - [x] Unverified form fill blocks a dependent submission. The pinned bridge lacks field-value readback. Live desktop acceptance remains deferred.
 - See test_observation plus the existing desktop, browser, coordinator and workflow suites. The 15 new checks use simulated effects.
+
+## General Reasoning Upgrade (`general_reasoner.py`, Antigravity)
+
+- [x] Added LLM-backed typed semantic planner & bounded replanning loop over 19 allowlisted capabilities behind strict local validation (`general_reasoner.py`, `test_general_reasoner.py`), wired into `command_router` and `reasoning_agent` without slowing down exact local shortcuts or pure Q&A chat.
+- [x] Verified `12/12` simulated unit tests (validation, DAG/conditions, OBSERVE mode, privacy boundary, prerequisite recovery, independent preservation, follow-up chaining) and `12/12` non-destructive live Groq GPT-OSS 120B plan-proposal cases across unfamiliar paraphrases, conditional dev workflows, contextual follow-ups, clarifications, pure chat, and restricted actions.

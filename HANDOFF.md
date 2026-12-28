@@ -1,5 +1,12 @@
 # GWEN handoff
 
+## 2026-12-28 | True General Reasoning Agent (`general_reasoner.py`, Antigravity)
+
+- Added [general_reasoner.py](general_reasoner.py) and [test_general_reasoner.py](test_general_reasoner.py) (12 tests) and wired them into [command_router.py](command_router.py) (`kind == "brain"` actionable/follow-up fallback) and [reasoning_agent.py](reasoning_agent.py) (unfamiliar compound fallback) while preserving 100% of deterministic fast-paths, offline mode, and Phase 4.9.1–4.9.4 invariants.
+- Exposes **19 typed capabilities** (Windows desktop, window actions, system/app volume, media, Spotify, Chrome tabs/video/search/page summary, timers, theme, system info, saved dev/Git workflows, and memory recall) behind strict local argument validation, DAG/conditional-branch checks, explicit-quantity volume guard (prevents arbitrary 100% guesses on vague requests), `HARD_BLOCK` pre-network rejection, `OBSERVE` mode enforcement, YouTube negative-control invariant, Defect-2 cloud privacy filtering via Phase 4.8.5 `MemoryManager`, safe prerequisite recovery, independent-step preservation, and bounded LLM replanning (max 8 actions, max 2 revisions, never replays uncertain writes).
+- **Live non-destructive Groq GPT-OSS 120B check (plan proposal & local validation only, zero OS effects):** `12/12` passed across unfamiliar multi-app paraphrases (`"drop it down to a quarter"` → `25%`, `"5 minute countdown"` → `300s`, `"half hour"` → `1800s`), conditional test DAG (`on_fail` → IntelliJ), YouTube search & negative video control, contextual follow-up (`"Actually mute it"` → `app_volume(spotify, mute)` in `0.83s`), pure Q&A chat fallthrough, vague-volume clarification, and zero-latency local `HARD_BLOCK` rejection.
+- **Verification (normal Windows terminal):** `241/241` unit tests across all 26 modules (including `test_general_reasoner` and `D6`), `test_modes.py`, and `checks.py` passed. Preserved all existing Spider-Verse UI and runtime settings.
+
 ## 2026-12-28 | Phase 4.9.4 full test pass & GitHub sync (Antigravity)
 
 - Reviewed all 21 Phase 4.9.4 files from Codex (`observation.py`, `test_observation.py`, and 19 modified modules/tests/docs). Preserved all code and existing UI untouched.

@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from typing import Any, Callable
 
 import agent_tasks
+import general_reasoner
 import reasoning_agent
 import semantic_intent
 import run_scope
@@ -719,6 +720,30 @@ def _dispatch(
         return _finalize(message, verified=ver, tool_name="desktop")
 
     if kind == "brain":
+        if general_reasoner.should_reason(route.text, memory=mem):
+            outcome = general_reasoner.reason_and_execute(
+                route.text,
+                cancel=cancel,
+                progress=progress,
+                approve=approve,
+                notify=notify,
+                targets=targets,
+                memory=mem,
+                turn_id=turn_id,
+            )
+            if outcome is not None:
+                if mem is not None and turn_id and not cancel.is_set():
+                    cur = mem.conversation.get_turn(turn_id)
+                    if cur is not None and cur.status != "completed":
+                        mem.complete_turn(
+                            turn_id,
+                            outcome.reply,
+                            route_kind="agent",
+                            provider="general_reasoner",
+                            verified_outcomes=[outcome.reply[:240]] if outcome.verified else [],
+                            local_only=True,
+                        )
+                return outcome.reply, ""
         try:
             return brain.answer(
                 route.text, on_fragment, approve, notify, cancel, progress, turn_id=turn_id

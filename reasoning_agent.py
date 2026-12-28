@@ -138,8 +138,26 @@ def execute(text, cancel, progress, approve, notify, *, calls=None, targets=None
             scope.checkpoint()
         progress("Planning actions...")
         box = actions.tool_bridge.registry()
-        steps = (actions.propose(text, box, cancel, memory=mem) if calls is None
-                 else actions.model_steps(calls, text, box))
+        try:
+            steps = (actions.propose(text, box, cancel, memory=mem) if calls is None
+                     else actions.model_steps(calls, text, box))
+        except (ValueError, RuntimeError):
+            if calls is None and not actions.has_blocked_request(text):
+                import general_reasoner
+                if general_reasoner.is_available():
+                    fallback = general_reasoner.reason_and_execute(
+                        text,
+                        cancel=cancel,
+                        progress=progress,
+                        approve=approve,
+                        notify=notify,
+                        targets=targets,
+                        memory=mem,
+                        task_id=task_id,
+                    )
+                    if fallback is not None:
+                        return fallback
+            raise
         pending = prepare(steps, text)
         if len(pending) + (scope.steps if scope else 0) > max_steps:
             return finish("Action limit exceeded. No steps ran.")
