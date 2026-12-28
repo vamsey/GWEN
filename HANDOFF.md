@@ -12,6 +12,14 @@ Record real user prompts that current GWEN (`486679e`) fails to execute despite 
     2. Falling back to the legacy string-based LLM planner (`CROSS_SYSTEM` + `agent_tasks.validate_proposal`) rejected the whole 6-step plan because `validate_proposal()` enforces brittle raw-string matching (e.g., if the model enriches a song query with an artist name not literally in the user text, or emits minor phrasing differences).
   - **Phase 4.9 takeaway:** Replace regex sentence-splitting and raw-string plan validation with schema-based typed tool planning + structured argument validation so arbitrary natural phrasing (`also`, `plus`, conversational multi-step requests) executes reliably across supported tools.
 
+- **Case F2 (2026-12-28, Groq GPT-OSS 120B, live chat):**
+  - **Prompt:** `"open spotify and play brooklyn baby,then minimize spotify and then open chrome and switch to youtube tab and set system volume to 72%"`
+  - **Observed result:** Steps 1–4 succeeded (`Switched to Spotify.`, `Playing Brooklyn Baby on Spotify.`, `Window updated.`, `Switched to Chrome.`), then step 5 failed with `"YouTube isn't open in Chrome. No video was changed."` and **aborted before step 6 (`set system volume to 72%`)**, without opening YouTube or continuing independent work.
+  - **Root causes:**
+    1. `agent_tasks.perform()` treats `switch to youtube tab` as strict tab-lookup-only (written for Phase 3 Case 9's negative video-control guard), returning `"No video was changed"` even when no video control was requested, instead of opening `https://www.youtube.com` in Chrome when absent (unlike `focus notepad`, which recovers by launching Notepad).
+    2. `agent_tasks.run()` has a hardcoded `if report.startswith("YouTube isn't open"): ... break` that bypasses `recovery.revise()`, dropping completely independent remaining actions (`set system volume to 72%`).
+  - **Phase 4.9 takeaway:** The Central Reasoning Agent should handle goal-level prerequisites intelligently (e.g., if switching to YouTube and no YouTube tab exists and the goal isn't "pause an already-playing video", open `youtube.com` in Chrome and verify the tab; and never let a non-blocking tab failure silently drop unrelated remaining steps like system volume).
+
 ## 2026-12-28 | Phase 4.8.5 Unified Memory Foundation (Antigravity)
 
 - Preserved Codex's pending roadmap audit edits (`AGENTS.md`, `HANDOFF.md`, `ROADMAP.md`) and implemented Phase 4.8.5 (`memory/` package + [MEMORY_ARCHITECTURE.md](MEMORY_ARCHITECTURE.md)) without starting Phase 4.9.
