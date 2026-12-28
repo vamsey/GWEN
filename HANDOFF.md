@@ -1,5 +1,17 @@
 # GWEN handoff
 
+## Observed user failure cases (input for Phase 4.9 / GPT planning)
+
+Record real user prompts that current GWEN (`486679e`) fails to execute despite supporting the underlying tools, so Phase 4.9's Central Reasoning Agent and evaluation suite directly target them.
+
+- **Case F1 (2026-12-28, Groq GPT-OSS 120B, live chat):**
+  - **Prompt:** `"open spotify and play brooklyn baby,then minimize spotify and then open chrome and switch to youtube tab also set system volume to 72%"`
+  - **Observed result:** `"I couldn't verify the full plan. No steps ran. Try simpler commands joined by 'then'."`
+  - **Root cause:** All 6 individual steps are already supported (`open spotify`, `play brooklyn baby`, `minimize spotify`, `open chrome`, `switch to youtube tab`, `set system volume to 72%`). However:
+    1. `agent_tasks.propose()`'s local clause splitter only splits on `and then | and | then | afterwards | followed by` and commas — not natural connectors like `also` or `plus` — so it glued the last two steps into `"switch to youtube tab also set system volume to 72%"`.
+    2. Falling back to the legacy string-based LLM planner (`CROSS_SYSTEM` + `agent_tasks.validate_proposal`) rejected the whole 6-step plan because `validate_proposal()` enforces brittle raw-string matching (e.g., if the model enriches a song query with an artist name not literally in the user text, or emits minor phrasing differences).
+  - **Phase 4.9 takeaway:** Replace regex sentence-splitting and raw-string plan validation with schema-based typed tool planning + structured argument validation so arbitrary natural phrasing (`also`, `plus`, conversational multi-step requests) executes reliably across supported tools.
+
 ## 2026-12-28 | Phase 4.8.5 Unified Memory Foundation (Antigravity)
 
 - Preserved Codex's pending roadmap audit edits (`AGENTS.md`, `HANDOFF.md`, `ROADMAP.md`) and implemented Phase 4.8.5 (`memory/` package + [MEMORY_ARCHITECTURE.md](MEMORY_ARCHITECTURE.md)) without starting Phase 4.9.
