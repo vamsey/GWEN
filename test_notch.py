@@ -215,8 +215,34 @@ class NotchThemes(unittest.TestCase):
         # Reloading Notch preserves persisted custom position
         n2 = Notch(False)
         self.addCleanup(n2.close)
+        n2.show()
+        n2.timer.stop()
         n2.shape(0.0)
         self.assertEqual((n2.x(), n2.y()), (saved_x, saved_y))
+
+        # Double-tapping anywhere on the EXPANDED notch (e.g. reply area) collapses to pill under cursor & drags!
+        n2.display(True)
+        n2.motion.stop()
+        n2.shape(1.0)
+        self.assertTrue(n2.expanded)
+        reply_global = n2.reply.mapToGlobal(QPoint(20, 10))
+        dbl_exp = QMouseEvent(
+            QEvent.MouseButtonDblClick,
+            QPointF(20, 10),
+            QPointF(reply_global),
+            Qt.LeftButton,
+            Qt.LeftButton,
+            Qt.NoModifier,
+        )
+        self.assertTrue(n2.eventFilter(n2.reply, dbl_exp))
+        self.assertTrue(n2._dragging)
+        self.assertFalse(n2.expanded)
+        self.assertTrue(n2.geometry().contains(reply_global))
+        drag_pt = QPoint(scr.x() + 260, scr.y() + 180)
+        n2.eventFilter(n2, QMouseEvent(QEvent.MouseMove, QPointF(0, 0), QPointF(drag_pt), Qt.NoButton, Qt.LeftButton, Qt.NoModifier))
+        n2.eventFilter(n2, QMouseEvent(QEvent.MouseButtonRelease, QPointF(0, 0), QPointF(drag_pt), Qt.LeftButton, Qt.NoButton, Qt.NoModifier))
+        self.assertFalse(n2._dragging)
+        self.assertGreater(n2.y(), default_y + 80)
 
         # Reset notch position snaps back to top-center & deletes pos file
         n2.reset_position()

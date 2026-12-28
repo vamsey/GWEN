@@ -76,6 +76,7 @@ class Notch(QWidget):
         self._custom_pos = self._load_pos()
         self._dragging = False
         self._drag_offset = QPoint(0, 0)
+        self._hover_since = 0.0
         self._reveal_timer = QTimer(self)
         self._reveal_timer.setSingleShot(True)
         self._reveal_timer.timeout.connect(lambda: self.chat.reveal())
@@ -84,7 +85,7 @@ class Notch(QWidget):
         self._build_controls()
         self._build_state()
         self._build_tray(audio)
-        for target_w in (self, self.body, self.wave, self.logo, self.dot):
+        for target_w in (self, self.body, self.wave, self.logo, self.dot, self.reply, self.transcript):
             target_w.installEventFilter(self)
 
         self.calc = Calculator()
@@ -477,17 +478,29 @@ class Notch(QWidget):
 
     def _begin_pill_drag(self, global_pos: QPoint):
         self._reveal_timer.stop()
-        # Snap cleanly to resting pill anchored at current center/top before dragging
-        if self.expanded or self.progress > 0.0:
+        was_expanded = self.expanded or self.progress > 0.0
+        # Snap cleanly to resting pill before dragging
+        if was_expanded:
             self.motion.stop()
             self.expanded = False
+            self.entry.clearFocus()
             self.shape(0.0)
-        cur_cx = self.x() + self.width() // 2
-        cur_y = self.y()
-        self._custom_pos = (cur_cx, cur_y)
+        scr = self._screen_for_point(global_pos)
+        half_w = self.width() // 2
+        if was_expanded or not self.geometry().contains(global_pos):
+            # Center the compact pill smoothly right under the cursor when double-tapping the expanded notch
+            cur_cx = max(scr.x() + half_w, min(global_pos.x(), scr.x() + scr.width() - half_w))
+            cur_y = max(scr.y(), min(global_pos.y() - self.height() // 2, scr.y() + scr.height() - self.height()))
+            self._custom_pos = (cur_cx, cur_y)
+            self.shape(0.0)
+        else:
+            cur_cx = self.x() + half_w
+            cur_y = self.y()
+            self._custom_pos = (cur_cx, cur_y)
         self._drag_offset = global_pos - QPoint(cur_cx, cur_y)
         self._dragging = True
         self.ignore_hover = True
+        self._hover_since = 0.0
         self.grabMouse(Qt.ClosedHandCursor)
 
     def _update_pill_drag(self, global_pos: QPoint):
@@ -510,16 +523,15 @@ class Notch(QWidget):
         except Exception:
             pass
         self.ignore_hover = True
+        self._hover_since = 0.0
         self._save_pos()
 
     def eventFilter(self, obj, event):
         etype = event.type()
         if etype == QEvent.MouseButtonDblClick and event.button() == Qt.LeftButton:
-            # Allow double-click-and-hold anywhere on the resting pill or header strip (never inside entry input)
-            body_pt = self.body.mapFromGlobal(event.globalPosition().toPoint())
-            if not self.expanded or body_pt.y() <= 46:
-                self._begin_pill_drag(event.globalPosition().toPoint())
-                return True
+            # Double-tap & hold anywhere on the resting pill OR expanded notch (outside entry/action buttons)
+            self._begin_pill_drag(event.globalPosition().toPoint())
+            return True
         elif self._dragging and etype == QEvent.MouseMove:
             self._update_pill_drag(event.globalPosition().toPoint())
             return True
@@ -532,16 +544,22 @@ class Notch(QWidget):
         if self._dragging:
             return
         pill_rect = self.body.geometry().translated(self.pos())
+        now = time.monotonic()
         if pill_rect.contains(QCursor.pos()):
             if not self.expanded and not self.ignore_hover:
-                self.display(True)
-            self.hold = max(self.hold, time.monotonic() + 0.45)
+                if not self._hover_since:
+                    self._hover_since = now
+                elif now - self._hover_since >= 0.18:
+                    self._hover_since = 0.0
+                    self.display(True)
+            self.hold = max(self.hold, now + 0.45)
         else:
+            self._hover_since = 0.0
             self.ignore_hover = False
             if (
                 self.expanded
                 and not self.thinking
-                and time.monotonic() > self.hold
+                and now > self.hold
                 and not (self.entry.hasFocus() and self.isActiveWindow())
             ):
                 self.display(False)
