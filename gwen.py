@@ -1,6 +1,5 @@
 """GWEN desktop shell: Qt event loop, floating notch controller, tray, and voice/UI wiring."""
 import ctypes
-import json
 import logging
 import os
 import re
@@ -13,7 +12,7 @@ if sys.stdout is None:
 if sys.stderr is None:
     sys.stderr = open(os.devnull, "w")
 
-from PySide6.QtCore import QEasingCurve, QEvent, QLockFile, QPoint, QRectF, QSize, Qt, QTimer, QVariantAnimation, Signal
+from PySide6.QtCore import QEasingCurve, QLockFile, QRectF, QSize, Qt, QTimer, QVariantAnimation, Signal
 from PySide6.QtGui import QColor, QCursor, QIcon, QKeySequence, QPainter, QPainterPath, QShortcut
 from PySide6.QtWidgets import (
     QApplication,
@@ -71,22 +70,12 @@ class Notch(QWidget):
         self.setStyleSheet(NOTCH_STYLE)
         self.classic_style = self.styleSheet()
         self.classic_flag = ROOT / ".runtime/notch-classic"
-        self.pos_file = ROOT / ".runtime/notch-pos.json"
         self.pearl = not self.classic_flag.exists()
-        self._custom_pos = self._load_pos()
-        self._dragging = False
-        self._drag_offset = QPoint(0, 0)
-        self._hover_since = 0.0
-        self._reveal_timer = QTimer(self)
-        self._reveal_timer.setSingleShot(True)
-        self._reveal_timer.timeout.connect(lambda: self.chat.reveal())
 
         self.body = GlassPanel(self)
         self._build_controls()
         self._build_state()
         self._build_tray(audio)
-        for target_w in (self, self.body, self.wave, self.logo, self.dot, self.reply, self.transcript):
-            target_w.installEventFilter(self)
 
         self.calc = Calculator()
         self.motion = QVariantAnimation(self)
@@ -112,8 +101,8 @@ class Notch(QWidget):
         self.wave = QPushButton(self.body)
         self.wave.setIcon(QIcon(str(ASSETS / "gwen.ico")))
         self.wave.setIconSize(QSize(26, 26))
-        self.wave.setToolTip("Open GWEN chat • Double-click & hold to move pill")
-        self.wave.clicked.connect(self._schedule_chat_reveal)
+        self.wave.setToolTip("Open GWEN chat")
+        self.wave.clicked.connect(lambda: self.chat.reveal())
         self.wave.setCursor(Qt.PointingHandCursor)
         self.wave.setStyleSheet(
             "QPushButton {background:transparent; border:0; padding:0; border-radius:13px;}"
@@ -121,8 +110,7 @@ class Notch(QWidget):
         )
 
         self.logo = QPushButton("GWEN", self.body, objectName="logo")
-        self.logo.setToolTip("Open GWEN chat • Double-click & hold to move pill")
-        self.logo.clicked.connect(self._schedule_chat_reveal)
+        self.logo.clicked.connect(lambda: self.chat.reveal())
         self.logo.setCursor(Qt.PointingHandCursor)
 
         self.mini_crest = QLabel(self.body)
@@ -278,7 +266,6 @@ class Notch(QWidget):
         self.menu.addAction("Stop desktop task", self.stop_desktop_task)
         self.menu.addAction("Revoke vision & stop (Ctrl+Alt+F12)", lambda: self.emergency_stop_and_revoke("tray_revoke"))
         self.menu.addAction("Show notch", self.restore_notch)
-        self.menu.addAction("Reset notch position", self.reset_position)
         self.tray_mic = self.menu.addAction("Microphone", self.toggle)
         self.theme = self.menu.addAction("Use Pearl notch V2")
         self.theme.setCheckable(True)
@@ -367,8 +354,7 @@ class Notch(QWidget):
 
         win_w = pw + PAD_X * 2
         win_h = ph + PAD_B
-        ox, oy = self.window_origin(win_w, win_h)
-        self.setGeometry(ox, oy, win_w, win_h)
+        self.setGeometry(area.x() + (area.width() - win_w) // 2, area.y(), win_w, win_h)
         self.body.setGeometry(PAD_X, 0, pw, ph)
 
         y = 6 + round(4 * ct)
@@ -429,137 +415,18 @@ class Notch(QWidget):
         self.entry.clearFocus()
         self.display(False)
 
-    def _load_pos(self):
-        try:
-            if not self.pos_file.exists():
-                return None
-            data = json.loads(self.pos_file.read_text(encoding="utf-8"))
-            cx, y = int(data["cx"]), int(data["y"])
-            return (cx, y)
-        except Exception:
-            return None
-
-    def _save_pos(self):
-        try:
-            if self._custom_pos is None:
-                self.pos_file.unlink(missing_ok=True)
-                return
-            self.pos_file.parent.mkdir(parents=True, exist_ok=True)
-            cx, y = self._custom_pos
-            self.pos_file.write_text(json.dumps({"cx": int(cx), "y": int(y)}), encoding="utf-8")
-        except OSError:
-            pass
-
-    def _screen_for_point(self, pt: QPoint):
-        scr = QApplication.screenAt(pt)
-        return (scr or QApplication.primaryScreen()).geometry()
-
-    def window_origin(self, win_w: int, win_h: int) -> tuple[int, int]:
-        """Compute top-left (x, y) for the notch window, respecting custom drag position & screen bounds."""
-        if self._custom_pos is None:
-            scr = QApplication.primaryScreen().geometry()
-            return scr.x() + (scr.width() - win_w) // 2, scr.y()
-        cx, y = self._custom_pos
-        scr = self._screen_for_point(QPoint(cx, y))
-        x = max(scr.x(), min(cx - win_w // 2, scr.x() + scr.width() - win_w))
-        clamped_y = max(scr.y(), min(y, scr.y() + scr.height() - win_h))
-        return x, clamped_y
-
-    def reset_position(self):
-        self._dragging = False
-        self._custom_pos = None
-        self._save_pos()
-        self.shape(self.progress)
-
-    def _schedule_chat_reveal(self):
-        if self._dragging:
-            return
-        self._reveal_timer.start(max(180, min(260, QApplication.doubleClickInterval() // 2 + 20)))
-
-    def _begin_pill_drag(self, global_pos: QPoint):
-        self._reveal_timer.stop()
-        was_expanded = self.expanded or self.progress > 0.0
-        # Snap cleanly to resting pill before dragging
-        if was_expanded:
-            self.motion.stop()
-            self.expanded = False
-            self.entry.clearFocus()
-            self.shape(0.0)
-        scr = self._screen_for_point(global_pos)
-        half_w = self.width() // 2
-        if was_expanded or not self.geometry().contains(global_pos):
-            # Center the compact pill smoothly right under the cursor when double-tapping the expanded notch
-            cur_cx = max(scr.x() + half_w, min(global_pos.x(), scr.x() + scr.width() - half_w))
-            cur_y = max(scr.y(), min(global_pos.y() - self.height() // 2, scr.y() + scr.height() - self.height()))
-            self._custom_pos = (cur_cx, cur_y)
-            self.shape(0.0)
-        else:
-            cur_cx = self.x() + half_w
-            cur_y = self.y()
-            self._custom_pos = (cur_cx, cur_y)
-        self._drag_offset = global_pos - QPoint(cur_cx, cur_y)
-        self._dragging = True
-        self.ignore_hover = True
-        self._hover_since = 0.0
-        self.grabMouse(Qt.ClosedHandCursor)
-
-    def _update_pill_drag(self, global_pos: QPoint):
-        if not self._dragging:
-            return
-        target = global_pos - self._drag_offset
-        scr = self._screen_for_point(global_pos)
-        half_w = self.width() // 2
-        cx = max(scr.x() + half_w, min(target.x(), scr.x() + scr.width() - half_w))
-        y = max(scr.y(), min(target.y(), scr.y() + scr.height() - self.height()))
-        self._custom_pos = (cx, y)
-        self.shape(0.0)
-
-    def _end_pill_drag(self):
-        if not self._dragging:
-            return
-        self._dragging = False
-        try:
-            self.releaseMouse()
-        except Exception:
-            pass
-        self.ignore_hover = True
-        self._hover_since = 0.0
-        self._save_pos()
-
-    def eventFilter(self, obj, event):
-        etype = event.type()
-        if etype == QEvent.MouseButtonDblClick and event.button() == Qt.LeftButton:
-            # Double-tap & hold anywhere on the resting pill OR expanded notch (outside entry/action buttons)
-            self._begin_pill_drag(event.globalPosition().toPoint())
-            return True
-        elif self._dragging and etype == QEvent.MouseMove:
-            self._update_pill_drag(event.globalPosition().toPoint())
-            return True
-        elif self._dragging and etype == QEvent.MouseButtonRelease and event.button() == Qt.LeftButton:
-            self._end_pill_drag()
-            return True
-        return super().eventFilter(obj, event)
-
     def check(self):
-        if self._dragging:
-            return
         pill_rect = self.body.geometry().translated(self.pos())
-        now = time.monotonic()
         if pill_rect.contains(QCursor.pos()):
             if not self.expanded and not self.ignore_hover:
-                if not self._hover_since:
-                    self._hover_since = now
-                elif now - self._hover_since >= 0.18:
-                    self._hover_since = 0.0
-                    self.display(True)
-            self.hold = max(self.hold, now + 0.45)
+                self.display(True)
+            self.hold = max(self.hold, time.monotonic() + 0.45)
         else:
-            self._hover_since = 0.0
             self.ignore_hover = False
             if (
                 self.expanded
                 and not self.thinking
-                and now > self.hold
+                and time.monotonic() > self.hold
                 and not (self.entry.hasFocus() and self.isActiveWindow())
             ):
                 self.display(False)

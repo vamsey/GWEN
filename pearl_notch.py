@@ -205,13 +205,7 @@ def layout(n, progress):
     n.reply.setGeometry(reply_x, row + 9, text_w, reply_h)
     composer = row + reply_h + 28
     h = max(CLOSED_H, round(CLOSED_H + (composer + 54 - CLOSED_H) * t))
-    win_w = w + 24
-    win_h = h + TOP + 14
-    ox, oy = n.window_origin(win_w, win_h) if hasattr(n, "window_origin") else (
-        screen.x() + (screen.width() - win_w) // 2,
-        screen.y(),
-    )
-    n.setGeometry(ox, oy, win_w, win_h)
+    n.setGeometry(screen.x() + (screen.width() - w - 24) // 2, screen.y(), w + 24, h + TOP + 14)
     b.setGeometry(12, TOP, w, h)
 
     # Header controls (balanced proportions in both resting pill and expanded notch)
