@@ -102,8 +102,10 @@ class ScreenContextTests(unittest.TestCase):
         cap.assert_not_called()
         post.assert_not_called()
 
-        # Case B: cloud vision ON, user cancels both OCR & vision review -> zero captures, zero sends
+        # Case B: known synthetic window, user declines the cloud review.
         vision.set_enabled(True)
+        self.enterContext(patch.object(vision, "_pid_for_hwnd", return_value=77))
+        self.enterContext(patch.object(vision, "_safe_bounds", return_value=(0, 0, 400, 300)))
         with patch.object(vision, "select_window", return_value=(42, "CustomCanvas", "app")), \
              patch.object(windows_agent, "inspect_window", return_value=high_unc), \
              patch.object(vision, "capture_window") as cap, \

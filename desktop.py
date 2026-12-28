@@ -139,7 +139,7 @@ class Chat(QWidget):
         self._mode_actions = {}
         for key, title in (
             ("observe", "Observe (read-only)"),
-            ("assist", "Assist (review each step)"),
+            ("assist", "Assist (guided actions)"),
             ("agent", "Agent (approved plans)"),
         ):
             act = mode_menu.addAction(title)
@@ -299,6 +299,8 @@ class Chat(QWidget):
     def select_agent_mode(self, mode):
         import autonomous_agent
         try:
+            if self.n.thinking:
+                self.n.stop_desktop_task()
             autonomous_agent.set_mode(mode)
         except (ValueError, OSError):
             QMessageBox.warning(self, "GWEN", "Could not save the execution mode.")

@@ -1,4 +1,5 @@
 """GWEN policy and UI adapter for the upstream Jarvis registry."""
+from approval import RequiredReview
 import ctypes
 import json
 import logging
@@ -164,9 +165,31 @@ def run(name,args,approve,notify,request,*,model=False):
         if name=="open_settings" and args["page"] not in windows.SETTINGS:return "Unknown Settings page."
         if name=="set_timer" and not 1<=args["seconds"]<=86400:return "Choose 1 second to 24 hours."
         if not 0<=args.get("percent",0)<=100:return "Use a percentage from 0 to 100."
-        if name not in READ:
+        if name == "take_screenshot":
+            # A manual PNG export is independent of the in-memory vision pipeline.
+            import display_manager as dm
+            import vision
+            if model:
+                return "Request a screenshot directly."
+            monitors = dm.list_monitors()
+            topology = dm.topology_fingerprint(monitors)
+            if not approve(RequiredReview("manual export", [
+                "Save a PNG of all displays, including visible windows.",
+                f"Destination: {ROOT / '.runtime' / 'screenshots'} (local only)",
+            ])):
+                return "Cancelled."
+            if not dm.is_display_enabled() or not monitors or topology != dm.topology_fingerprint():
+                return "Display capture is off or the layout changed. Nothing saved."
+            windows = vision.enumerate_windows()
+            if not windows or dm.private_windows_on_monitors(
+                    monitors, windows, vision.is_private_window, vision._window_bounds):
+                return "Cannot safely export the desktop. Nothing saved."
+        elif name not in READ:
             detail=json.dumps(args,ensure_ascii=False)
-            if not approve((f"{name.replace('_',' ')} {detail}",)):return "Cancelled."
+            lines = [f"{name.replace('_',' ')} {detail}"]
+            if name in {"read_clipboard", "copy_to_clipboard"}:
+                lines = RequiredReview("clipboard", lines)
+            if not approve(lines):return "Cancelled."
         box.context["notify"]=notify
         result=box.run(name,args)
         if name in ("open_settings","open_folder","desktop_action"):

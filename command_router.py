@@ -21,6 +21,9 @@ import tool_bridge
 import tools_gwen
 import vision
 import windows_agent
+import workflows
+import goal_engine
+import desktop_control
 from jarvis_tools import appvolume, media, router as media_router
 from task_context import Clarify
 
@@ -60,7 +63,29 @@ class Route:
     use_progress_signal: bool = True
 
 
+def allowed(route: Route) -> bool:
+    """Fail closed before synchronous shortcuts and before worker dispatch."""
+    if autonomous_agent.get_mode() != autonomous_agent.AgentMode.OBSERVE:
+        return True
+    if route.kind in {"agent_mode", "clarify", "vision", "page_read", "goal"}:
+        return True
+    if route.kind == "desktop":
+        task, planned = route.payload
+        return bool(not planned and task and task[0] in {"check", "list"})
+    if route.kind == "dev":
+        return route.payload[0] in {"inspect_project", "git_inspect"}
+    return route.kind == "tool" and bool(route.payload[0])
+
+
+OBSERVE_NOTICE = "Observe mode allows inspection only. Switch to Assist or Agent to run commands."
+
+
 def classify(text: str, targets) -> Route:
+    route = _classify(text, targets)
+    return route if allowed(route) else Route("clarify", text, OBSERVE_NOTICE)
+
+
+def _classify(text: str, targets) -> Route:
     """Classify a user request in strict priority order without side effects.
 
     Order:
@@ -86,6 +111,9 @@ def classify(text: str, targets) -> Route:
     if mode_req:
         return Route(kind="agent_mode", text=resolved, payload=mode_req)
 
+    if goal_engine.requested(resolved) and not autonomous_agent.route_autonomous(resolved):
+        return Route("goal", resolved, None, "Understanding the goal...", True)
+
     yt_first = browser_control.route_play_first_video(resolved)
     if yt_first:
         box = tool_bridge.registry()
@@ -108,6 +136,16 @@ def classify(text: str, targets) -> Route:
             cancellable=True,
         )
 
+    cmd = tools_gwen.normalize(resolved)
+    if re.fullmatch(r"(?:summari[sz]e|give me a summary of|what is on|read) (?:this |the |my )?(?:current |active )?(?:chrome )?(?:page|tab|webpage)", cmd):
+        return Route("page_read", resolved, None, "Reading Chrome locally...", True)
+    button = re.fullmatch(r"(?:click|press|invoke) (?:the )?([a-z0-9 ._-]{1,45}?) (?:button )?(?:in|on) (notepad|calculator|paint)", cmd)
+    if button:
+        return Route("button", resolved, button.groups(), "Checking controls...", True)
+    if (cmd not in _GIT_INSPECT_MAP and not _DEV_TESTS_RE.fullmatch(cmd)
+            and not _DEV_OPEN_IDE_RE.fullmatch(cmd) and not _DEV_INSPECT_RE.fullmatch(cmd)
+            and workflows.project_goal(cmd)):
+        return Route("project_flow", resolved, cmd, "Planning project checks...", True)
     if agent_tasks.requested(resolved):
         return Route(
             kind="agent",
@@ -208,12 +246,31 @@ def execute_async(
     pause=None,
 ) -> tuple[str, str]:
     """Execute a background route and return (reply_text, suggested_command)."""
+    if cancel.is_set():
+        return "Stopped.", ""
+    if not allowed(route):
+        return OBSERVE_NOTICE, ""
     kind = route.kind
+
+    try:
+        if kind == "project_flow":
+            return workflows.run_project(route.payload, cancel, pause, progress, approve), ""
+        if kind == "page_read":
+            return workflows.summarize_tab(cancel), ""
+        if kind == "button":
+            return desktop_control.invoke_named_button(*route.payload, approve, cancel), ""
+    except (workflows.WorkflowError, browser_control.BrowserError, dev_assistant.DevError,
+            desktop_control.ControlError, vision.VisionError, TimeoutError) as exc:
+        return str(exc) or "Task timed out.", ""
+
+    if kind == "goal":
+        return goal_engine.execute(route.text, cancel, pause, progress, approve, notify, targets), ""
 
     if kind == "autonomous":
         report = autonomous_agent.run_autonomous(
             route.text,
             mode=autonomous_agent.get_mode(),
+            open_in_notepad="notepad" in route.text.lower(),
             cancel=cancel,
             pause=pause,
             progress=progress,
@@ -257,12 +314,12 @@ def execute_async(
             try:
                 if arg == "diff":
                     d = github_workflow.diff_summary(project.root)
-                    return d or "No unstaged diff.", ""
+                    return dev_assistant.redact_sensitive(d or "No unstaged diff."), ""
                 st = github_workflow.inspect_repo(project.root)
                 if arg == "branch":
                     return f"Branch: {st.branch} (HEAD {st.head_sha[:10]}, upstream: {st.upstream or 'none'}, +{st.ahead}/-{st.behind})", ""
                 if arg == "log":
-                    return "\n".join(st.recent_commits) or "No commits yet.", ""
+                    return dev_assistant.redact_sensitive("\n".join(st.recent_commits) or "No commits yet."), ""
                 return (
                     f"Repo: {st.root.name} | Branch: {st.branch} ({st.head_sha[:10]})\n"
                     f"Remote: {st.remote_url or 'none'} | Staged: {len(st.staged)} | Modified: {len(st.modified)} | Untracked: {len(st.untracked)}"

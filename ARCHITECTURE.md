@@ -92,3 +92,16 @@ Chat loads its local skyline once and uses a cropped source rectangle with a con
 ## Codex checkpoint
 
 Vision uses isolated PrintWindow only. Selection prioritizes exact registered processes and rejects ambiguous matches. Recheck target and destination around capture. Online Qwen vision reads only the separately configured groq_vision DPAPI credential. It never uses a chat session key or GROQ_API_KEY. Selecting vision leaves the chat provider unchanged. Offline mode permits only explicitly selected local Ollama.
+
+## Phase 4.7 dispatch and verification
+
+The router applies an Observe allowlist before local shortcuts and again at worker dispatch. Generic tool-capable chat is excluded in Observe. Qt delivery checks run IDs. Each command owns distinct stop and pause events. RequiredReview carries the mandatory gate independently of display text. Existing label matching remains a compatibility fallback. Window OCR requires vision opt-in and a separate review. Manual all-display PNG export is a separate local command with explicit review and display permission.
+
+workflows.py resolves the saved project once, selects tools from ordered clauses and checks planner suggestions against each clause. Unknown project clauses can only propose inspection tools. The selected planner receives user text, never file contents or build output from this workflow. Repairs require explicit fix intent, a unique supported compiler diagnostic, diff approval and test readback. Failed verification triggers hash-guarded rollback.
+Benchmark exact_text_pct is a legacy JSON key for normalized text containment.
+
+## Phase 4.8 | Goal loop
+
+The command router recognizes explicit goal requests and supported mixed workflows. goal_engine compiles the full request before effects. Explicit verbs and arguments stay under local control. For ambiguous supported reads the selected planner returns tool IDs in clause order. The local worker uses an enumerated grammar. Reject missing, extra, repeated or out-of-scope proposals. Page text, project data and execution observations do not enter planner prompts.
+
+GoalRunner extends AgentRunner. Dependencies require verified step IDs. A closed window permits a single launch followed by observation. An eligible compiler failure after a fix request permits a reviewed repair with test readback and guarded rollback. A timeout never selects the failure branch. Revalidate recovery scope, mode and remaining budget. Plans have up to eight typed steps including recovery, with at most two revisions. Adapter internals and planner latency are separate from the step count. The runner's token and cost counters do not measure the external planning request. Reports distinguish saved notes from verified Notepad display.

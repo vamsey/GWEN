@@ -277,11 +277,16 @@ def _send_vk_combo(combo: str) -> None:
     _send_inputs(ups)
 
 
-def _type_unicode_text(text: str, cancel=None) -> None:
+def _type_unicode_text(text: str, cancel=None, scope=None) -> None:
     for ch in text:
         if cancel is not None and cancel.is_set():
             raise ControlError("Stopped during typing.")
+        if scope is not None and (int(ctypes.windll.user32.GetForegroundWindow() or 0) != scope.hwnd
+                                  or vision._pid_for_hwnd(scope.hwnd) != scope.pid):
+            raise ControlError("Focus changed during typing.")
         code = ord(ch)
+        if code > 0xFFFF:
+            raise ControlError("Use a UI Automation text field for supplementary Unicode.")
         down = _INPUT(type=INPUT_KEYBOARD)
         down.u.ki = _KEYBDINPUT(wVk=0, wScan=code, dwFlags=KEYEVENTF_UNICODE, time=0, dwExtraInfo=0)
         up = _INPUT(type=INPUT_KEYBOARD)
@@ -327,7 +332,7 @@ def validate_action(action: DesktopAction, scope: ActionScope) -> None:
                 raise ControlError("Drop coordinates are outside the approved window bounds.")
 
     if action.action == "type_text":
-        if not action.text or not action.text.isprintable():
+        if not action.text or not action.text.isprintable() or (not action.selector_label and not all(ord(ch) <= 0xFFFF for ch in action.text)):
             raise ControlError("Only non-empty printable text is permitted.")
         if _SHELL_HINT_RE.search(action.text):
             raise ControlError("Arbitrary shell command text is blocked.")
@@ -421,10 +426,8 @@ def execute_action(
             res = windows_agent.invoke_control(
                 scope.hwnd, action.selector_label, action.selector_role, uia_op, action.text, cancel
             )
-            if res.get("ok"):
-                return res
-            if action.x is None or action.y is None:
-                return res
+            # An invocation timeout may mean the control acted. Never repeat by coordinates.
+            return res
 
         # Coordinate/keyboard fallback requires exact foreground window & unchanged geometry.
         revalidate_scope(scope, require_foreground=True)
@@ -442,12 +445,17 @@ def execute_action(
             if math.hypot(px - action.x, py - action.y) > 25:
                 raise ControlError("User pointer movement detected. Paused safely.")
 
+            if cancel.is_set() or _point_root_hwnd(action.x, action.y) != scope.hwnd:
+                raise ControlError("Stopped or target covered. No click sent.")
             if action.action == "click":
                 _mouse_flag(MOUSEEVENTF_LEFTDOWN)
                 time.sleep(0.025)
                 _mouse_flag(MOUSEEVENTF_LEFTUP)
             elif action.action == "double_click":
                 for _ in range(2):
+                    revalidate_scope(scope)
+                    if cancel.is_set() or _point_root_hwnd(action.x, action.y) != scope.hwnd:
+                        raise ControlError("Double click interrupted.")
                     _mouse_flag(MOUSEEVENTF_LEFTDOWN)
                     time.sleep(0.02)
                     _mouse_flag(MOUSEEVENTF_LEFTUP)
@@ -486,7 +494,7 @@ def execute_action(
             return {"ok": True, "source": "win32_keyboard", "verified": False, "action": "shortcut"}
 
         if action.action == "type_text":
-            _type_unicode_text(action.text, cancel)
+            _type_unicode_text(action.text, cancel, scope)
             return {"ok": True, "source": "win32_keyboard", "verified": False, "action": "type_text"}
 
         raise ControlError(f"Unhandled action: {action.action}")
@@ -495,3 +503,35 @@ def execute_action(
     finally:
         # I4: Always release modifiers and mouse buttons on exit/error/cancel.
         release_held_inputs()
+
+
+def invoke_named_button(label, app, approve, cancel):
+    """Use a unique, enabled UIA button. Never guess a position or repeat an invoke."""
+    from approval import RequiredReview
+    hwnd, title, process = vision.select_window(app)
+    pid = vision._pid_for_hwnd(hwnd)
+    if not pid or cancel.is_set():
+        raise ControlError("No stable target window.")
+    scope = ActionScope(hwnd, pid, process, title, vision._window_bounds(hwnd),
+                        display_manager.topology_fingerprint())
+    before = windows_agent.inspect_window(hwnd, cancel)
+    matches = [c for c in before.get("controls", []) if c.get("enabled")
+               and c.get("role") == "Button" and c["label"].casefold() == label.casefold()]
+    if len(matches) != 1:
+        raise ControlError("I need exactly one visible button with that name. Nothing clicked.")
+    action = DesktopAction("click", selector_label=matches[0]["label"], selector_role="Button")
+    if label.casefold() not in {"find", "zoom in", "zoom out", "history", "help", "copy"}:
+        if not approve(RequiredReview("button effect", [describe_action(action, scope)])):
+            return "Cancelled. Nothing clicked."
+    if cancel.is_set() or vision.select_window(app) != (hwnd, title, process):
+        return "Stopped or window changed. Nothing clicked."
+    result = execute_action(action, scope, approve=approve, cancel=cancel, require_approval=False)
+    if not result.get("ok"):
+        return result.get("error") or "Button action unverified. I did not retry."
+    if cancel.is_set() or vision._pid_for_hwnd(hwnd) != pid or (hwnd, title, process) not in vision.enumerate_windows():
+        return "Button invoked. Window changed, so the outcome is unverified."
+    after = windows_agent.inspect_window(hwnd, cancel)
+    changed = after.get("ok") and any(after.get(k) != before.get(k) for k in ("controls", "text_blocks"))
+    return f"Invoked {label} in {app}. " + (
+        "The window content changed." if changed else "I couldn't verify the effect. I did not retry."
+    )

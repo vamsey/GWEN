@@ -1,6 +1,7 @@
 """Local-only Jarvis integrations. No account tokens or saved facts in model prompts."""
 import json
 import os
+from approval import RequiredReview
 import re
 import time
 import logging
@@ -244,7 +245,7 @@ def run(task,box,approve,notify,cancel,progress):
                 q=args["query"].strip().lower()
                 hits=[f["fact"] for f in mem.facts if q and q in f["fact"].lower()]
                 if not hits:return "No matching memory."
-                if not approve(["Forget "+fact for fact in hits]):return "Cancelled."
+                if not approve(RequiredReview("forget", ["Forget "+fact for fact in hits])):return "Cancelled."
             if name=="remember" and not args["fact"].strip(". "):return "What should I remember?"
             return box.run(name,args)
         if name.startswith("chrome_"):
@@ -263,7 +264,7 @@ def run(task,box,approve,notify,cancel,progress):
                     ["Close Chrome tab "+args.get("name","current")]):return "Cancelled."
             return str(box.run(name,args))[:1200]
         if name=="logout":
-            if not approve(["Remove GWEN's saved Spotify login on this PC"]):return "Cancelled."
+            if not approve(RequiredReview("disconnect", ["Remove GWEN's saved Spotify login on this PC"])):return "Cancelled."
             spotify.token_path().unlink(missing_ok=True)
             spotify.client(box.cfg)._tok=None
             return "Removed local Spotify login."

@@ -17,6 +17,7 @@ import os
 import re
 import threading
 
+from approval import RequiredReview
 import ai_settings
 from app_registry import ROOT
 import desktop_control
@@ -239,7 +240,7 @@ def requires_confirmation(steps) -> bool:
     memories, disconnecting Spotify, consequential/out-of-scope/paused-drift steps)
     still require confirmation.
     """
-    if confirm_everyday_enabled():
+    if isinstance(steps, RequiredReview) or confirm_everyday_enabled():
         return True
     if not steps:
         return False

@@ -1,5 +1,22 @@
 # GWEN development roadmap
 
+
+## Phase 4.8 | Goal execution
+- [x] Connect goal routing to typed plans, conditional execution, verified dependencies, bounded recovery and local report readback.
+- [x] Exercise offline planner to Git summary to note, and real Maven failure to reviewed fixture repair to passing JUnit and note.
+- [x] Live Chrome extension and routed local page summary to temporary note verified 6/6. See HANDOFF for tab restoration details.
+- [ ] Recheck normal Windows focus, Notepad, real voice requests and D6 before accepting this build.
+- [ ] Extend goal coverage beyond the current adapters. Legacy workflows still use their own executors.
+
+## Phase 4.7 local progress
+
+- [x] Bind critical reviews to explicit metadata, isolate command cancellation, enforce Observe at dispatch, and repair the window observation contract.
+- [x] Add active Chrome summaries, desktop button invocation, alternate docs-to-note phrasing and scoped project workflows. Verify the Java semicolon repair with offline Maven and JUnit.
+- [ ] Run live desktop and browser acceptance on the revised build, rerun D6 and synchronize main.
+- [ ] Expand supported repairs, project startup and goal planning beyond the current bounded tools. No universal desktop or code-repair claim.
+
+### Earlier milestones
+
 **Current milestone · Phase 4.6 (`S1–S6` & `M2–M4` complete; `S7` 18/18 live runs verified, awaiting user acceptance).** Phases 1, 3 (Case 4 user-waived), **4.1 (`V1–V8`, `M1–M4`)**, **4.2 (`I1–I6`)**, **4.3 (`B1–B6` + zero-vision YouTube)**, **4.4 (`A1–A6`)**, **4.5 (`D1–D7`)**, and **4.6 (`S1–S6` + 3× consecutive live verification)** are complete as of 2026-12-27. Start with [HANDOFF.md](HANDOFF.md) and [PHASE_4_CHECKLIST.md](PHASE_4_CHECKLIST.md). See [ARCHITECTURE.md](ARCHITECTURE.md) for module boundaries and [README.md](README.md) for setup.
 
 A check mark records the specific implementation or test stated. Only mark a live check complete after observing its result. Update this file when a milestone changes, commit meaningful changes to main and publish releases only on request.

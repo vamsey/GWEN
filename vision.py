@@ -15,6 +15,7 @@ import ctypes
 from ctypes import wintypes
 from dataclasses import dataclass
 import io
+from approval import RequiredReview
 import logging
 import os
 import re
@@ -528,7 +529,9 @@ def run(
         hwnd, title, process = selected
         initial_bounds = _safe_bounds(hwnd)
         initial_pid = _pid_for_hwnd(hwnd) if initial_bounds is not None else None
-        initial_topology = display_manager.topology_fingerprint() if initial_bounds is not None else ()
+        if not initial_pid or not initial_bounds:
+            raise VisionError("Window identity unavailable. No capture was taken.")
+        initial_topology = display_manager.topology_fingerprint()
         mon = display_manager.monitor_for_rect(initial_bounds) if initial_bounds is not None else None
         question = request.get("question") or "Describe what is currently shown in this window."
         scope = CaptureScope(
@@ -569,7 +572,7 @@ def run(
             f"Question: {question}",
             f"Send image to: {provider_label} ({model})",
         ]
-        if not approve(review_steps) or cancel.is_set():
+        if not approve(RequiredReview("window capture", review_steps)) or cancel.is_set():
             return "Cancelled. No screenshot was taken."
 
         progress("Capturing window...")
@@ -638,14 +641,31 @@ def inspect_structured_first(
         )
         hwnd, title, process = selected
         bounds = _safe_bounds(hwnd)
+        pid = _pid_for_hwnd(hwnd)
+        topology = display_manager.topology_fingerprint()
+        opted_in = is_enabled()
+
+        def guarded_capture(handle):
+            if (cancel.is_set() or not is_enabled() or handle != hwnd or not bounds or not pid
+                    or _pid_for_hwnd(hwnd) != pid or _safe_bounds(hwnd) != bounds
+                    or display_manager.topology_fingerprint() != topology
+                    or selected not in enumerate_windows() or is_private_window(title, process)):
+                raise VisionError("Window or settings changed. Request OCR again.")
+            return capture_window(handle)
+
+        def review_ocr(lines):
+            if not approve(RequiredReview("local OCR", lines)):
+                raise VisionError("Cancelled. No screenshot was taken.")
+            return True
+
         obs_result = screen_context.observe_window(
             hwnd,
             title,
             process,
             question,
             cancel=cancel,
-            approve_ocr=approve if not cancel.is_set() else None,
-            capture_fn=capture_window,
+            approve_ocr=review_ocr if opted_in and not cancel.is_set() else None,
+            capture_fn=guarded_capture,
             cache=cache,
             bounds=bounds,
             foreground_hwnd=int(ctypes.windll.user32.GetForegroundWindow() or 0),
@@ -660,9 +680,12 @@ def inspect_structured_first(
         return str(exc)
     except Exception as exc:
         logging.warning("Structured screen inspection failed (%s)", type(exc).__name__)
+        return "Inspection failed. No cloud request was made."
 
     # Only fall through to opt-in cloud vision when structured UIA/OCR could not resolve the request.
-    if not is_enabled():
+    if not opted_in or not is_enabled():
+        if opted_in:
+            return "Vision revoked. No cloud request was made."
         return (
             "Structured inspection couldn't resolve that window request, and Screen vision is off. "
             "Enable Screen vision (opt-in) in the chat menu (...) to ask Qwen Vision — zero screenshots were taken."
@@ -700,7 +723,7 @@ def run_display(
         selected = [m for m in monitors if m.id in wanted]
     else:
         selected = [m for m in monitors if m.primary] or [monitors[0]]
-    if not selected:
+    if not selected or (monitor_ids and len(selected) != len(wanted)):
         return "The requested display was not found."
 
     expected_topology = display_manager.topology_fingerprint(monitors)
@@ -720,10 +743,12 @@ def run_display(
         f"Question: {question}",
         f"Send image to: {provider_label} ({model})",
     ]
-    if not approve(review_steps) or cancel.is_set():
+    if not approve(RequiredReview("display capture", review_steps)) or cancel.is_set():
         return "Cancelled. No display capture was taken."
 
     try:
+        if cancel.is_set() or not display_manager.is_display_enabled() or ai_settings.vision_target() != target_info:
+            return "Display approval expired."
         progress("Capturing selected display...")
         image_bytes = display_manager.capture_displays(
             selected,
@@ -734,6 +759,9 @@ def run_display(
         )
         if cancel.is_set():
             return "Stopped before sending image."
+        if (not display_manager.is_display_enabled() or ai_settings.vision_target() != target_info
+                or expected_topology != display_manager.topology_fingerprint()):
+            return "Display approval expired before transmission."
         progress(f"Inspecting display with {provider_label}...")
         answer = ask_vision(image_bytes, question, target_info, cancel)
         return answer or f"{provider_label} returned no description."

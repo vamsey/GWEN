@@ -24,6 +24,9 @@ class VisionTests(unittest.TestCase):
         self.vision_key = "gsk_" + "v" * 30
         ai_settings.save(self.vision_key, ai_settings.VISION_KEY)
         self.stop = threading.Event()
+        # Synthetic window handles need stable identity and geometry for capture approval.
+        self.enterContext(patch.object(vision, "_pid_for_hwnd", return_value=77))
+        self.enterContext(patch.object(vision, "_safe_bounds", return_value=(0, 0, 400, 300)))
         self.approve = Mock(return_value=True)
         self.progress = Mock()
 

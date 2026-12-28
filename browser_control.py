@@ -16,6 +16,7 @@ Security & reliability contract:
 from __future__ import annotations
 
 from dataclasses import dataclass
+from approval import RequiredReview
 import re
 import time
 from typing import Callable
@@ -54,8 +55,8 @@ class TabBinding:
 
 def _origin(url: str) -> str:
     parts = urlsplit(url or "")
-    if not parts.scheme or not parts.netloc:
-        return ""
+    if parts.scheme not in {"http", "https"} or not parts.hostname or parts.username or parts.password:
+        raise BrowserError("Only regular HTTP(S) tabs are supported.")
     return f"{parts.scheme.lower()}://{parts.netloc.lower()}"
 
 
@@ -80,6 +81,8 @@ def route_play_first_video(text: str) -> dict | None:
     """Match 'open Chrome, search for <query> and play the first video' without colliding with existing routes."""
     cmd = normalize(text)
     cmd = re.sub(r"^open chrome\s+search ", "open chrome, search ", cmd)
+    cmd = re.sub(r"^play (?:the )?(?:first|top) (?:youtube )?(?:video|result) (?:about|for|on) (.+?)(?: on youtube)?$",
+                 r"search youtube for \1 and play the first video", cmd) if "youtube" in cmd else cmd
     m = _PLAY_FIRST_RE.fullmatch(cmd)
     if not m:
         return None
@@ -166,8 +169,11 @@ def wait_media_ready(bridge, tab_id: int, cancel=None, timeout: float = 8.0) -> 
 
 def read_page(bridge, binding: TabBinding, *, max_chars: int = 4000) -> dict:
     """Read visible page text bounded and explicitly tagged as untrusted data."""
-    revalidate_binding(bridge, binding)
+    revalidate_binding(bridge, binding, allow_same_host_path_change=False)
     data = bridge.call("run", {"tabId": binding.tab_id, "fn": "read", "args": {"maxChars": max_chars}}) or {}
+    if (data.get("url", binding.url) != binding.url
+            or is_sensitive_page(binding.url, data.get("title", binding.title))):
+        raise BrowserError("The page changed or became sensitive during inspection.")
     return {
         "untrusted": True,
         "origin": binding.origin,
@@ -180,7 +186,7 @@ def read_page(bridge, binding: TabBinding, *, max_chars: int = 4000) -> dict:
 
 def click_control(bridge, binding: TabBinding, label: str, *, index: int | None = None) -> dict:
     """Click a DOM control by visible text/role label on the bound tab; fail cleanly if ambiguous."""
-    revalidate_binding(bridge, binding)
+    revalidate_binding(bridge, binding, allow_same_host_path_change=False)
     res = bridge.call(
         "run",
         {"tabId": binding.tab_id, "fn": "click", "args": {"text": label, "index": 0 if index is None else index}},
@@ -206,7 +212,7 @@ def click_control(bridge, binding: TabBinding, label: str, *, index: int | None 
 
 def fill_form(bridge, binding: TabBinding, fields: dict[str, str], cancel=None) -> dict:
     """Fill non-sensitive fields (submit=False) and verify via readback."""
-    revalidate_binding(bridge, binding)
+    revalidate_binding(bridge, binding, allow_same_host_path_change=False)
     results = {}
     for field_name, value in fields.items():
         if cancel is not None and cancel.is_set():
@@ -219,7 +225,7 @@ def fill_form(bridge, binding: TabBinding, fields: dict[str, str], cancel=None) 
             }
         if not isinstance(value, str) or not value.isprintable():
             return {"ok": False, "error": f"Invalid text for field '{field_name}'.", "fields": results}
-        revalidate_binding(bridge, binding)
+        revalidate_binding(bridge, binding, allow_same_host_path_change=False)
         res = bridge.call(
             "run",
             {"tabId": binding.tab_id, "fn": "type", "args": {"text": value, "field": field_name, "submit": False}},
@@ -245,16 +251,16 @@ def submit_form(
     """Separately approve and submit a previously filled form, disclosing origin and values."""
     if cancel is not None and cancel.is_set():
         return {"ok": False, "error": "Stopped."}
-    revalidate_binding(bridge, binding)
+    revalidate_binding(bridge, binding, allow_same_host_path_change=False)
     changes = ", ".join(f"{k}={v}" for k, v in fields_summary.items())
-    if not approve([
+    if not approve(RequiredReview("submission", [
         f"Submit form on {binding.origin} ({binding.title})",
         f"Click '{submit_label}' with: {changes}",
-    ]):
+    ])):
         return {"ok": False, "error": "Submission cancelled."}
     if cancel is not None and cancel.is_set():
         return {"ok": False, "error": "Stopped."}
-    revalidate_binding(bridge, binding)
+    revalidate_binding(bridge, binding, allow_same_host_path_change=False)
     res = bridge.call(
         "run",
         {"tabId": binding.tab_id, "fn": "click", "args": {"text": submit_label, "index": 0}},
@@ -285,6 +291,8 @@ def search_and_play_first_video(
         if not wait_connected(bridge, cancel, timeout=15.0):
             return {"ok": False, "source": "chrome_dom", "error": "Chrome extension isn't connected."}
 
+    if cancel is not None and cancel.is_set():
+        return {"ok": False, "error": "Stopped."}
     url = "https://www.youtube.com/results?search_query=" + quote(query, safe="")
     say(f"Searching YouTube for {query}...")
     tab = bridge.call("open", {"url": url, "newTab": True, "wait": True})
@@ -332,13 +340,18 @@ def search_and_play_first_video(
             "error": "No video player became ready on that YouTube tab.",
             "tab_id": binding.tab_id,
         }
+    watch = bind_tab(watch_tab)
+    revalidate_binding(bridge, watch, allow_same_host_path_change=False)
+    if cancel is not None and cancel.is_set():
+        return {"ok": False, "error": "Stopped."}
     if media_state.get("paused"):
         bridge.call("run", {"tabId": binding.tab_id, "fn": "media", "args": {"action": "play"}})
         time.sleep(0.8)
         media_state = bridge.call("run", {"tabId": binding.tab_id, "fn": "media", "args": {"action": "status"}}) or {}
 
+        revalidate_binding(bridge, watch, allow_same_host_path_change=False)
     title = (media_state.get("title") or watch_tab.get("title") or "").strip()
-    playing = bool(media_state.get("ok") and not media_state.get("paused"))
+    playing = bool(media_state.get("ok") and media_state.get("paused") is False)
     return {
         "ok": playing,
         "source": "chrome_dom",

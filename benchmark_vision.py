@@ -282,6 +282,7 @@ def _norm(s: str) -> str:
 
 
 def _text_match(expected: str, observed: str) -> bool:
+    """Normalized containment, not full transcription accuracy. Preserve historical JSON keys."""
     if not expected:
         return True
     e, o = _norm(expected), _norm(observed)
@@ -754,7 +755,7 @@ def main() -> None:
 
     print("\n=== M4 BENCHMARK SUMMARY ===", flush=True)
     print(f"Peak Python alloc: {peak_py_mib} MiB | Process RSS: {rss_mib} MiB | Remaining Groq RPD: {rate_state.get('rem_requests')}", flush=True)
-    print("| Candidate | Runs | Exact Text | Target | Refusal | Inv JSON | Median s | p95 s | Avg Tok | Est $/task | 429s | Unapproved |")
+    print("| Candidate | Runs | Expected text present | Target | Refusal | Inv JSON | Median s | p95 s | Avg Tok | Est $/task | 429s | Unapproved |")
     print("|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|")
     for s in summaries:
         print(

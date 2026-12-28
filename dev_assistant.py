@@ -16,6 +16,7 @@ import glob
 import hashlib
 import os
 from pathlib import Path
+from approval import RequiredReview
 import re
 import shutil
 import socket
@@ -507,7 +508,7 @@ def run_build(
         raw += "\n[GWEN] Build cancelled."
     elif timed_out:
         raw += f"\n[GWEN] Build timed out after {timeout:.0f}s."
-    exit_code = -1 if (cancelled or timed_out) else int(proc.returncode or 0)
+    exit_code = -1 if (cancelled or timed_out) else int(proc.returncode if proc.returncode is not None else -1)
     redacted = redact_sensitive(raw)
     diag = analyze_diagnostics(redacted)
     return BuildResult(
@@ -545,7 +546,7 @@ def _sha256(text: str) -> str:
 def preview_patch(project: ProjectInfo, patch: FilePatch) -> PatchPreview:
     """Validate unique replacement inside project root and build a unified diff preview."""
     target = _resolve_patch_path(project, patch.relative_path)
-    original = target.read_text(encoding="utf-8")
+    original = target.read_bytes().decode("utf-8")
     if not patch.old_text:
         raise DevError("Patch old_text must not be empty.")
     count = original.count(patch.old_text)
@@ -578,29 +579,32 @@ def apply_patch(
     """Preview, obtain approval, atomically apply a minimal patch, and return a rollback record."""
     preview = preview_patch(project, patch)
     target = _resolve_patch_path(project, patch.relative_path)
-    original = target.read_text(encoding="utf-8")
+    original = target.read_bytes().decode("utf-8")
+    if _sha256(original) != preview.original_sha256:
+        raise DevError("File changed during preview.")
     prompt = [
         f"Patch file: {patch.relative_path} ({patch.reason})",
-        preview.diff[:1200],
+        redact_sensitive(preview.diff),
     ]
     if preview.is_build_file:
         prompt.insert(0, "WARNING: This modifies a build/dependency configuration file.")
     if cancel is not None and cancel.is_set():
         raise DevError("Stopped before applying patch.")
-    if not approve(prompt):
+    if not approve(RequiredReview("project edit", prompt)):
         raise DevError("Patch cancelled by user.")
     if cancel is not None and cancel.is_set():
         raise DevError("Stopped before applying patch.")
 
     # Revalidate original hash so concurrent user edits are never overwritten.
-    current = target.read_text(encoding="utf-8")
+    current = target.read_bytes().decode("utf-8")
     if _sha256(current) != preview.original_sha256:
         raise DevError("File changed before apply; patch aborted to preserve your edits.")
     updated = current.replace(patch.old_text, patch.new_text, 1)
     tmp = target.with_suffix(target.suffix + ".gwen_tmp")
-    tmp.write_text(updated, encoding="utf-8")
+    with tmp.open("xb") as out:
+        out.write(updated.encode("utf-8"))
     tmp.replace(target)
-    readback = target.read_text(encoding="utf-8")
+    readback = target.read_bytes().decode("utf-8")
     if readback != updated:
         raise DevError("Patch readback mismatch.")
     return PatchRecord(
@@ -614,7 +618,7 @@ def apply_patch(
 def rollback_patch(project: ProjectInfo, record: PatchRecord, *, force: bool = False) -> dict:
     """Restore the pre-patch file content if no concurrent edits conflict."""
     target = _resolve_patch_path(project, record.relative_path)
-    current = target.read_text(encoding="utf-8")
+    current = target.read_bytes().decode("utf-8")
     if not force and _sha256(current) != record.patched_sha256:
         return {
             "ok": False,
@@ -622,9 +626,10 @@ def rollback_patch(project: ProjectInfo, record: PatchRecord, *, force: bool = F
             "error": f"{record.relative_path} was modified after patching; rollback refused to preserve edits.",
         }
     tmp = target.with_suffix(target.suffix + ".gwen_rb")
-    tmp.write_text(record.backup_content, encoding="utf-8")
+    with tmp.open("xb") as out:
+        out.write(record.backup_content.encode("utf-8"))
     tmp.replace(target)
-    ok = _sha256(target.read_text(encoding="utf-8")) == record.original_sha256
+    ok = _sha256(target.read_bytes().decode("utf-8")) == record.original_sha256
     return {"ok": ok, "path": record.relative_path, "restored": ok}
 
 
@@ -788,3 +793,55 @@ class ManagedService:
         self.port = 0
         self.url = ""
         return {"ok": True, "stopped": True, "pid": pid}
+
+
+def repair_compiler_error(project, build, approve, cancel, progress):
+    """Compatibility entry point for the original project workflow."""
+    return verified_repair(project, build, approve, cancel, progress)[1]
+
+
+def verified_repair(project, build, approve, cancel, progress, *, timeout=60):
+    """Return explicit verification evidence alongside the user-facing outcome."""
+    errors = build.diagnostics.compiler_errors
+    refusal = (False, "No unambiguous supported repair. No files changed.")
+    if build.ok or len(errors) != 1 or cancel.is_set():
+        return refusal
+    match = re.search(
+        r"(?:^|[/\\])(src[/\\](?:main|test)[/\\]java[/\\][\w./\\-]+\.java):"
+        r"(?:\[(\d+),\d+\]|(\d+): error:)\s*';' expected\s*$", errors[0])
+    if not match:
+        return refusal
+    relative = match[1].replace("\\", "/")
+    if ".." in Path(relative).parts:
+        return refusal
+    target = _resolve_patch_path(project, relative)
+    if target != project.root.resolve() / relative or target.stat().st_size > 512_000:
+        return refusal
+    source = target.read_bytes().decode("utf-8")
+    lines = source.splitlines(keepends=True)
+    number = int(match[2] or match[3])
+    if not 1 <= number <= len(lines):
+        return refusal
+    old = lines[number - 1]
+    code = old.rstrip()
+    if (not code or code.endswith((";", "{", "}", ":", ",")) or "//" in code
+            or "/*" in code or source.count(old) != 1 or redact_sensitive(old) != old):
+        return refusal
+    change = FilePatch(relative, old, code + ";" + old[len(code):],
+                       f"Missing semicolon on line {number}. Retest and roll back if not green.")
+    record = apply_patch(project, change, approve, cancel)
+    passed = False
+    try:
+        if not cancel.is_set():
+            progress("Verifying the repair with the full test suite...")
+            check = run_build(project, "test", approve, cancel, timeout=timeout)
+            passed = check.ok and not cancel.is_set() and _sha256(target.read_bytes().decode("utf-8")) == record.patched_sha256
+    except (DevError, OSError):
+        passed = False
+    finally:
+        if not passed:
+            restored = rollback_patch(project, record)
+    if passed:
+        return True, f"Added a semicolon in {relative} at line {number}. Full test suite passed."
+    return False, ("Verification failed. Original file restored." if restored.get("ok")
+            else "Verification failed. File changed concurrently. Review the file manually.")

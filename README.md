@@ -220,3 +220,27 @@ With a saved project folder, try *"inspect my coding project"*, *"open my coding
 ### Safety controls & emergency revoke (Phase 4.6)
 
 Screen vision and full-display capture remain **off by default**. Whenever enabled, the chat status bar displays the exact scope and destination model. Everyday tasks (`close spotify`, `open notepad and chrome`, window actions, timers, volume, routines, compound plans, and IDE/project commands) execute immediately by default without confirmation dialogs; turn on **Confirm everyday actions** in the chat **…** menu if you want popups back. Confirmation remains on for high-stakes privacy/external-write operations (screen vision/OCR capture, form submissions, `git push`, build/dependency edits, forgetting memories, disconnecting Spotify, and consequential/out-of-scope steps). Press **`Ctrl+Alt+F12`** anywhere (or **`Ctrl+Shift+X`** inside GWEN, or **Revoke vision & stop** in the tray / chat menu) to immediately disable all capture flags, clear the observation cache, stop active tasks, discard late replies, and release held inputs. Capture opt-in also expires automatically on Windows sleep, lock, disconnect, or logoff, and log filtering strips image payloads, base64 blobs, and credentials before anything hits disk.
+
+## Trying the Phase 4.7 local changes
+
+Quit GWEN from the tray before relaunching. Try these commands in Assist or Agent mode.
+
+- “Summarize this Chrome tab” summarizes selected text or visible page text locally. It needs one active tab and the Chrome bridge.
+- “Summarize Spring Boot docs and save to Notepad” creates a new note.
+- “Click the Find button in Notepad” needs a unique visible UI Automation button. No coordinate guessing.
+- “Open my project in IntelliJ then run tests” uses the saved project. Only use build commands on projects you trust.
+- “Fix my Spring Boot error” runs tests. The automatic repair currently handles a single unambiguous missing Java semicolon. GWEN shows the diff before editing and reruns tests after approval.
+
+Observe allows inspection commands only. Screen OCR requires vision opt-in. Explicit all-display screenshot exports require the display setting and review. Clipboard access also requires review.
+
+## Working toward a goal
+
+After restarting from the tray, try these examples with the selected apps and project.
+
+- Make sure Notepad is open and focus it.
+- Make sure Chrome is open then summarize this tab and save it to a file.
+- Show recent Git activity then save the report.
+- Run Maven tests and if they fail open IntelliJ.
+- Fix my Spring Boot error and save the report.
+
+The last example handles a supported missing Java semicolon and asks before editing. New reports are local text files under .runtime/notes. GWEN returns the path and checks file contents. Use the goal prefix to request the goal runner explicitly. Unsupported goals can stop before any action. Existing direct commands and specialist workflows remain available.

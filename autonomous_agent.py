@@ -25,6 +25,7 @@ from enum import Enum
 import logging
 import os
 from pathlib import Path
+from approval import RequiredReview
 import re
 import threading
 import time
@@ -52,6 +53,12 @@ _RISK_ORDER = {"read": 0, "mutate": 1, "consequential": 2}
 # Minimum required risk level per allowed step kind (cannot be downgraded by callers or models).
 ALLOWED_STEP_KINDS: dict[str, str] = {
     # Read-only
+    "project_read": "read",
+    "project_test": "mutate",
+    "project_repair": "mutate",
+    "ensure_app": "mutate",
+    "youtube_search": "mutate",
+    "window_read": "read",
     "observe_window": "read",
     "observe_page": "read",
     "check_app": "read",
@@ -175,7 +182,11 @@ def route_mode_command(text: str) -> dict | None:
 def route_autonomous(text: str) -> dict | None:
     """Match autonomous cross-app documentation research-and-note goals."""
     cmd = normalize(text)
-    m = _DOCS_NOTE_RE.match(cmd)
+    short = re.fullmatch(
+        r"(?:summari[sz]e|make notes (?:on|from)|take notes (?:on|from)) (?:the )?(.+?) "
+        r"(?:docs|documentation)(?: and)? (?:save|write|put|copy)(?: (?:it|them|the notes|the summary))? "
+        r"(?:in|into|to) (?:a )?(?:new )?(?:notepad|note|file|document)", cmd)
+    m = short or _DOCS_NOTE_RE.match(cmd)
     if not m:
         return None
     topic = m[1].strip(" ,.")
@@ -445,6 +456,8 @@ def validate_plan(plan: AgentPlan, mode: AgentMode) -> list[str]:
     for step in plan.steps:
         if step.id in seen_ids:
             raise PlanValidationError(f"Duplicate step id: {step.id}")
+        if not set(step.preconditions).issubset(seen_ids):
+            raise PlanValidationError("Unknown or forward dependency.")
         seen_ids.add(step.id)
         validate_step(step, mode)
         if step.risk == "consequential":
@@ -692,7 +705,7 @@ class AgentRunner:
         self.box = box
         self._bridge = bridge
         self.cancel = cancel or threading.Event()
-        self.pause = pause
+        self.pause = pause if pause is not None else threading.Event()
         self.approve = approve or (lambda _items: False)
         self.progress = progress or (lambda _msg: None)
         self.on_state = on_state
@@ -708,10 +721,10 @@ class AgentRunner:
     def _get_bridge(self):
         if self._bridge is not None:
             return self._bridge
-        from jarvis import chrome_bridge
         box = self._get_box()
         if not box:
             raise browser_control.BrowserError("Tool registry unavailable.")
+        from jarvis import chrome_bridge
         return chrome_bridge.get(box.cfg)
 
     def _emit_progress(
@@ -776,18 +789,18 @@ class AgentRunner:
             if not hwnd:
                 return {"ok": False, "verified": False, "source": "ufo_uia", "detail": "No window handle bound."}
             cache = getattr(self.targets, "observations", None)
-            obs = screen_context.observe_window(hwnd, title, proc, cache=cache, cancel=self.cancel)
+            if not proc or vision.is_private_window(title, proc) or (hwnd, title, proc) not in vision.enumerate_windows():
+                return {"ok": False, "verified": False, "detail": "Window changed or private."}
+            obs = screen_context.observe_window(
+                hwnd, title, proc, payload.get("question") or "Describe this window.",
+                cache=cache, cancel=self.cancel,
+            )
+            ok = bool(obs.get("resolved") and not self.cancel.is_set())
             key = payload.get("artifact_key")
-            if key and obs.get("ok"):
-                run_ctx["artifacts"][key] = obs
-            return {
-                "ok": bool(obs.get("ok")),
-                "verified": bool(obs.get("ok")),
-                "source": obs.get("source", "ufo_uia"),
-                "detail": f"Observed {len(obs.get('controls', []))} controls (uncertainty={obs.get('uncertainty', 'unknown')})."
-                if obs.get("ok")
-                else obs.get("error", "Could not observe window."),
-            }
+            if key and ok:
+                run_ctx["artifacts"][key] = obs["answer"]
+            return {"ok": ok, "verified": ok, "source": obs.get("source", "ufo_uia"),
+                    "detail": obs.get("answer") or "Could not observe window."}
 
         if kind == "desktop_action":
             action: desktop_control.DesktopAction = payload["action"]
@@ -913,7 +926,7 @@ class AgentRunner:
                 binding,
                 payload["submit_label"],
                 payload.get("fields_summary", {}),
-                approve=lambda _items: True,  # Runner already obtained fresh consequential approval.
+                approve=self.approve,
                 cancel=self.cancel,
             )
             return {
@@ -960,6 +973,8 @@ class AgentRunner:
             target_path = Path(str(payload["path"]))
             if target_path.exists():
                 return {"ok": False, "verified": False, "source": "fs", "detail": "Refused to overwrite existing file."}
+            if self.cancel.is_set():
+                return {"ok": False, "verified": False, "detail": "Stopped before writing."}
             target_path.parent.mkdir(parents=True, exist_ok=True)
             with open(target_path, "x", encoding="utf-8") as fh:
                 fh.write(full_text)
@@ -969,7 +984,22 @@ class AgentRunner:
                 run_ctx["artifacts"]["document_path"] = str(target_path)
                 if payload.get("open_in_notepad"):
                     import subprocess
-                    subprocess.Popen(["notepad.exe", str(target_path)])
+                    visible = False
+                    try:
+                        if not self.cancel.is_set():
+                            subprocess.Popen(["notepad.exe", str(target_path)])
+                            for _ in range(20):
+                                if self.cancel.wait(.15):
+                                    break
+                                if any(proc.casefold() == "notepad" and target_path.stem.casefold() in title.casefold()
+                                       for _, title, proc in vision.enumerate_windows()):
+                                    visible = True
+                                    break
+                    except OSError:
+                        pass
+                    if not visible:
+                        return {"ok": True, "verified": False, "source": "fs_readback",
+                                "detail": f"Verified file {target_path.name}. Notepad display unconfirmed."}
             return {
                 "ok": ok,
                 "verified": ok,
@@ -1009,9 +1039,9 @@ class AgentRunner:
         run_ctx: dict[str, Any],
     ) -> tuple[list[TypedStep], str] | None:
         """Bounded local recovery (never retries blind clicks or bypasses denials/sensitive pages)."""
-        if res.get("sensitive"):
+        if self.mode == AgentMode.OBSERVE or res.get("sensitive") or res.get("denied"):
             return None
-        if failed.kind in ("focus_app", "observe_window"):
+        if failed.kind == "focus_app" and str(res.get("detail", "")).startswith("I don\x27t see"):
             app = failed.payload.get("app") or failed.target_app
             obs = windows_agent.execute(("check", app), self.cancel)
             if obs.startswith("I don't see") and app in windows_agent.APPS:
@@ -1027,7 +1057,7 @@ class AgentRunner:
                     idempotent=True,
                 )
                 return [repair, failed], f"{app} appears closed. Open it and retry '{failed.label}'?"
-        if res.get("origin_changed") and failed.target_origin and failed.kind in ("observe_page", "browser_click"):
+        if res.get("origin_changed") and failed.target_origin and failed.kind == "observe_page":
             reopen_url = run_ctx["expected_urls"].get(failed.payload.get("tab_key", "default"))
             if reopen_url and not browser_control.is_sensitive_page(reopen_url):
                 repair = TypedStep(
@@ -1106,6 +1136,8 @@ class AgentRunner:
         report.artifacts = run_ctx["artifacts"]
 
         completed_ids: set[str] = set()
+        confirmed: set[str] = set()
+        attempts: dict[str, int] = {}
         remaining: list[TypedStep] = list(plan.steps)
         step_index = 0
         total_steps = len(remaining)
@@ -1141,7 +1173,7 @@ class AgentRunner:
                     drifts = _revalidate_resume_scope(run_ctx, self._get_bridge)
                     if drifts:
                         drift_msg = "State changed while paused: " + " ".join(drifts)
-                        if not self.approve([drift_msg, "Continue with the remaining steps?"]):
+                        if not self.approve(RequiredReview("resume", [drift_msg, "Continue with the remaining steps?"])):
                             report.status = RunStatus.STOPPED
                             report.stop_reason = drift_msg + " Resume declined."
                             break
@@ -1156,6 +1188,11 @@ class AgentRunner:
                 if step.id in completed_ids:
                     # Never repeat an already-completed side effect.
                     continue
+                if not set(step.preconditions).issubset(confirmed):
+                    remaining.insert(0, step)
+                    report.status = RunStatus.PARTIAL
+                    report.stop_reason = "Prerequisite not verified. Dependent actions stopped."
+                    break
                 step_index += 1
 
                 # Per-step scope & approval gates
@@ -1164,6 +1201,9 @@ class AgentRunner:
                     self.mode == AgentMode.ASSIST
                     or (self.mode == AgentMode.AGENT and (step.risk == "consequential" or not in_scope))
                 )
+                # The built-in submitter shows the exact bound origin and field values.
+                if step.kind == "browser_submit" and in_scope and self._step_executor is None:
+                    need_fresh_approval = False
                 if need_fresh_approval:
                     prefix = "OUT-OF-SCOPE " if not in_scope else ""
                     self._emit_progress(
@@ -1172,6 +1212,8 @@ class AgentRunner:
                     prompt = [describe_step(step, prefix=prefix)]
                     if not in_scope:
                         prompt.insert(0, scope_err)
+                    if not in_scope or step.risk == "consequential":
+                        prompt = RequiredReview("scope or consequential action", prompt)
                     if self.cancel.is_set() or not self.approve(prompt):
                         report.skipped.append(
                             StepOutcome(step.id, step.label, step.kind, "skipped", "Step denied by user.")
@@ -1193,7 +1235,12 @@ class AgentRunner:
                 )
 
                 # Execute once (never blindly retry mutating clicks/actions).
+                if time.monotonic() - start >= self.budget.max_seconds or self.pause.is_set():
+                    remaining.insert(0, step)
+                    step_index -= 1
+                    continue
                 usage.steps_run += 1
+                attempts[step.id] = attempts.get(step.id, 0) + 1
                 try:
                     res = execute(step, run_ctx)
                 except browser_control.BrowserError as exc:
@@ -1220,7 +1267,7 @@ class AgentRunner:
                 usage.elapsed_seconds = time.monotonic() - start
 
                 ok = bool(res.get("ok"))
-                verified = bool(res.get("verified", ok))
+                verified = bool(res.get("verified", False))
                 detail = str(res.get("detail") or res.get("error") or "")
                 source = str(res.get("source") or "")
 
@@ -1243,6 +1290,7 @@ class AgentRunner:
 
                 if ok and verified:
                     completed_ids.add(step.id)
+                    confirmed.add(step.id)
                     usage.consecutive_failures = 0
                     report.completed.append(
                         StepOutcome(step.id, step.label, step.kind, "completed", detail, source, True)
@@ -1263,14 +1311,31 @@ class AgentRunner:
                 usage.consecutive_failures += 1
                 if (
                     not self.cancel.is_set()
-                    and usage.revisions_used < self.budget.max_revisions
+                    and usage.revisions_used < min(MAX_REVISIONS, self.budget.max_revisions)
+                    and attempts[step.id] <= self.budget.max_retries_per_step
                     and not usage.exceeded_reason(self.budget)
                     and not res.get("sensitive")
                 ):
                     proposal = self._propose_recovery(step, res, run_ctx)
                     if proposal is not None:
                         rev_steps, reason = proposal
-                        if self.approve([reason] + [describe_step(s) for s in rev_steps]):
+                        # Revisions must fit the original run and never displace pending work.
+                        try:
+                            if usage.steps_run + len(rev_steps) + len(remaining) > min(MAX_STEPS, self.budget.max_steps):
+                                raise PlanValidationError("Recovery would exceed the action budget.")
+                            for candidate in rev_steps:
+                                validate_step(candidate, self.mode)
+                                if candidate.id in completed_ids or not _in_plan_scope(candidate, plan)[0]:
+                                    raise PlanValidationError("Recovery exceeded the original scope.")
+                        except PlanValidationError as exc:
+                            report.status = RunStatus.PARTIAL if report.completed else RunStatus.FAIL
+                            report.stop_reason = str(exc)
+                            report.failed.append(StepOutcome(step.id, step.label, step.kind, "failed", detail, source, False))
+                            break
+                        review = [reason] + [describe_step(s) for s in rev_steps]
+                        if res.get("origin_changed"):
+                            review = RequiredReview("navigation drift", review)
+                        if not self.cancel.is_set() and self.approve(review):
                             usage.revisions_used += 1
                             report.revisions_used = usage.revisions_used
                             usage.consecutive_failures = 0

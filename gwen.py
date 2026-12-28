@@ -57,10 +57,10 @@ class Notch(QWidget):
     ui_state_changed = Signal(str)
     review_requested = Signal(object, object)
     timer_notice = Signal(str)
-    task_progress = Signal(str)
-    fragment = Signal(str)
+    task_progress = Signal(int, str)
+    fragment = Signal(int, str)
     heard = Signal(object)
-    answered = Signal(str, str, bool)
+    answered = Signal(int, str, str, bool)
 
     def __init__(self, audio=True):
         super().__init__(None, Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint)
@@ -181,12 +181,12 @@ class Notch(QWidget):
         self.chat_only = False
 
         self.review_requested.connect(self.review)
-        self.task_progress.connect(self.show_progress)
-        self.answered.connect(self.finish)
+        self.task_progress.connect(self._progress_if_current)
+        self.answered.connect(self._finish_if_current)
         self.status.connect(self.update_mic)
         self.ui_state_changed.connect(self.body.set_state)
         self.heard.connect(self.voice)
-        self.fragment.connect(self.stream_reply)
+        self.fragment.connect(self._stream_if_current)
         self.timer_notice.connect(lambda text: self.tray.showMessage("GWEN", text))
 
         self.chat = Chat(self)
@@ -534,6 +534,18 @@ class Notch(QWidget):
             self.reply.setText("Say Hey Gwen to start again.")
             self.shape(self.progress)
 
+    def _progress_if_current(self, token, text):
+        if self._run_tracker.is_current(token):
+            self.show_progress(text)
+
+    def _stream_if_current(self, token, text):
+        if self._run_tracker.is_current(token):
+            self.stream_reply(text)
+
+    def _finish_if_current(self, token, message, action, spoken):
+        if self._run_tracker.is_current(token):
+            self.finish(message, action, spoken)
+
     def stream_reply(self, fragment):
         self.chat.stream(fragment)
         if not self.chat_only:
@@ -552,7 +564,7 @@ class Notch(QWidget):
                 self.shape(self.progress)
 
     def review(self, steps, result):
-        if self.desktop_stop.is_set():
+        if result.get("stop", self.desktop_stop) is not self.desktop_stop or self.desktop_stop.is_set():
             result["done"].set()
             return
         parent = self.chat if self.chat_only else self
@@ -567,18 +579,19 @@ class Notch(QWidget):
         result["done"].set()
         dialog.deleteLater()
 
-    def approve_plan(self, steps):
+    def approve_plan(self, steps, stop=None):
         import safety_guard
-        if self.desktop_stop.is_set():
+        stop = stop or self.desktop_stop
+        if stop is not self.desktop_stop or stop.is_set():
             return False
         if not safety_guard.requires_confirmation(steps):
             return True
-        answer = {"done": threading.Event(), "approved": False}
+        answer = {"stop": stop, "done": threading.Event(), "approved": False}
         self.review_requested.emit(steps, answer)
         while not answer["done"].wait(0.1):
-            if self.desktop_stop.is_set():
+            if stop is not self.desktop_stop or stop.is_set():
                 return False
-        return answer["approved"] and not self.desktop_stop.is_set()
+        return answer["approved"] and not stop.is_set()
 
     def run_command(self, text, spoken, *, chat_only=False):
         if self.thinking:
@@ -603,8 +616,9 @@ class Notch(QWidget):
             self.transcript.setToolTip(text)
             self.shape(self.progress)
 
-        self.desktop_stop.clear()
-        self.agent_pause.clear()
+        self.desktop_stop.set()
+        stop = self.desktop_stop = threading.Event()
+        pause = self.agent_pause = threading.Event()
         targets = self.brain.targets
         route = command_router.classify(text, targets)
 
@@ -631,7 +645,7 @@ class Notch(QWidget):
                 os.startfile("calc.exe")
             except OSError:
                 pass
-            QTimer.singleShot(1250, lambda: self.verify_calc(spoken))
+            QTimer.singleShot(1250, lambda: not stop.is_set() and self.verify_calc(spoken))
             return
 
         if route.kind == "clarify":
@@ -675,19 +689,18 @@ class Notch(QWidget):
         self._active_run_id = run_id
 
         def worker():
-            reply, action = command_router.execute_async(
-                route,
-                brain=self.brain,
-                targets=targets,
-                cancel=self.desktop_stop,
-                pause=self.agent_pause,
-                progress=lambda msg: self._run_tracker.is_current(run_id) and self.task_progress.emit(msg),
-                approve=self.approve_plan,
-                notify=self.timer_notice.emit,
-                on_fragment=lambda frag: self._run_tracker.is_current(run_id) and self.fragment.emit(frag),
-            )
-            if self._run_tracker.is_current(run_id):
-                self.answered.emit(reply, action, spoken)
+            try:
+                reply, action = command_router.execute_async(
+                    route, brain=self.brain, targets=targets, cancel=stop, pause=pause,
+                    progress=lambda msg: self.task_progress.emit(run_id, msg),
+                    approve=lambda steps: self.approve_plan(steps, stop),
+                    notify=self.timer_notice.emit,
+                    on_fragment=lambda frag: self.fragment.emit(run_id, frag),
+                )
+            except Exception as exc:
+                reply, action = f"Task interrupted ({type(exc).__name__}). Check the result before retrying.", ""
+            if not stop.is_set():
+                self.answered.emit(run_id, reply, action, spoken)
 
         threading.Thread(target=worker, daemon=True).start()
 

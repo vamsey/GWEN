@@ -124,6 +124,7 @@ class BrowserControlTests(unittest.TestCase):
             {"clicked": "spring boot tutorial", "count": 1},  # click
             [watch_tab],                                      # wait_tab_url
             {"ok": True, "paused": False, "title": "Spring Boot Tutorial"},  # media status
+            [watch_tab],  # same URL after the media readback
         ]
         box = Mock()
         box.cfg = {}

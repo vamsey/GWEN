@@ -1,0 +1,178 @@
+"""Bounded project and browser workflows. Never use model output as a command."""
+from __future__ import annotations
+
+import re
+import time
+
+import agent_tasks
+import autonomous_agent as aa
+import browser_control as browser
+import dev_assistant as dev
+import github_workflow as git
+import planner
+import tool_bridge
+
+
+class WorkflowError(ValueError):
+    pass
+
+
+# Only the user's own request supplies scope. No project or page contents go to the planner.
+EVIDENCE = {
+    "project": r"\b(?:project|codebase|workspace|spring boot|repo)\b",
+    "branch": r"\bbranch\b",
+    "status": r"\b(?:status|dirty|untracked|working tree|working directory)\b",
+    "diff": r"\b(?:diff|changes|changed|modified|edits)\b",
+    "log": r"\b(?:history|log|commits?)\b",
+    "tests": r"\b(?:run|execute|launch|start|rerun)\b.*\btests?\b",
+    "diagnose": r"\b(?:debug|diagnose|troubleshoot|failing|fails|broken|fix|failure)\b",
+    "vscode": r"\b(?:open|launch|start)\b.*\bvs ?code\b",
+    "intellij": r"\b(?:open|launch|start)\b.*\bintellij\b",
+}
+READ_ONLY = {"project", "branch", "status", "diff", "log"}
+UNSUPPORTED = re.compile(
+    r"\b(?:never|not|don't|dont|without|except|avoid|skip|push|delete|remove|reset|"
+    r"install|deploy|publish|upload|password|token|secret|credentials|rebase|merge|"
+    r"submit|send|shell|terminal|powershell|cmd|browser|chrome|localhost)\b|[;&|]"
+)
+
+
+def project_goal(cmd):
+    if not re.search(r"\b(?:git|repo|repository|project|codebase|workspace|spring boot|maven|gradle)\b", cmd):
+        return False
+    return bool(re.match(
+        r"^(?:diagnose|debug|troubleshoot|fix|why (?:is|does)|run (?:the |my )?(?:project |unit )?tests|"
+        r"inspect|check|show|report|give me|tell me|review|open|launch|what(?:'s| is| has))\b", cmd
+    ) and (any(re.search(pattern, cmd) for key, pattern in EVIDENCE.items() if key != "project")
+           or re.search(r"\b(?:git|repo|repository)\b", cmd)))
+
+
+def project_plan(cmd, cancel):
+    if cancel.is_set():
+        raise WorkflowError("Stopped.")
+    if agent_tasks.has_blocked_request(cmd) or len(cmd) > 400 or UNSUPPORTED.search(cmd):
+        raise WorkflowError("Please separate the project checks from other actions.")
+    if cmd in {"show git details", "show git overview", "check my repo"}:
+        return ("status",)
+    if re.fullmatch(r"(?:fix|debug|diagnose|troubleshoot) (?:my |the )?(?:spring boot|project|maven|gradle)(?: (?:project|error|failure|build|tests?))*", cmd):
+        return ("diagnose",)
+    if re.fullmatch(r"run (?:the |my )?(?:project |unit )?tests", cmd):
+        return ("tests",)
+    clauses = re.split(r"\s+(?:and then|and|then|followed by)\s+|,\s*", cmd)
+    if len(clauses) > 8:
+        raise WorkflowError("Split this into at most eight project actions.")
+    # One canonical tool per clause, ordered exactly as spoken.
+    choices = []
+    for clause in clauses:
+        keys = {k for k, pattern in EVIDENCE.items() if re.search(pattern, clause)}
+        if len(keys) > 1:
+            keys.discard("project")
+        if not keys and re.fullmatch(r"[a-z ]{3,72}", clause):
+            keys = READ_ONLY
+        if not keys:
+            raise WorkflowError("I couldn't identify every project step. No commands ran.")
+        choices.append(keys)
+    if all(len(keys) == 1 for keys in choices):
+        plan = [next(iter(keys)) for keys in choices]
+    else:
+        # Only user text goes to the selected planner. Its suggestions cannot add writes.
+        if any(len(group) > 1 and group - READ_ONLY for group in choices):
+            raise WorkflowError("Please separate builds and IDE actions into individual steps.")
+        plan = planner.worker.ask(cmd, cancel, 30, project=True).get("steps")
+    # Small planners sometimes emit one log call per requested commit.
+    # Collapse only identical read-only log requests for a single history clause.
+    if (len(choices) == 1 and isinstance(plan, list) and 1 < len(plan) <= 8
+            and all(item == "log" for item in plan) and re.search(r"\b(?:entries|commits|history)\b", cmd)):
+        plan = ["log"]
+    if (not isinstance(plan, list) or len(plan) != len(choices)
+            or any(type(k) is not str or k not in allowed for k, allowed in zip(plan, choices))
+            or len(set(plan)) != len(plan)):
+        raise WorkflowError("Ambiguous or repeated project actions. Please separate the steps.")
+    if "tests" in plan and "diagnose" in plan:
+        # Diagnosis already runs the full test suite and verifies an approved repair.
+        plan.remove("tests")
+    if set(plan) & {"tests", "diagnose"} and not re.search(
+        r"^(?:fix|debug|diagnose|troubleshoot|run|execute|open|launch|inspect|check)\b", cmd
+    ):
+        raise WorkflowError("Say 'run project tests' to execute the build.")
+    return tuple(plan)
+
+
+def run_project(cmd, cancel, pause, progress, approve):
+    plan = project_plan(cmd, cancel)
+    if cancel.is_set():
+        return "Stopped."
+    project = dev.resolve_project(box=tool_bridge.registry())
+    if ("maven" in cmd and project.build_system != "maven"
+            or "gradle" in cmd and project.build_system != "gradle"
+            or "spring boot" in cmd and not project.is_spring_boot):
+        return "The selected project does not match the requested stack."
+    result = []
+    deadline = time.monotonic() + 180
+    for index, key in enumerate(plan, 1):
+        while pause and pause.is_set() and time.monotonic() < deadline and not cancel.wait(.1):
+            pass
+        if cancel.is_set() or time.monotonic() >= deadline:
+            result.append("Stopped before the next step.")
+            break
+        if key not in READ_ONLY and aa.get_mode() == aa.AgentMode.OBSERVE:
+            result.append("Observe mode blocked this action.")
+            break
+        progress(f"{index}/{len(plan)} {key} - {project.name}")
+        try:
+            if key == "project":
+                result.append(f"{project.name} uses {project.build_system}.")
+            elif key == "diff":
+                result.append(dev.redact_sensitive(git.diff_summary(project.root) or "No unstaged changes."))
+            elif key in {"branch", "log", "status"}:
+                state = git.inspect_repo(project.root)
+                if key == "branch":
+                    result.append(f"Branch {state.branch} at {state.head_sha[:10]}")
+                elif key == "log":
+                    result.append(dev.redact_sensitive("\n".join(state.recent_commits)))
+                else:
+                    result.append(f"{len(state.staged)} staged, {len(state.modified)} modified, {len(state.untracked)} untracked.")
+            elif key in {"intellij", "vscode"}:
+                opened = dev.open_workspace(project, "vs code" if key == "vscode" else key, approve, cancel)
+                if not opened.get("ok"):
+                    raise WorkflowError(opened.get("error") or "IDE launch unverified.")
+                result.append(f"Opened {project.name} in {opened['ide']}.")
+            else:
+                build = dev.run_build(project, "test", approve, cancel, timeout=min(120, max(1, deadline-time.monotonic())))
+                if build.ok:
+                    result.append(f"{project.build_system.title()} tests passed in {build.duration_s:.1f}s.")
+                    if key == "diagnose":
+                        result.append("The test run did not reproduce a failure. No edits made.")
+                else:
+                    result.append(f"Tests failed. {build.diagnostics.root_cause_explanation}")
+                    if re.search(r"(?:^|\bthen |\band )fix\b", cmd) and not cancel.is_set():
+                        result.append(dev.repair_compiler_error(project, build, approve, cancel, progress))
+                    break
+        except (dev.DevError, git.GitWorkflowError, WorkflowError, OSError) as exc:
+            result.append(f"Stopped at {key}. {dev.redact_sensitive(str(exc))}")
+            break
+    return "\n".join(result)
+
+
+def summarize_tab(cancel):
+    box = tool_bridge.registry()
+    if not box:
+        return "Chrome integration is unavailable."
+    from jarvis import chrome_bridge
+    bridge = chrome_bridge.get(box.cfg)
+    if not bridge.connected or cancel.is_set():
+        return "Chrome is disconnected or the request was stopped."
+    tabs = [t for t in bridge.call("tabs") or [] if t.get("active")]
+    if len(tabs) != 1:
+        return "I need a single active Chrome tab. Select one Chrome window."
+    binding = browser.bind_tab(tabs[0])
+    if cancel.is_set():
+        return "Stopped."
+    page = browser.read_page(bridge, binding)
+    if cancel.is_set():
+        return "Stopped."
+    tab = browser.revalidate_binding(bridge, binding, allow_same_host_path_change=False)
+    if not tab.get("active"):
+        return "The active tab changed. Please ask again."
+    summary = aa.safe_summarize(page["selection"] or page["text"])
+    return f"{binding.origin}\n{summary}" if summary else "No readable summary found."

@@ -244,17 +244,12 @@ def _invoke_control_uia(inspector, payload_json):
 
     ctrl = matches[0]
     if action == "invoke":
-        try:
-            ctrl.invoke()
-        except Exception:
-            ctrl.iface_invoke.Invoke()
+        # A failed invocation may already have taken effect. Never invoke twice.
+        ctrl.invoke()
         return {"ok": True, "source": "ufo_uia", "verified": True, "action": "invoke", "label": label}
 
     if action == "select":
-        try:
-            ctrl.select()
-        except Exception:
-            ctrl.iface_selection_item.Select()
+        ctrl.select()
         selected = None
         try:
             selected = bool(ctrl.is_selected())
@@ -263,7 +258,7 @@ def _invoke_control_uia(inspector, payload_json):
         return {
             "ok": True,
             "source": "ufo_uia",
-            "verified": selected is True or selected is None,
+            "verified": selected is True,
             "action": "select",
             "label": label,
             "selected": selected,

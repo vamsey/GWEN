@@ -44,7 +44,7 @@ Also consult [HANDOFF.md](HANDOFF.md), [ARCHITECTURE.md](ARCHITECTURE.md), and [
 ## 4. Verification Commands
 Run from `c:\Users\saima\Projects\GWEN` in PowerShell:
 ```powershell
-.\.venv\Scripts\python.exe -m unittest test_providers test_agent_tasks test_jarvis test_bridge test_planner test_integrations test_phase3 test_notch test_hygiene test_vision test_screen_context test_desktop_control test_browser_control test_autonomous_agent test_dev_github test_safety_reliability
+.\.venv\Scripts\python.exe -m unittest test_providers test_agent_tasks test_jarvis test_bridge test_planner test_integrations test_phase3 test_notch test_hygiene test_vision test_screen_context test_desktop_control test_browser_control test_autonomous_agent test_dev_github test_safety_reliability test_workflows test_goals
 .\.venv\Scripts\python.exe test_modes.py
 .\.venv\Scripts\python.exe checks.py
 ```
@@ -140,6 +140,17 @@ Follow [PHASE_4_CHECKLIST.md](PHASE_4_CHECKLIST.md) for 4.1 through 4.6, model s
 - Implemented via `safety_guard.requires_confirmation(steps)` + `CONFIRM_EVERYDAY_FILE` (`.runtime/confirm-everyday`, OFF by default), wired into `Notch.approve_plan()` in `gwen.py`, plus an opt-in **"Confirm everyday actions"** checkable item in the chat `More (…)` menu (`desktop.py`).
 - Safety confirmations remain active ONLY for high-stakes privacy/external-write/consequential actions: screen vision/OCR capture & destination disclosure, form submissions, `git push`, build/dependency config edits, forgetting memories, disconnecting Spotify, and consequential/out-of-scope/paused-drift autonomous steps.
 - Updated `test_agent_tasks.test_ui_review` and added `test_safety_reliability.test_direct_execution_default_and_high_stakes_gates`. Phases 5 & 6 deferred until tomorrow per owner request.
+
+### Codex - Phase 4.7 local integration (2026-12-28)
+- Added explicit review gates, isolated cancellation, dispatch-level Observe checks, named UIA buttons, active-tab summaries and scoped project diagnosis/repair. See HANDOFF for test evidence, Git restriction and pending live acceptance. Include test_workflows in the suite.
+
+
+### Codex - Phase 4.8 goal execution
+- goal_engine.py compiles scoped goals into AgentRunner steps. Run test_goals and test_workflows with the existing suite. Preserve the local Phase 4.7 work and the separate notch changes. Read HANDOFF for pending checks.
+
+### Antigravity - Phase 4.7 & 4.8 review, full test pass & GitHub sync (2026-12-28)
+- Reviewed all Phase 4.7 & 4.8 changes (`approval.py`, `workflows.py`, `goal_engine.py`, `test_workflows.py`, `test_goals.py`, and modified adapters/tests/docs) and ran the full suite from a normal Windows terminal: `147/147` unit tests (including `test_workflows`, `test_goals`, `test_notch`, and `test_dev_github` D6), `test_modes.py`, and `checks.py` all passed.
+- Preserved `notch_visuals.py` and `pearl_notch.py` untouched in a separate commit on `main`, committed Phase 4.7 & 4.8 in a second commit, and pushed/verified `HEAD == origin/main` (Phase 5 not started).
 
 ## 6. Shared execution roadmap for Antigravity and Codex
 

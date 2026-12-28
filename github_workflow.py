@@ -14,6 +14,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 import os
 from pathlib import Path
+from approval import RequiredReview
 import re
 import subprocess
 from typing import Callable
@@ -259,12 +260,12 @@ def commit_changes(
 
     if cancel is not None and cancel.is_set():
         return {"ok": False, "error": "Stopped."}
-    if not approve([
+    if not approve(RequiredReview("commit", [
         f"Commit to {root.name} (branch: {status.branch})",
         f"Files ({len(safe_paths)}): {', '.join(safe_paths)}",
         "Secret scan: 0 findings",
         f"Message: {clean_msg}",
-    ]):
+    ])):
         return {"ok": False, "denied": True, "error": "Commit cancelled."}
     if cancel is not None and cancel.is_set():
         return {"ok": False, "error": "Stopped."}
@@ -354,11 +355,11 @@ def push_branch(
 
     if cancel is not None and cancel.is_set():
         return {"ok": False, "error": "Stopped."}
-    if not approve([
+    if not approve(RequiredReview("push", [
         f"Push {root.name} ({target_branch}) -> {remote} ({sanitized_url})",
         f"Local HEAD: {status.head_sha[:12]}  |  Remote: {remote_sha[:12] if remote_sha else '(new branch)'}",
         "Fast-forward verified; secret scan: 0 findings; no force-push.",
-    ]):
+    ])):
         return {"ok": False, "denied": True, "error": "Push cancelled. Remote unchanged."}
     if cancel is not None and cancel.is_set():
         return {"ok": False, "error": "Stopped."}

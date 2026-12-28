@@ -37,6 +37,23 @@ of independent pending actions still useful despite the failure, in original ord
 Return {"plan":[]} if nothing is safe. Never assume the failed action succeeded."""
 
 
+PROJECT_SYSTEM = """Choose exactly one tool per clause in user order. No additional tools.
+Tools: project (identify project), status (working tree or Git overview), diff (unstaged edits),
+branch (current branch), log (recent commits), tests, diagnose, vscode, intellij.
+Show git details -> {"plan":["status"]}
+Show recent git activity -> {"plan":["log"]}
+Unsupported -> {"plan":[]}"""
+
+
+GOAL_TOOLS = ("project", "status", "diff", "branch", "log", "project_read", "project_test",
+              "phase3_step", "youtube_search", "ensure_app", "focus_app", "check_app", "window_read", "observe_page", "write_document")
+GOAL_SYSTEM = """Map each clause separated by then to exactly one tool. Preserve explicit tool IDs.
+No arguments. For a page summary use observe_page. For Git use branch (current branch),
+status (working tree), log (history), diff (unstaged edits), project (project info).
+Return JSON only. Example: show recent git activity then write_document
+{"plan":["log","write_document"]}. Unsupported means {"plan":[]}."""
+
+
 def complete(messages):
     provider = os.getenv("GWEN_PROVIDER", "local").lower()
     if provider == "local":
@@ -48,12 +65,20 @@ def complete(messages):
         grammar = LlamaGrammar.from_string(
             'root ::= "{\\"plan\\":[" (item ("," item)? ("," item)? ("," item)? ("," item)?)? "]}"\nitem ::= ' + choices,
             verbose=False)
-        cross = messages[0]["content"] in (CROSS_SYSTEM,RECOVERY_SYSTEM)
+        cross = messages[0]["content"] in (CROSS_SYSTEM,RECOVERY_SYSTEM,PROJECT_SYSTEM,GOAL_SYSTEM)
         if cross:
             grammar = LlamaGrammar.from_string(
                 r"""root ::= "{\"plan\":[" (item ("," item){0,7})? "]}"
 item ::= "\"" [a-zA-Z0-9 .%'-]+ "\""
 """, verbose=False)
+        if messages[0]["content"] in (PROJECT_SYSTEM, GOAL_SYSTEM):
+            tools = ("project", "status", "diff", "branch", "log", "tests", "diagnose", "vscode", "intellij")
+            if messages[0]["content"] == GOAL_SYSTEM:
+                tools = GOAL_TOOLS
+            items = " | ".join(json.dumps(json.dumps(key)) for key in tools)
+            grammar = LlamaGrammar.from_string(
+                r'root ::= "{\"plan\":[" (item ("," item){0,7})? "]}"' + "\nitem ::= " + items,
+                verbose=False)
         result = complete.model.create_chat_completion(messages=messages, temperature=0,
                     max_tokens=192 if cross else 48, grammar=grammar)
         return result["choices"][0]["message"]["content"]
@@ -135,10 +160,10 @@ if __name__ == "__main__":
         with contextlib.redirect_stdout(sys.stderr):
             try:
                 payload=json.loads(line)
-                if payload.get("cross_app") or payload.get("recovery"):
+                if payload.get("goal") or payload.get("project") or payload.get("cross_app") or payload.get("recovery"):
                     if os.getenv("GWEN_PROVIDER","local")=="local":
                         sys.path.append(str(ROOT/".venv/Lib/site-packages"))
-                    messages=[{"role":"system","content":RECOVERY_SYSTEM if payload.get("recovery") else CROSS_SYSTEM},
+                    messages=[{"role":"system","content":GOAL_SYSTEM if payload.get("goal") else PROJECT_SYSTEM if payload.get("project") else RECOVERY_SYSTEM if payload.get("recovery") else CROSS_SYSTEM},
                               {"role":"user","content":payload["request"]}]
                     output={"steps":json.loads(complete(messages))["plan"]}
                 else:

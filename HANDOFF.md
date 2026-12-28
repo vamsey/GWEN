@@ -1,5 +1,36 @@
 # GWEN handoff
 
+## 2026-12-28 | Phase 4.7 & 4.8 review, full test pass, and GitHub sync (Antigravity)
+
+- Reviewed all uncommitted Phase 4.7 and 4.8 changes (`approval.py`, `workflows.py`, `goal_engine.py`, `test_workflows.py`, `test_goals.py`, and modified adapters/tests/docs); no failures or unintended regressions found.
+- Preserved existing Liquid Glass Pearl notch UI changes (`notch_visuals.py`, `pearl_notch.py`) untouched in a separate commit on `main`.
+- Ran the complete verification suite from a normal Windows terminal: `147/147` unit tests passed (including `test_workflows`, `test_goals`, `test_notch`, and `test_dev_github` D6 which had been blocked in Codex's sandbox), plus `test_modes.py` and `checks.py`.
+- Committed both changes to `main` and synced to `origin/main` (no live interactive desktop/voice rerun performed in this commit-and-sync pass; remaining live acceptance items from `ROADMAP.md` stay open; Phase 5 not started).
+- Runtime state unchanged: `.runtime/vision.enabled=False`, `.runtime/vision-display.enabled=False`, `.runtime/confirm-everyday` absent, pinned UFO/Jarvis clean.
+
+## 2026-12-28 | Chrome bridge live follow-up
+
+After tray quit freed port 47815, the real Chrome extension connected twice. The router ran 'summarize this Chrome tab and save it to a file' on a disposable localhost page in two batches of three. All six returned FINISH and wrote distinct temporary notes containing the page marker. No vision calls or screenshots. The harness used a temporary notes directory and the normal confirmation policy without a Qt dialog. Both batches preserved all 12 original tab IDs. Active tab differed after batch one. Explicit reactivation restored the pre-batch-two selection in batch two. Test pages, notes and bridge shut down. Full desktop UI and spoken commands were not tested here.
+Staging remains denied on .git/index.lock and D6 failed again at temporary remote setup (exit 128). No commit or push.
+
+## 2026-12-28 | Phase 4.8 goal loop, local only
+
+- Base aa81e41 still matches GitHub main. Staging denied at .git/index.lock. No commit or push. Include new goal_engine.py and test_goals.py with Phase 4.7 changes. Preserve separate local notch work.
+- 146/147 passed including all 15 new test_goals cases. D6 still blocked while pushing to a disposable local remote. test_modes.py and checks.py passed offscreen. Port 47815 occupied. No live desktop takeover or relaunch.
+- Real offline planner selected log for recent Git activity and generated a verified temporary note from this checkout. Real disposable Maven Spring Boot 3.5.16 failure triggered one recovery, source edit, passing JUnit and verified report. Fixture project selection, execution mode and approvals simulated. Temporary files cleaned up.
+- Next run live acceptance on an ordinary desktop and reconcile protected Git metadata before publication. Scope and limitations in ARCHITECTURE and ROADMAP.
+
+## 2026-12-28 | Phase 4.7 local changes on aa81e41
+
+Local HEAD, GitHub main and merge base matched aa81e41. The protected .git directory denied index.lock, so changes remain unstaged and unpublished. Keep pre-existing notch_visuals.py and pearl_notch.py edits separate. Include new approval.py, workflows.py and test_workflows.py when reviewing the local changes.
+
+- 131/132 tests passed including all 13 new workflow tests. Windows denied Git's MSYS shell at the temporary D6 remote setup. Mode checks and offscreen checks.py passed.
+- Real offline Spring Boot 3.5.16 Maven fixture with a deliberate missing semicolon went from compiler failure to passing JUnit via the command router. The project selector and approval were simulated. Temporary project removed.
+- Screen, input, cancellation and Chrome regressions used mocks. Port 47815 was occupied. No user screenshots, cloud vision or live interactive acceptance. Earlier S7 runs predate these changes.
+- Next, rerun D6 and live interactive checks from a normal desktop, including Observe, stop followed by a new command, cancellation during review, a disposable editor and a nonsensitive Chrome tab. Resolve Git permissions before synchronizing. Phase 4 acceptance remains open.
+
+### Previous handoff
+
 **Start here.** Updated 2026-12-27 against [54d2e9c](https://github.com/vamsey/GWEN/commit/54d2e9c). Phase 3 is implemented for the supported actions. **Live acceptance of the latest build is pending.** Start with the user's results or screenshots. Fix failures before starting Phase 4.
 
 Read [AGENTS.md](AGENTS.md) (shared Codex/Antigravity guide & changelog), [ROADMAP.md](ROADMAP.md) for scope, [ARCHITECTURE.md](ARCHITECTURE.md) for code boundaries and [README.md](README.md) for installation. Open only the relevant sections and source files. Check the current Git revision and working changes before editing.
