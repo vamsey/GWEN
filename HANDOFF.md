@@ -1,5 +1,15 @@
 # GWEN handoff
 
+## 2026-12-29 | Antigravity 3-Pane UX Redesign & Per-Model Live Usage Tracker (Antigravity)
+
+- Redesigned [desktop.py](desktop.py) and [chat_widgets.py](chat_widgets.py) to match the **Antigravity 3-pane UX model** while preserving the Miles & Gwen neon skyline, Spider-Verse `ComicBubble` bubbles, `Chat.feed` layout contract (`feed.count() == 3` after `reset()`, `5` after a turn), and `test_modes.py` `Online · <Model>` / `Offline · Qwen` contract:
+  - **Top Bar:** GWEN badge, collapsible sidebar toggles, live `GWEN / <conversation>` breadcrumb, `Open IDE` pill, and More menu.
+  - **Left Sidebar (collapsible):** `+ New Conversation`, organized shortcuts (`Web Agent`, `Saved Skills`, `Routines`, `Memories`), `PROJECTS` workspace actions (`Inspect Project`, `Run Maven Tests`, `Git Status & Branch`, `Open in VS Code`), session `CONVERSATIONS` list, and bottom-pinned `Settings`.
+  - **Center Workspace:** Miles & Gwen skyline feed + **Antigravity 2-row floating Composer Dock** (`Ask GWEN anything...` on top; `+` quick-insert, Model Selector pill, live compact quota indicator, `🛡 Agent/Assist/Observe ▾` mode switcher, Stop button, Mic toggle, Send arrow below).
+  - **Right Overview & Model Usage Drawer (collapsible):** Organized feature hub (`Close/Activate notch`, `Browser / Web Agent`, `Screen Vision`, `Spotify & Audio`, `Chrome Bridge`, `Permissions & Health`, `All Commands`) + **`MODEL USAGE & QUOTAS`** live cards (`ModelUsageCard` with neon progress bars and `Refresh` button).
+- Added [model_usage.py](model_usage.py) and [test_model_usage.py](test_model_usage.py), wired passively into [llm_resilience.py](llm_resilience.py) and [vision.py](vision.py) (zero extra tokens on normal calls; OpenRouter uses free `/api/v1/credits` + `/api/v1/auth/key`; Groq & Groq Vision capture `x-ratelimit-*` headers and persist non-secret numeric snapshots to `.runtime/model-usage.json`; Offline Qwen shows `Unlimited · 100%`).
+- **Verification:** **`390 / 390` unit tests PASS**, `test_modes.py` PASS, `checks.py` PASS, and visually verified via native-font Windows render.
+
 ## 2026-12-29 | Guarded Isolated CDP Web-Agent Mode (`web_agent.py`, Antigravity)
 
 - Added [web_agent.py](web_agent.py), a zero-new-dependency, `browser-use`-inspired isolated Chrome/Edge CDP Web-Agent mode wired into [command_router.py](command_router.py) (`web agent: <goal>`, `browser agent: <goal>`, `browse <url> and <goal>`) and registered in [adapter_registry.py](adapter_registry.py) (`web_agent_browse`, `local_only_output=True`, `approval_required`). Existing Jarvis Chrome bridge fast shortcuts stay 100% untouched.

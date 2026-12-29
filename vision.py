@@ -491,6 +491,11 @@ def ask_vision(
         timeout=(6, 45),
         allow_redirects=False,
     )
+    try:
+        import model_usage
+        model_usage.record_http_response(ai_settings.VISION_KEY, response.headers)
+    except Exception:
+        pass
     response.raise_for_status()
     if cancel.is_set():
         return "Stopped."

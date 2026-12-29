@@ -14,6 +14,7 @@ from typing import Any, Callable
 import requests
 
 import ai_settings
+import model_usage
 import run_scope
 from safety_guard import RequiredReview
 
@@ -95,6 +96,10 @@ def post_with_retry(
             allow_redirects=False,
             stream=stream,
         )
+        try:
+            model_usage.record_http_response(provider_id, resp.headers)
+        except Exception:
+            pass
         if resp.status_code not in (429, 503):
             return resp
 

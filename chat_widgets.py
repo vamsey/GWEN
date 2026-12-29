@@ -71,42 +71,73 @@ QPushButton#go:hover {
 """
 
 CHAT_STYLE = """
-QWidget {color:#FAF8FF; font:15px 'Segoe UI';}
-QPushButton {background:rgba(24,22,41,196); border:1px solid rgba(255,255,255,52);
-    border-radius:16px; padding:0 14px; min-height:34px; font:600 13px 'Segoe UI';}
-QPushButton:hover, QPushButton:focus {background:#40354E; border-color:#FFA6CB;}
-QPushButton:pressed {background:#563B55;}
-QPushButton:disabled {color:#9C94A9;}
-QPushButton#new {background:#FFF3F8;color:#231729;border:none;}
-QPushButton#new:hover {background:#FFBED9;}
-QPushButton#more {padding:0; width:34px; border-radius:17px;}
+QWidget {color:#FAF8FF; font:14.5px 'Segoe UI';}
+QPushButton {background:rgba(24,22,41,196); border:1px solid rgba(255,255,255,44);
+    border-radius:14px; padding:0 12px; min-height:32px; font:600 12.5px 'Segoe UI';}
+QPushButton:hover, QPushButton:focus {background:#3A304C; border-color:#FFA6CB;}
+QPushButton:pressed {background:#523755;}
+QPushButton:disabled {color:#8E869E;}
+QPushButton#new {background:rgba(255,255,255,14); color:#FAF8FF; border:1px solid rgba(255,255,255,34);
+    border-radius:11px; padding:6px 12px; min-height:34px; text-align:left; font:600 13px 'Segoe UI';}
+QPushButton#new:hover {background:rgba(255,61,142,46); border-color:rgba(255,130,185,170); color:#FFFFFF;}
+QPushButton#navbtn {background:transparent; border:none; border-radius:9px; padding:6px 10px;
+    min-height:30px; text-align:left; color:#DDD4EC; font:500 13px 'Segoe UI';}
+QPushButton#navbtn:hover {background:rgba(255,255,255,16); color:#FFFFFF;}
+QPushButton#navsub {background:transparent; border:none; border-radius:8px; padding:5px 10px 5px 22px;
+    min-height:27px; text-align:left; color:#C6BCD9; font:500 12.5px 'Segoe UI';}
+QPushButton#navsub:hover {background:rgba(55,221,229,22); color:#FFFFFF;}
+QPushButton#convactive {background:rgba(255,40,127,32); border:1px solid rgba(255,120,180,95);
+    border-radius:9px; padding:6px 10px; min-height:30px; text-align:left; color:#FFFFFF; font:600 12.5px 'Segoe UI';}
+QPushButton#iconbtn {background:transparent; border:1px solid transparent; border-radius:9px;
+    padding:0; min-height:30px; min-width:30px; max-width:30px; max-height:30px;}
+QPushButton#iconbtn:hover {background:rgba(255,255,255,18); border-color:rgba(255,255,255,36);}
+QPushButton#more {padding:0; width:30px; min-height:30px; border-radius:9px; background:transparent; border:1px solid transparent;}
+QPushButton#more:hover {background:rgba(255,255,255,18); border-color:rgba(255,255,255,36);}
+QPushButton#toppill {background:rgba(255,255,255,14); border:1px solid rgba(255,255,255,34);
+    border-radius:10px; padding:0 11px; min-height:28px; color:#EFE8FA; font:600 12px 'Segoe UI';}
+QPushButton#toppill:hover {background:rgba(55,221,229,34); border-color:rgba(55,221,229,150); color:#FFFFFF;}
+QPushButton#dockpill {background:rgba(255,255,255,11); border:1px solid rgba(255,255,255,26);
+    border-radius:11px; padding:0 10px; min-height:28px; color:#ECE4F8; font:600 12px 'Segoe UI';}
+QPushButton#dockpill:hover {background:rgba(255,255,255,24); border-color:rgba(255,142,196,150); color:#FFFFFF;}
+QPushButton#dockicon {background:rgba(255,255,255,10); border:1px solid rgba(255,255,255,22);
+    border-radius:14px; padding:0; min-height:28px; min-width:28px; max-height:28px; color:#ECE4F8; font:700 14px 'Segoe UI';}
+QPushButton#dockicon:hover {background:rgba(255,255,255,26); border-color:rgba(255,142,196,160); color:#FFFFFF;}
+QPushButton#mini_refresh {background:rgba(255,255,255,12); border:1px solid rgba(255,255,255,26);
+    border-radius:8px; padding:0 8px; min-height:22px; color:#D7CCEC; font:600 11px 'Segoe UI';}
+QPushButton#mini_refresh:hover {background:rgba(55,221,229,32); border-color:#37DDE5; color:#FFFFFF;}
 QPushButton#stopbtn {
     background:rgba(255,70,96,38); color:#FF94A4;
-    border:1px solid rgba(255,92,108,160); border-radius:16px;
-    padding:0 12px; min-height:34px; font:700 12.5px 'Segoe UI';
+    border:1px solid rgba(255,92,108,160); border-radius:11px;
+    padding:0 10px; min-height:28px; font:700 12px 'Segoe UI';
 }
 QPushButton#stopbtn:hover {background:rgba(255,70,96,95); color:#FFFFFF; border-color:#FF5C6C;}
+QFrame#topbar {background:rgba(13,11,26,232); border-bottom:1px solid rgba(255,255,255,22);}
+QFrame#sidebar {background:rgba(14,12,28,226); border-right:1px solid rgba(255,255,255,20);}
+QFrame#rightdrawer {background:rgba(14,12,28,226); border-left:1px solid rgba(255,255,255,20);}
+QFrame#sidecard {background:rgba(255,255,255,8); border:1px solid rgba(255,255,255,18); border-radius:12px;}
+QLabel#sechead {color:#9B91B4; font:700 11px 'Segoe UI'; letter-spacing:0.8px; background:transparent;}
+QLabel#projhdr {color:#E6DDF5; font:600 12.5px 'Segoe UI'; background:transparent;}
 QMenu {background:#201E30; border:1px solid #49465A; padding:6px; border-radius:12px;}
-QMenu::item {padding:8px 24px; border-radius:7px; font:500 13px 'Segoe UI';}
+QMenu::item {padding:8px 22px; border-radius:7px; font:500 13px 'Segoe UI';}
 QMenu::item:selected {background:#443449; color:#FFC3DD;}
 QMenu::item:disabled {color:#9892A9;}
 QMenu::separator {height:1px;background:#433C50;margin:5px 10px;}
 QDialog, QMessageBox, QInputDialog {background:#201E30;}
 QFrame#bar {background:transparent;}
-QFrame#composer {background:rgba(24,22,40,240); border:1.2px solid rgba(255,255,255,82); border-radius:30px;}
-QFrame#composer[focused="true"] {border:1.5px solid rgba(255,80,152,210); background:rgba(28,24,46,248);}
+QFrame#composer {background:rgba(20,18,36,242); border:1.2px solid rgba(255,255,255,66); border-radius:20px;}
+QFrame#composer[focused="true"] {border:1.5px solid rgba(255,80,152,210); background:rgba(24,20,42,248);}
 QLineEdit {background:transparent; border:none; color:white; selection-background-color:#AF376A;
-    selection-color:white; font:15px 'Segoe UI';}
+    selection-color:white; font:14.5px 'Segoe UI';}
 QPushButton#go {
     background:qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 #FF3D8E,stop:1 #DE156A);
-    border:none; border-radius:21px; padding:0;
+    border:none; border-radius:16px; padding:0; min-height:32px;
 }
 QPushButton#go:disabled {background:#55415B;}
 QPushButton#go:hover {
     background:qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 #FF5CA0,stop:1 #FF287F);
 }
 QScrollBar:vertical {width:5px; background:transparent;}
-QScrollBar::handle:vertical {background:rgba(255,255,255,115);border-radius:2px;min-height:22px;}
+QScrollBar::handle:vertical {background:rgba(255,255,255,95);border-radius:2px;min-height:22px;}
 QScrollBar::handle:vertical:hover {background:rgba(255,132,188,185);}
 QScrollBar::add-line:vertical,QScrollBar::sub-line:vertical{height:0;}
 QScrollBar::add-page:vertical,QScrollBar::sub-page:vertical{background:transparent;}
@@ -793,3 +824,114 @@ class ReviewDialog(QDialog):
     def mouseReleaseEvent(self, event):
         self._drag_offset = None
         super().mouseReleaseEvent(event)
+
+
+class _QuotaMeterBar(QWidget):
+    """Compact neon progress bar for per-model remaining usage."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._pct = 0.0
+        self._status = "ok"
+        self.setFixedHeight(5)
+
+    def set_value(self, pct, status="ok"):
+        self._pct = 100.0 if pct is None else max(0.0, min(100.0, float(pct)))
+        self._status = status
+        self.update()
+
+    def paintEvent(self, event):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        w, h = self.width(), self.height()
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(255, 255, 255, 24))
+        p.drawRoundedRect(QRectF(0, 0, w, h), 2.5, 2.5)
+        if self._status == "unconfigured":
+            p.end()
+            return
+        fill_w = max(4.0, w * (self._pct / 100.0)) if self._pct > 0 else 0.0
+        if fill_w > 0:
+            grad = QLinearGradient(0, 0, fill_w, 0)
+            if self._status == "low":
+                grad.setColorAt(0.0, SV_CORAL)
+                grad.setColorAt(1.0, SV_PINK)
+            elif self._status == "warn":
+                grad.setColorAt(0.0, QColor("#FFB547"))
+                grad.setColorAt(1.0, SV_PINK)
+            elif self._status == "unlimited":
+                grad.setColorAt(0.0, SV_MINT)
+                grad.setColorAt(1.0, SV_CYAN)
+            else:
+                grad.setColorAt(0.0, SV_CYAN)
+                grad.setColorAt(1.0, QColor("#7B7CFF"))
+            p.setBrush(grad)
+            p.drawRoundedRect(QRectF(0, 0, fill_w, h), 2.5, 2.5)
+        p.end()
+
+
+class ModelUsageCard(QFrame):
+    """Per-model remaining quota & usage card displayed in the right Overview drawer."""
+
+    def __init__(self, snapshot, active=False, on_click=None, parent=None):
+        super().__init__(parent)
+        self.setObjectName("sidecard")
+        if active:
+            self.setStyleSheet(
+                "QFrame#sidecard { background: rgba(55, 221, 229, 20); "
+                "border: 1px solid rgba(55, 221, 229, 115); border-radius: 11px; }"
+            )
+        else:
+            self.setStyleSheet(
+                "QFrame#sidecard { background: rgba(255, 255, 255, 8); "
+                "border: 1px solid rgba(255, 255, 255, 18); border-radius: 11px; }"
+            )
+        self._on_click = on_click
+        if on_click is not None:
+            self.setCursor(Qt.PointingHandCursor)
+
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(10, 8, 10, 8)
+        lay.setSpacing(4)
+
+        top = QHBoxLayout()
+        top.setContentsMargins(0, 0, 0, 0)
+        top.setSpacing(6)
+        name_lbl = QLabel(snapshot.label)
+        name_lbl.setStyleSheet(
+            "color:#FFFFFF; font:600 12px 'Segoe UI'; background:transparent;"
+            if active else "color:#E4DBF2; font:600 12px 'Segoe UI'; background:transparent;"
+        )
+        top.addWidget(name_lbl, 1)
+        if active:
+            pill = QLabel("ACTIVE")
+            pill.setStyleSheet(
+                "color:#37DDE5; background:rgba(55,221,229,26); border-radius:6px; "
+                "padding:1px 5px; font:700 9.5px 'Segoe UI';"
+            )
+            top.addWidget(pill)
+        lay.addLayout(top)
+
+        head_color = {
+            "low": "#FF8FA3",
+            "warn": "#FFD07A",
+            "unlimited": "#7EE7C3",
+            "unconfigured": "#9288A8",
+        }.get(snapshot.status, "#D4F5FF")
+        head_lbl = QLabel(snapshot.headline)
+        head_lbl.setStyleSheet(f"color:{head_color}; font:600 11.5px 'Segoe UI'; background:transparent;")
+        lay.addWidget(head_lbl)
+
+        bar = _QuotaMeterBar()
+        bar.set_value(snapshot.percent_remaining, snapshot.status)
+        lay.addWidget(bar)
+
+        det_lbl = QLabel(snapshot.detail)
+        det_lbl.setStyleSheet("color:#9F95B8; font:500 10.5px 'Segoe UI'; background:transparent;")
+        det_lbl.setWordWrap(True)
+        lay.addWidget(det_lbl)
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton and self._on_click is not None:
+            self._on_click()
+        super().mousePressEvent(event)
