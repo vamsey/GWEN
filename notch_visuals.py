@@ -241,14 +241,14 @@ def mic_icon(active, light=False):
     pen = QPainter(icon)
     pen.setRenderHint(QPainter.Antialiasing)
     pen.scale(2, 2)
-    color = QColor("#FF4096" if light else "#FF287F") if active else QColor("#D5DFF5" if light else "#8D7A96")
+    color = QColor("#F21E79") if active else QColor("#544F66" if not light else "#D5DFF5")
     pen.setPen(QPen(color, 1.9, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
     pen.drawRoundedRect(QRectF(9, 2.5, 6, 11.5), 3, 3)
     pen.drawArc(QRectF(5.5, 4.5, 13, 13), 180 * 16, 180 * 16)
     pen.drawLine(12, 17.5, 12, 21.5)
     pen.drawLine(9, 21.5, 15, 21.5)
     if not active:
-        pen.setPen(QPen(QColor("#A9B6D4" if light else "#A38CA8"), 1.9, Qt.SolidLine, Qt.RoundCap))
+        pen.setPen(QPen(QColor("#8E89A1" if not light else "#A9B6D4"), 1.9, Qt.SolidLine, Qt.RoundCap))
         pen.drawLine(4, 4, 20, 20)
     pen.end()
     return QIcon(icon)
@@ -276,11 +276,31 @@ def hide_notch_icon(light=False):
     p = QPainter(icon)
     p.setRenderHint(QPainter.Antialiasing)
     p.scale(2, 2)
-    p.setPen(QPen(QColor("#DCE5FA" if light else "#785E80"), 2.0, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+    p.setPen(QPen(QColor("#DCE5FA" if light else "#544F66"), 2.0, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
     p.drawArc(QRectF(5.5, 6.0, 13, 13), 125 * 16, 290 * 16)
     p.drawLine(QPointF(12, 4.2), QPointF(12, 11.2))
     p.end()
     return QIcon(icon)
+
+
+def circular_avatar_icon(path, size=64):
+    """Smooth circular-clipped avatar icon with zero square corner bleed on light surfaces."""
+    src = QIcon(str(path)).pixmap(size, size)
+    out = QPixmap(size, size)
+    out.fill(Qt.transparent)
+    p = QPainter(out)
+    p.setRenderHint(QPainter.Antialiasing)
+    p.setRenderHint(QPainter.SmoothPixmapTransform)
+    clip = QPainterPath()
+    clip.addEllipse(QRectF(1.0, 1.0, size - 2.0, size - 2.0))
+    p.setClipPath(clip)
+    p.drawPixmap(0, 0, size, size, src)
+    p.setClipping(False)
+    p.setPen(QPen(QColor("#E3DFEE"), 1.6))
+    p.setBrush(Qt.NoBrush)
+    p.drawEllipse(QRectF(1.0, 1.0, size - 2.0, size - 2.0))
+    p.end()
+    return QIcon(out)
 
 
 def crest_pixmap(size=36, light=True):

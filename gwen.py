@@ -41,6 +41,7 @@ from notch_visuals import (
     PAD_X,
     GlassPanel,
     MicLight,
+    circular_avatar_icon,
     crest_pixmap,
     draw_spider_crest,
     hide_notch_icon,
@@ -99,7 +100,7 @@ class Notch(QWidget):
 
     def _build_controls(self):
         self.wave = QPushButton(self.body)
-        self.wave.setIcon(QIcon(str(ASSETS / "gwen.ico")))
+        self.wave.setIcon(circular_avatar_icon(ASSETS / "gwen.ico", 64))
         self.wave.setIconSize(QSize(26, 26))
         self.wave.setToolTip("Open GWEN chat")
         self.wave.clicked.connect(lambda: self.chat.reveal())
@@ -114,7 +115,7 @@ class Notch(QWidget):
         self.logo.setCursor(Qt.PointingHandCursor)
 
         self.mini_crest = QLabel(self.body)
-        self._crest_pix = crest_pixmap(28)
+        self._crest_pix = crest_pixmap(28, light=False)
         self.mini_crest.setPixmap(self._crest_pix)
         self.mini_crest.setScaledContents(True)
         self.mini_crest.setAttribute(Qt.WA_TransparentForMouseEvents)
@@ -455,13 +456,13 @@ class Notch(QWidget):
         self.dot.setToolTip(text)
         self.tray.setToolTip("GWEN - " + label)
         self.tray_mic.setText(tip)
-        self.symbol.setIcon(mic_icon(active, light=self.pearl))
+        self.symbol.setIcon(mic_icon(active, light=False))
         self.symbol.setToolTip(tip)
         self.symbol.setAccessibleName(tip)
         self.symbol.setStyleSheet(
             (
-                "QPushButton{background:rgba(255,42,133,58);border:1px solid rgba(255,115,180,185);border-radius:14px;padding:0;}"
-                "QPushButton:hover{background:rgba(255,42,133,92);border-color:rgba(255,160,210,235);}"
+                "QPushButton{background:#FFF0F6;border:1px solid #F21E79;border-radius:14px;padding:0;}"
+                "QPushButton:hover{background:#FFE2EE;border-color:#D8156B;}"
                 if self.pearl
                 else "QPushButton{background:#FFE3F0;border:1px solid #FF8CBD;border-radius:13px;padding:0;}"
                      "QPushButton:hover{background:#FFD1E6;border-color:#FF287F;}"
