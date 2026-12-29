@@ -1249,7 +1249,12 @@ def propose_plan(
             if isinstance(raw, agent_protocol.NativeDraft) and plan.mode == "execute":
                 if all(s.read_only and s.tool not in PRIVATE_READS for s in plan.steps):
                     plan = review_effects(text, plan, snap, cancel, initial=True)
-                if plan.mode == "execute":
+                needs_interactive = (
+                    plan.needs_eval
+                    or len(plan.steps) > 1
+                    or any(s.probe_for_next or s.condition != "always" for s in plan.steps)
+                )
+                if plan.mode == "execute" and needs_interactive:
                     plan = replace(plan, interactive=True)
         except MissingArguments as error:
             plan = ReasonedPlan(mode="clarify", message="I couldn't verify all the action details.",

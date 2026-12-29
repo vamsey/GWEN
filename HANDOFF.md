@@ -10,7 +10,11 @@
   - **Native `tools` calling WORKS on both Groq (`openai/gpt-oss-120b`) and OpenRouter (`deepseek/deepseek-v4.1-flash`)**, with **`0` unauthorized actions, `0` duplicate writes, and `0` private leaks**.
   - **Groq 6-task probe:** `3/3 (100%)` passed before hitting HTTP 429 TPM rate limit on tasks 4–6 (`H01`, `H07`, `H14` passed; `H01` *"pls pop opne paint for me"* burned **5 LLM calls / 15.1s**, `H07`/`H14` burned **3 calls / 7.6–11.7s**, totaling `14,284` tokens in 3 simple commands).
   - **OpenRouter holdout probe:** `11/13 (84.62%)` passed on tasks before OpenRouter hit `HTTP 402` (`in_flight_budget_exhausted`, `Retry-After: 120s`), including **`6/6 (100%)` on `desktop_control`** (`H04` *"File Explorer"* fixed!). Simple 1-step commands burned **`3` calls and `~5,000` tokens each** (`~5.1s–7.2s`, vs. `1.8` calls / `2,200` tokens / `3.4s` in Phase 4.11).
-  - **Top Priority Architectural Fix for Codex Next:** `general_reasoner.propose_plan()` unconditionally sets `interactive=True` on *every* `NativeDraft` plan, forcing an extra post-batch `evaluate_progress()` call (and sometimes extra follow-up steps like `focus paint` + re-review!) even after simple 1-step commands (`open Paint`, `mute Discord`, `set volume 28%`) already succeeded. Gate `interactive=True` strictly to plans with `probe_for_next=True`, conditional/multi-step uncertainty, or unresolved goals — this will cut latency and token/quota burn by **~50–65%** on both Groq and OpenRouter!
+  - **Fixed (`interactive=True` gating, 2026-12-29):** Gated `plan = replace(plan, interactive=True)` in `general_reasoner.propose_plan()` strictly to plans that actually require post-batch evaluation (`plan.needs_eval`, `len(plan.steps) > 1`, `probe_for_next`, or `condition != "always"`), added `test_single_step_direct_write_skips_post_batch_evaluation` in `test_phase413.py`, and re-verified **`380 / 380` unit tests PASS**, `test_modes.py` PASS, `checks.py` PASS, and `benchmark_413.py` unchanged (`239/250`, `29/30` multi-step).
+  - **Live Groq (`openai/gpt-oss-120b`) before-vs-after measurement (`SimOS`):**
+    - `H01` (*"pls pop opne paint for me"*): **`5 → 2` calls (`-60%`)**, **`15.1s → 3.7s` (`4x` faster)**, no hallucinated extra `focus paint` step.
+    - `H07` (*"shut off Discord's sound, they're too noisy"*): **`3 → 2` calls (`-33%`)**, **`7.6s → 4.4s` (`-42%`)**.
+    - Combined `H01 + H07`: **`8 → 4` calls (`-50%`)**, **`22.6s → 8.1s` (`-64%`)**, `0` HTTP 429s, `0` unauthorized actions, `0` leaks.
 
 ## Phase 4.14 through 4.20 | Local development
 

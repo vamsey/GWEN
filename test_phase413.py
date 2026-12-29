@@ -92,9 +92,20 @@ class NativeLoop(TestCase):
         out = self.check_task("get paint up",[batch,dict(matches=False)])
         self.action.assert_not_called()
         self.assertEqual(out.status,TaskStatus.WAITING_FOR_USER)
-        out = self.check_task("get paint up",[batch,dict(matches=True),dict(status="done",steps=[{}])],[(True,"ok")])
+        multi = [call(1,"desktop_app",action="open",app="paint"),
+                 call(2,"timer_start",seconds=60)]
+        out = self.check_task("get paint up and set a 1 minute timer",
+                              [multi,dict(matches=True),dict(status="done",steps=[{}])],
+                              [(True,"ok"),(True,"started")])
         self.assertNotEqual(out.status,TaskStatus.COMPLETED)
-        self.action.assert_called_once()
+        self.assertEqual(self.action.call_count,2)
+
+    def test_single_step_direct_write_skips_post_batch_evaluation(self):
+        batch = [call(1,"desktop_app",action="open",app="paint")]
+        out = self.check_task("get paint up",[batch,dict(matches=True)],[(True,"Paint is open.")])
+        self.assertEqual(out.status,TaskStatus.COMPLETED,out.reply)
+        self.assertEqual(self.action.call_count,1)
+        self.assertEqual(self.send.call_count,2)
 
     def test_invalid_batches_do_not_dispatch(self):
         a = call(1,"desktop_app",action="open",app="paint")
@@ -140,20 +151,23 @@ class NativeLoop(TestCase):
         self.assertNotIn("timer_start",{t["function"]["name"] for t in self.body(0)["tools"]})
 
     def test_no_false_completion_after_budget_exhaustion(self):
-        batch = [call(1,"desktop_app",action="open",app="paint")]
+        batch = [call(1,"desktop_app",action="open",app="paint"),
+                 call(2,"timer_start",seconds=60)]
         with patch.object(gr,"MAX_REVISIONS",0):
-            out = self.check_task("open paint",[batch,dict(matches=True)],[(True,"Opened")])
+            out = self.check_task("open paint and start a 1 minute timer",
+                                  [batch,dict(matches=True)],[(True,"Opened"),(True,"Started")])
         self.assertEqual(out.status,TaskStatus.PARTIAL)
-        self.action.assert_called_once()
+        self.assertEqual(self.action.call_count,2)
 
     def test_interrupted_goal_check_keeps_completed_report(self):
-        batch = [call(1,"desktop_app",action="open",app="paint")]
+        batch = [call(1,"desktop_app",action="open",app="paint"),
+                 call(2,"timer_start",seconds=60)]
         self.send.side_effect = [response(batch), response(dict(matches=True)), InterruptedError()]
-        self.action.side_effect = [(True,"Paint opened.")]
-        out = gr.reason_and_execute("open paint", **self.opts)
+        self.action.side_effect = [(True,"Paint opened."),(True,"Timer started.")]
+        out = gr.reason_and_execute("open paint and start a 1 minute timer", **self.opts)
         self.assertEqual(out.status,TaskStatus.PARTIAL)
         self.assertIn("Paint opened.", out.reply)
-        self.action.assert_called_once()
+        self.assertEqual(self.action.call_count,2)
 
     def test_browser_delivery_and_binding(self):
         self.assertTrue(protocol.holds_nothing({"text":["...", None]}))
