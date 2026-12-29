@@ -232,3 +232,22 @@ Read PHASE_4_10.md before evaluating autonomy. Use test_hardening for fault inje
 - Built production-pipeline live harness (`benchmark_411.py`) with 100% simulated desktop effects (`SimOS`), froze `benchmark_411_dataset.json` (`155` tasks, `SHA-256: aa80e7ae...`) and `benchmark_411_holdout.json` (`55` unseen tasks, `SHA-256: 538dda85...`), and ran live OpenRouter (`deepseek/deepseek-v4.1-flash`) + Groq (`openai/gpt-oss-120b`, capped by Groq's 100 RPD limit) + 20-task controlled Memory ablation (`+20.0%` lift: `60% → 80%`).
 - Fixed 8 genuine defects discovered in Pass 1 (`V08` `project_flow` `None` crash, `S07` conflicting app+system unauthorized action, `review_effects()` missing snapshot context & strict dict equality, `intent_guard` typos/negations/corrections/`un-minimize`/`unmute+set`/`builds`, `discord` in `MANAGED_PROCESSES`, `workflows.project_goal` cross-domain trap, `has_hard_block` `"execute ... tests"`, Chrome `MISSING_PREREQUISITE` & `window_action` `control_plan` recovery, and `llm_resilience` fail-fast on `x-should-retry: false`).
 - Results (OpenRouter `deepseek/deepseek-v4.1-flash`): Pass 1 `116/155 (74.84%)` → Post-Fix Replay `146/155 (94.19%, 0 unauthorized, 0 router misroutes)` → Fresh 55-Task Unseen Holdout `47/55 (85.45%, raw LLM 95.65%, 0 unauthorized, 0 duplicate writes, 0 private leaks)`. Complete suite: `318/318` unit tests (including `test_phase411_fixes.py`) + `test_modes.py` + `checks.py` PASS. See `PHASE_4_11.md`, `BENCHMARK_4_11.md`, `FAILURE_ANALYSIS_4_11.md`, and `HANDOFF.md`. Phase 5 not started.
+
+## Phase 4.12
+
+Preserve per-turn effect reservations across direct and planned paths. Treat the 250 local cases as regression data. See [PHASE_4_12.md](PHASE_4_12.md) for offline checks and outstanding acceptance.
+
+## Phase 4.13
+
+Preserve THIRD_PARTY_AGENT_NOTICES.md for agent_protocol.py adaptations. Treat benchmark_413.py as a supplied-plan execution check only. See [PHASE_4_13.md](PHASE_4_13.md).
+
+
+## Codex - Phase 4.14 informal language
+
+Run test_informal_language and benchmark_414.py alongside existing checks. Keep the 500 generated cases separate from independent provider evaluation. Preserve original text, scope checks, title handling and the verified previous-turn requirement.
+
+## Phase 4.12–4.20 sync & live native-tools audit (Antigravity, 2026-12-29)
+
+- Audited, regression-fixed, live-probed (Groq `openai/gpt-oss-120b` & OpenRouter `deepseek/deepseek-v4.1-flash`, 100% simulated desktop effects), and pushed Codex's Phases 4.12–4.20 changes to `main`.
+- Fixed directional-audio `review_effects()` extra-key regression (`general_reasoner.py`, restoring `379/379` unit tests + `test_modes.py` + `checks.py`) and added the no-redundant-`get` guard to `agent_protocol.NATIVE_PROMPT` (eliminating `H09`/`H10` vetoes live).
+- **Important live finding:** Unconditional `interactive=True` on every `NativeDraft` plan currently triggers `3–5` LLM calls (`~5,000` tokens / `5–15s`) even on simple 1-step commands, rapidly exhausting Groq TPM/RPD and OpenRouter in-flight credit budgets. Next priority: gate `interactive=True` to probe/conditional/multi-step plans only, and run a full live cloud holdout after reducing call count. See `HANDOFF.md`.

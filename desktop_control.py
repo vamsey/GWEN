@@ -533,7 +533,7 @@ def invoke_named_button(label, app, approve, cancel):
     if len(matches) != 1:
         raise ControlError("I need exactly one visible button with that name. Nothing clicked.")
     action = DesktopAction("click", selector_label=matches[0]["label"], selector_role="Button")
-    if label.casefold() not in {"find", "zoom in", "zoom out", "history", "help", "copy"}:
+    if app not in {"notepad","calculator","paint"} or label.casefold() not in {"find", "zoom in", "zoom out", "history", "help", "copy"}:
         if not approve(RequiredReview("button effect", [describe_action(action, scope)])):
             return "Cancelled. Nothing clicked."
     if cancel.is_set() or vision.select_window(app) != (hwnd, title, process):

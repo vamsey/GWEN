@@ -72,6 +72,10 @@ def ensure_youtube(bridge, cancel):
         live = browser_control.revalidate_binding(bridge, binding, allow_same_host_path_change=False)
     if cancel.is_set() or not live.get("active"):
         return False, "Could not verify YouTube focus."
+    import run_scope
+    scope = run_scope.current()
+    if scope:
+        scope.active_tab = binding
     return True, "Activated YouTube tab."
 
 
@@ -187,7 +191,11 @@ def execute(text, cancel, progress, approve, notify, *, calls=None, targets=None
             if stop():
                 return finish("Stopped.")
             try:
-                ok, report = actions.perform(step, box, cancel, approve, notify)
+                ok, report = run_scope.dispatch(
+                    step.tool, step.args or {"label":step.label}, lambda: actions.perform(step, box, cancel, approve, notify),
+                    read_only=step.args.get("action") in {"get", "check", "list"})
+            except InterruptedError:
+                raise
             except Exception as exc:
                 logging.warning("Step %s failed (%s)", step.tool, type(exc).__name__)
                 ok, report = False, f"Could not verify {step.label}."

@@ -117,6 +117,8 @@ def revalidate_binding(bridge, binding: TabBinding, *, allow_same_host_path_chan
     tab = get_tab(bridge, binding.tab_id)
     if tab is None:
         raise BrowserError("The target Chrome tab was closed.")
+    if tab.get("incognito") or tab.get("private"):
+        raise BrowserError("Private tabs are excluded.")
     if binding.window_id is not None and tab.get("windowId") != binding.window_id:
         raise BrowserError("Target tab moved to another window.")
     current_origin = _origin(tab.get("url") or "")
@@ -152,6 +154,35 @@ def activate(bridge, tab, cancel):
     if scope:
         scope.active_tab = binding if current else None
     return current is not None
+
+
+def focus_existing_tab(bridge, name, cancel):
+    """Lookup only. Require stable URL, window and active state after activation."""
+    import integrations
+    try:
+        tabs = bridge.call("tabs")
+        if not isinstance(tabs, list) or cancel.is_set():
+            return False, "Could not inspect Chrome tabs."
+        want = re.sub(r"\b(the|my|tab|one|page|website|site)\b", " ", name.casefold()).strip()
+        want = {"email": "gmail", "mail": "gmail", "e-mail": "gmail"}.get(want, want)
+        positions = {"first": 0, "second": 1, "third": 2, "fourth": 3, "fifth": 4, "last": -1}
+        if want in positions:
+            tab = tabs[positions[want]] if tabs and positions[want] < len(tabs) else None
+        elif want == "youtube":
+            tab = integrations.youtube_tab(tabs)
+        else:
+            matches = [t for t in tabs if want and any(
+                want in (t.get(k) or "").casefold() for k in ("title", "url"))]
+            if len(matches) > 1:
+                return False, "Multiple Chrome tabs match. Which tab should I activate?"
+            tab = matches[0] if matches else None
+        if not tab:
+            return False, "No matching Chrome tab is open."
+        if activate(bridge, tab, cancel):
+            return True, f"Activated {name} tab."
+    except (BrowserError, KeyError, ValueError, TypeError, AttributeError):
+        pass
+    return False, "Could not verify Chrome tab activation."
 
 
 def control_video(bridge, action, cancel, *, youtube=False):
@@ -195,6 +226,8 @@ def control_video(bridge, action, cancel, *, youtube=False):
         field = "paused" if action in ("pause", "play") else "muted"
         wanted = action in ("pause", "mute")
         if observe(read, lambda s: s.get("ok") is True and s.get(field) is wanted, cancel):
+            if scope and require_active:
+                scope.active_tab = binding
             return True, {"pause":"Video paused.", "play":"Video playing.",
                           "mute":"Video muted.", "unmute":"Video unmuted."}[action]
     except BrowserError:
@@ -446,6 +479,11 @@ def search_and_play_first_video(
         check_target(bridge, watch)
     title = (media_state.get("title") or watch_tab.get("title") or "").strip()
     playing = bool(media_state.get("ok") and media_state.get("paused") is False)
+    if playing:
+        import run_scope
+        scope = run_scope.current()
+        if scope:
+            scope.active_tab = watch
     return {
         "ok": playing,
         "source": "chrome_dom",

@@ -12,12 +12,18 @@ from planner import COMMANDS, MODEL, ROOT, SOURCE, validate
 
 SYSTEM = """Make an ordered Windows plan. Return only JSON {"plan":["command",...]}.
 Use 1-5 commands, exactly from the list. Never invent extra steps.
-Use open to launch, focus to switch, check to inspect, list apps to enumerate.
-If any part is unsupported return {"plan":[]}.
-Open A and B means launch BOTH. Focus only when explicitly asked to switch.
-Open Chrome and Paint -> {"plan":["open chrome","open paint"]}
-Switch to Notepad -> {"plan":["focus notepad"]}
-Open Paint and Notepad -> {"plan":["open paint","open notepad"]}
+Understand slang and misspellings. Emit one command per explicit goal, in the requested order.
+Open includes activation. Never add focus or check after open. Use focus only to switch to an existing app.
+Use check for a named app's status, list apps for all running windows.
+Browser means chrome. Code editor means vs code. Keep only the corrected choice.
+For instructions about how to do something, negated commands, unclear references, conditional requests
+or unsupported goals return an empty plan. Never guess a missing app.
+Open A and B means launch BOTH.
+launch settings then spotify -> {"plan":["open settings","open spotify"]}
+which windows are running -> {"plan":["list apps"]}
+do not start paint -> {"plan":[]}
+how can I start spotify -> {"plan":[]}
+bring that one up -> {"plan":[]}
 Commands: """ + ", ".join(COMMANDS)
 
 

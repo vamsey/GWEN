@@ -41,6 +41,37 @@ class AdapterContractTests(unittest.TestCase):
         self.progress = Mock()
         self.mode = self.enterContext(patch.object(aa, "get_mode", return_value=aa.AgentMode.AGENT))
 
+    def test_volume_increase_never_reverses_at_cap(self):
+        for level in (85, 94, 100):
+            with patch.object(ar.tool_bridge, "run", return_value=f"Volume is {level}%.") as run:
+                result = ar.invoke("system_volume", {"action": "up"}, cancel=self.cancel)
+                self.assertFalse(result.verified)
+                self.assertEqual(run.call_count, 1)
+                self.assertEqual(run.call_args.args[1], {"action": "get"})
+
+    def test_chrome_setup_message_is_not_a_tab_listing(self):
+        with patch.object(ar.integrations, "run", return_value="Chrome isn't linked. Choose Chrome setup from the GWEN menu."):
+            self.assertFalse(ar.invoke("chrome_tabs_list", {}, box=Mock(), cancel=self.cancel).verified)
+
+    def test_tab_activation_requires_same_active_target(self):
+        tab = dict(id=7, windowId=3, title="Docs", url="https://example.org/docs", active=False)
+        for changes, expected in [({}, True), ({"windowId": 5}, False), ({"url": "https://example.org/other"}, False)]:
+            bridge = Mock()
+            bridge.call.side_effect = [[tab], {}, [dict(tab, active=True, **changes)]]
+            ok, _ = ar.browser_control.focus_existing_tab(bridge, "docs", self.cancel)
+            self.assertEqual(ok, expected)
+            self.assertEqual(bridge.call.call_args_list[1].args, ("activate", {"tabId": 7}))
+
+    def test_tab_lookup_does_not_guess_or_open(self):
+        tab = dict(id=7, title="Docs", url="https://example.org/docs")
+        for name, tabs in [("docs", [tab, dict(tab, id=8)]), ("youtube", [dict(tab, title="YouTube")]),
+                           ("second", [tab]), ("docs", None), ("docs", [dict(tab, title="Docs login")])]:
+            bridge = Mock()
+            bridge.call.return_value = tabs
+            ok, _ = ar.browser_control.focus_existing_tab(bridge, name, self.cancel)
+            self.assertFalse(ok)
+            bridge.call.assert_called_once_with("tabs")
+
     def test_all_adapters_declare_complete_contract_metadata(self):
         domains = {spec.domain for spec in ar.ADAPTERS.values()}
         self.assertTrue({"windows", "browser", "media", "developer", "memory", "vision"}.issubset(domains))
@@ -184,7 +215,7 @@ class AdapterContractTests(unittest.TestCase):
              patch.object(ar.windows_agent, "verified", return_value=True), \
              patch.object(ar.tool_bridge, "run", return_value="Volume is 40%."), \
              patch.object(ar.tool_bridge, "verified", return_value=True), \
-             patch.object(ar.integrations, "run", return_value="1. GitHub\n2. Docs"):
+             patch.object(ar.integrations, "run", return_value="You have 2 tabs open: GitHub; Docs."):
             r_win = ar.invoke("desktop_app", {"action": "open", "app": "chrome"}, cancel=self.cancel)
             r_med = ar.invoke("system_volume", {"action": "set", "percent": 40}, cancel=self.cancel, approve=self.approve)
             r_brw = ar.invoke("chrome_tabs_list", {}, box=box, cancel=self.cancel, approve=self.approve)

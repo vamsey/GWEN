@@ -14,6 +14,8 @@ import agent_tasks
 import general_reasoner
 import reasoning_agent
 import semantic_intent
+import informal_language
+import guided_inspection
 from memory.privacy import contains_secret, looks_like_injection
 import run_scope
 import autonomous_agent
@@ -90,10 +92,10 @@ def allowed(route: Route) -> bool:
     """Fail closed before synchronous shortcuts and before worker dispatch."""
     if autonomous_agent.get_mode() != autonomous_agent.AgentMode.OBSERVE:
         return True
-    if route.kind in {"agent_mode", "clarify", "vision", "page_read", "goal", "memory_answer"}:
+    if route.kind in {"inspect_controls","compare_tabs","agent_mode", "clarify", "vision", "page_read", "goal", "memory_answer"}:
         return True
     if route.kind == "skill":
-        return bool(route.payload and route.payload[0] == "list")
+        return bool(route.payload and route.payload[0] in {"list","suggest"})
     if route.kind == "checkpoint":
         return bool(route.payload and route.payload[0] == "discard")
     if route.kind == "desktop":
@@ -108,7 +110,34 @@ OBSERVE_NOTICE = "Observe mode allows inspection only. Switch to Assist or Agent
 
 
 def classify(text: str, targets) -> Route:
+    if (len(text) <= 350 and not contains_secret(text) and not looks_like_injection(text)
+            and not agent_tasks.has_hard_block(text)):
+        inspection = guided_inspection.request(text)
+        if inspection:
+            route = Route(inspection[0], text, inspection[1], "Checking selected sources locally...", True)
+            return route if allowed(route) else Route("clarify",text,OBSERVE_NOTICE)
+        meaning = informal_language.interpret(text, getattr(targets, "memory", None))
+        if meaning:
+            if meaning.question:
+                return Route("clarify", text, meaning.question)
+            if meaning.alias:
+                route = Route("language_alias", text, meaning.alias)
+                return route if allowed(route) else Route("clarify", text, OBSERVE_NOTICE)
+            if meaning.music:
+                route = Route("music_source", text, None, "Checking music playback...", True)
+                return route if allowed(route) else Route("clarify", text, OBSERVE_NOTICE)
+            steps = [dict(step, depends_on=[f"s{i}"] if i else [])
+                     for i, step in enumerate(meaning.steps)]
+            try:
+                plan = general_reasoner.validate_plan({"mode":"execute", "steps":steps}, meaning.text)
+            except ValueError:
+                return Route("clarify", text, "Could you confirm the app and value?")
+            if plan.mode != "execute":
+                return Route("clarify", text, plan.message)
+            return Route("informal", text, plan, "Checking the request...", True)
     route = _classify(text, targets)
+    if route.kind in {"tool", "media", "desktop"} and agent_tasks.has_hard_block(text):
+        return Route("clarify", text, "I cannot run a restricted command. Which supported action did you mean?")
     if _needs_interpretation(text, route):
         # Preserve the actual utterance. A lossy parser rewrite is not the request.
         return Route("brain", text, "interpret", "Understanding the request...", True, False)
@@ -126,7 +155,7 @@ def _needs_interpretation(text, route):
     cmd = tools_gwen.normalize(text)
     if route.kind == "tool":
         diagnostic, command = route.payload
-        if diagnostic or not command or command[0] not in {"volume", "theme", "set_timer"}:
+        if diagnostic or not command or command[0] not in {"volume", "theme", "set_timer", "window_action"}:
             return False
     elif route.kind == "integration":
         if route.payload[0][0] not in {"spotify_play", "chrome_video"}:
@@ -134,6 +163,11 @@ def _needs_interpretation(text, route):
     elif route.kind == "desktop":
         task, planned = route.payload
         if not planned and task and cmd in {" ".join(filter(None, task)), "list apps"}:
+            return False
+    elif route.kind == "project_flow":
+        # Keep project-specific diagnostics, approved repairs and reports in their specialist.
+        if not re.search(r"\b(?:git|tests?|maven|gradle|intellij|vscode)\b", cmd) or re.search(
+                r"\b(?:fix|diagnose|debug|repair|troubleshoot|report|summary|summarize|explain|why)\b", cmd):
             return False
     elif route.kind == "local_or_brain":
         # Qt handles local lookups and explicit search shortcuts. Other text
@@ -145,7 +179,7 @@ def _needs_interpretation(text, route):
         return False
     if route.kind == "clarify" and route.payload == OBSERVE_NOTICE:
         return False
-    if re.search(r"(?i)\b(?:clipboard|password|credential|secret|remember|forget|recall|notes?|screenshots?|files?|folders?|routines?|skills?|checkpoint)\b|[a-z]:[\\/]|https?://", text):
+    if re.search(r"(?i)\b(?:clipboard|password|credential|secret|remember|forget|recall|notes?|screenshots?|files?(?!\s+explorer\b)|folders?|routines?|skills?|checkpoint)\b|[a-z]:[\\/]|https?://", text):
         return False
     if re.fullmatch(r"(?:set )?(?:(?:system|spotify|chrome) )?volume (?:to )?\d{1,3}%?|(?:mute|unmute|pause|resume)(?: spotify| chrome)?|(?:start|set) (?:a )?timer (?:for )?\d+ (?:seconds?|minutes?|hours?)", cmd):
         return False
@@ -169,6 +203,9 @@ def _classify(text: str, targets) -> Route:
     if CALCULATOR_RE.fullmatch(normalized):
         return Route(kind="calculator", text=text, status_text="Checking Calculator...")
 
+    suggest = re.fullmatch(r"(?:suggest|find|recommend|show) (?:my )?skills? (?:for |like )?([a-z0-9 ]{2,50})",normalized)
+    if suggest:
+        return Route("skill",text,("suggest",suggest[1]),"Looking up saved workflows...")
     m_sk_save = _SKILL_SAVE_RE.fullmatch(normalized)
     if m_sk_save:
         return Route(kind="skill", text=text, payload=("save", m_sk_save.group(1).strip()), status_text="Saving skill...")
@@ -259,6 +296,12 @@ def _classify(text: str, targets) -> Route:
     if re.fullmatch(r"(?:summari[sz]e|give me a summary of|what is on|read) (?:this |the |my )?(?:current |active )?(?:chrome )?(?:page|tab|webpage)", cmd):
         return Route("page_read", resolved, None, "Reading Chrome locally...", True)
     button = re.fullmatch(r"(?:click|press|invoke) (?:the )?([a-z0-9 ._-]{1,45}?) (?:button )?(?:in|on) (notepad|calculator|paint)", cmd)
+    if not button:
+        button = re.fullmatch(r"(?:click|press|invoke) (?:the )?([a-z0-9 ._-]{1,45}?) button (?:in|on) ([a-z0-9 ._-]{2,40})", cmd)
+        if button and (button[2] in {"chrome","edge","firefox","brave","microsoft edge"} or
+                       re.search(r"\b(?:and|then|unless|if|except|instead|without|or|not)\b",cmd) or
+                       agent_tasks.has_hard_block(text) or contains_secret(text)):
+            button = None
     if button:
         return Route("button", resolved, button.groups(), "Checking controls...", True)
     if (cmd not in _GIT_INSPECT_MAP and not _DEV_TESTS_RE.fullmatch(cmd)
@@ -411,13 +454,23 @@ def _dispatch(
         return OBSERVE_NOTICE, ""
     kind = route.kind
 
+    if kind == "language_alias":
+        word, target = route.payload
+        if not mem or cancel.is_set():
+            return "No active session.", ""
+        mem.language_aliases[word] = target
+        reply = f"For this session, I'll open {target} when you say 'open {word}'."
+        if turn_id:
+            mem.complete_turn(turn_id, reply, route_kind=kind, provider="direct", local_only=True)
+        return reply, ""
+
     if kind == "memory_answer":
         reply = str(route.payload or "")
         if mem is not None and turn_id and not cancel.is_set():
             mem.complete_turn(turn_id, reply, route_kind=kind, provider="direct", local_only=True)
         return reply, ""
 
-    _LOCAL_ONLY_ROUTES = frozenset({"agent", "dev", "page_read", "vision", "memory_answer", "goal", "autonomous", "project_flow"})
+    _LOCAL_ONLY_ROUTES = frozenset({"navigate_tab","inspect_controls","compare_tabs","music_source", "informal", "agent", "dev", "page_read", "vision", "memory_answer", "goal", "autonomous", "project_flow"})
     _LOCAL_ONLY_INTEGRATIONS = frozenset({"chrome_read", "chrome_tabs", "remember", "recall", "list_memories", "forget"})
     _LOCAL_ONLY_TOOLS = frozenset({"read_clipboard", "copy_to_clipboard", "read_notes", "take_note", "take_screenshot", "find_files"})
 
@@ -485,6 +538,8 @@ def _dispatch(
                                 if (kind == "media" and route.payload and route.payload[0] == "app_volume")
                                 else ""
                             )
+                            if tool_name == "run_tests":
+                                rec_kind, rec_target = "run_tests", semantic_intent.project_binding(mem)
                             mem.record_action(
                                 task_id,
                                 step_id=f"exec_{kind}",
@@ -521,7 +576,31 @@ def _dispatch(
                 )
         return reply, suggestion
 
-    if kind not in {"agent", "goal", "autonomous", "project_flow", "brain"} and not (kind == "desktop" and route.payload[1]):
+    # A delegated executor charges its own step budget. Never charge the
+    # outer route as a second action for a one-step typed plan.
+    delegated = (kind in {"music_source","informal","agent","goal","autonomous","project_flow","brain","desktop"}
+                 or (kind == "skill" and route.payload[0] == "run")
+                 or (kind == "media" and route.payload[0] == "app_volume")
+                 or (kind == "tool" and not route.payload[0] and route.payload[1]
+                     and (route.payload[1][0] in {"volume","theme","set_timer"} or (
+                         route.payload[1][0] == "window_action" and route.payload[1][1].get("action") in {"minimize","maximize","restore"}))))
+    if kind == "music_source":
+        # Only an unambiguous music player may be adjusted. A browser or call
+        # app may carry the conversation itself. Never lower master volume.
+        snap = general_reasoner.collect_environment_snapshot()
+        audio = snap.get("active_audio_apps", {})
+        players = [key for key in ("spotify", "vlc")
+                   if audio.get(key, {}).get("playing") and not audio[key].get("muted")]
+        if len(players) != 1:
+            return _finalize("Which app's music should I turn down?", local_only=True)
+        plan = general_reasoner.control_plan("app_volume", {"app":players[0], "action":"down"})
+        route = Route("informal", route.text, plan)
+    if route.kind == "informal":
+        outcome = general_reasoner.reason_and_execute(
+            route.text, cancel=cancel, progress=progress, approve=approve, notify=notify,
+            targets=targets, memory=mem, task_id=task_id, plan=route.payload, local_plan=True)
+        return _finalize(outcome, tool_name="informal", local_only=True)
+    if not delegated:
         cancel.action()
     try:
         if kind == "project_flow":
@@ -533,6 +612,23 @@ def _dispatch(
                 tool_name="project_flow",
                 local_only=True,
             )
+        if kind in {"inspect_controls","compare_tabs","navigate_tab"}:
+            if kind == "inspect_controls":
+                ok, reply = guided_inspection.controls(*route.payload, cancel)
+            else:
+                box = tool_bridge.registry()
+                if not box:
+                    return _finalize("Chrome integration is unavailable.", local_only=True)
+                from jarvis import chrome_bridge
+                bridge = chrome_bridge.get(box.cfg)
+                if not bridge or not bridge.connected:
+                    return _finalize("Chrome is disconnected.", local_only=True)
+                if kind == "navigate_tab":
+                    ok, reply = run_scope.dispatch("chrome_tab", {"name":route.payload[0]},
+                        lambda: guided_inspection.navigate(bridge, *route.payload, cancel))
+                else:
+                    ok, reply = guided_inspection.compare(bridge, *route.payload, cancel)
+            return _finalize(reply, verified=ok, tool_name=kind, local_only=True)
         if kind == "page_read":
             return _finalize(
                 workflows.summarize_tab(cancel, memory=mem, task_id=task_id),
@@ -541,7 +637,8 @@ def _dispatch(
             )
         if kind == "button":
             from memory.schemas import TaskStatus
-            btn_reply = desktop_control.invoke_named_button(*route.payload, approve, cancel)
+            btn_reply = run_scope.dispatch("button", {"target":route.payload},
+                lambda: desktop_control.invoke_named_button(*route.payload, approve, cancel))
             low_b = btn_reply.lower()
             if "the window content changed." in low_b:
                 return _finalize(btn_reply, verified=True, status=TaskStatus.COMPLETED, tool_name="button")
@@ -643,7 +740,8 @@ def _dispatch(
                 local_only=True,
             )
         if action_kind == "open_ide":
-            res = dev_assistant.open_workspace(project, arg, approve, cancel)
+            res = run_scope.dispatch("dev_project", {"action":"open_" + arg.replace(" ", "")},
+                lambda: dev_assistant.open_workspace(project, arg, approve, cancel))
             if res.get("ok") and mem is not None:
                 mem.project.upsert_project(root=project.root, name=project.name, preferred_ide=res["ide"])
             return _finalize(
@@ -655,7 +753,8 @@ def _dispatch(
             if project.build_system != arg:
                 return _finalize(f"Project '{project.name}' uses {project.build_system}, not {arg}.", verified=False, tool_name="run_tests")
             try:
-                res = dev_assistant.run_build(project, "test", approve, cancel)
+                res = run_scope.dispatch("dev_project", {"action":"run_tests"},
+                    lambda: dev_assistant.run_build(project, "test", approve, cancel))
                 if mem is not None and not cancel.is_set() and res.exit_code >= 0:
                     mem.record_build_result(project_info=project, build_result=res, task_id=task_id)
                 return _finalize(
@@ -709,9 +808,9 @@ def _dispatch(
 
     if kind == "browser":
         payload, box = route.payload
-        res = browser_control.search_and_play_first_video(
-            payload["query"], box, cancel=cancel, progress=progress
-        )
+        res = run_scope.dispatch("youtube_search_play", {"query":payload["query"]},
+            lambda: browser_control.search_and_play_first_video(
+                payload["query"], box, cancel=cancel, progress=progress))
         if res.get("ok"):
             targets.record("youtube", True)
             if mem is not None:
@@ -751,7 +850,9 @@ def _dispatch(
     if kind == "integration":
         task, box = route.payload
         iname, iargs = task
-        reply = integrations.run(task, box, approve, notify, cancel, progress)
+        reply = run_scope.dispatch(iname, iargs,
+            lambda: integrations.run(task, box, approve, notify, cancel, progress),
+            read_only=iname in {"chrome_read","chrome_tabs","chrome_status","recall","list_memories"})
         low_i = (reply or "").lower()
         ok_int = bool(reply) and not any(
             m in low_i for m in (
@@ -800,6 +901,8 @@ def _dispatch(
             w_app = canonical_app(tools_gwen.normalize(params.get("name") or params.get("app") or ""))
             if w_act in {"minimize", "maximize", "restore"} and w_app in PLANNER_TARGETS:
                 control = ("window_action", {"action": w_act, "app": w_app})
+            elif w_act in {"minimize", "maximize", "restore"}:
+                return _finalize("Which supported window should I change?", verified=False)
     elif kind == "media" and route.payload[0] == "app_volume":
         control = route.payload
     if control:
@@ -820,7 +923,9 @@ def _dispatch(
         reply = (
             tool_bridge.diagnostics()
             if diagnostic
-            else tool_bridge.run(*command, approve, notify, route.text)
+            else run_scope.dispatch(command[0], command[1],
+                lambda: tool_bridge.run(*command, approve, notify, route.text),
+                read_only=command[0] in tool_bridge.READ)
         )
         if command and command[0] == "window_action" and reply == "Window updated.":
             targets.observed(*command, report=reply)
@@ -842,7 +947,7 @@ def _dispatch(
         ok = False
         try:
             handler = media.control if tool == "media_control" else appvolume.control
-            ok, reply = handler(**params)
+            ok, reply = run_scope.dispatch(tool, params, lambda: handler(**params))
             if ok:
                 targets.observed(tool, params, report=reply)
         except Exception as exc:
@@ -887,11 +992,18 @@ def _dispatch(
         if action == "save":
             ok_s, reply_s = general_reasoner.save_last_trace_as_skill(sname, store=sstore)
             return _finalize(reply_s, verified=ok_s, tool_name="skill_save", local_only=True)
-        if action == "list":
-            skills = sstore.list_skills(include_revoked=False)
+        if action in {"list","suggest"}:
+            skills = sstore.suggestions(sname) if action == "suggest" else sstore.list_skills(include_revoked=False)
+            if not skills and action == "suggest":
+                return _finalize("No matching saved workflows.", verified=True, local_only=True)
             if not skills:
                 return _finalize("No saved skills yet. Run a task and say 'save that as a skill called <name>'.", verified=True, tool_name="skill_list", local_only=True)
-            lines = [f"- {sk.name} ({len(sk.steps)} step{'s' if len(sk.steps) != 1 else ''}): {sk.description[:80]}" for sk in skills]
+            lines = []
+            for sk in skills:
+                info = sk.provenance
+                good = info.get("completed",0)
+                runs = good + info.get("failed",0) + info.get("partial",0)
+                lines.append(f"- {sk.name} ({len(sk.steps)} steps, {good}/{runs} completed) — {sk.description[:80]}")
             return _finalize("Saved skills:\n" + "\n".join(lines), verified=True, tool_name="skill_list", local_only=True)
         if action in {"delete", "revoke"}:
             rec = sstore.find_by_name(sname)

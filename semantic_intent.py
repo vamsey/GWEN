@@ -65,7 +65,10 @@ def reconcile_mixer(cmd, args):
 
 
 def duration(raw):
-    raw = re.sub(r"(?<=\d)-(?=[a-z])", " ", raw)
+    raw = re.sub(r"(?<=\d)-(?=[a-z])", " ", raw).replace(" plus ", " and ")
+    quarter = re.fullmatch(r"(?:a |one )?quarter (?:of )?(?:an? )?(hour|minute)", raw)
+    if quarter:
+        return 900 if quarter[1] == "hour" else 15
     half = re.fullmatch(r"half (?:an? )?(hour|minute)", raw)
     if half:
         return 1800 if half[1] == "hour" else 30
@@ -88,7 +91,7 @@ def duration(raw):
     return seconds if 1 <= seconds <= 86400 else None
 
 
-def last_control(memory, *, current_turn_id=None):
+def previous_task(memory, *, current_turn_id=None):
     if memory is None:
         return None
     turns = memory.conversation.all_turns(include_cancelled=True)
@@ -102,7 +105,38 @@ def last_control(memory, *, current_turn_id=None):
             and 0 <= time.time() - last.completed_at < 600):
         return None
     task = memory.working.get_task(last.task_id)
-    if not (task and task.turn_id == last.turn_id and task.verified and task.completed_steps):
+    return task if task and task.turn_id == last.turn_id else None
+
+
+def project_binding(memory):
+    """Opaque local identity. Never include this value in model snapshots."""
+    if memory is None:
+        return ""
+    project = memory.project.get()
+    if project is None:
+        return ""
+    return project.project_id if isinstance(project.project_id, str) else ""
+
+
+def last_tests(memory, current_turn_id=None):
+    task = previous_task(memory, current_turn_id=current_turn_id)
+    if task is None:
+        return None
+    steps = list(task.completed_steps) + list(task.failed_steps)
+    if not steps:
+        return None
+    last = max(steps, key=lambda s: s.timestamp)
+    if not last.verified or last.kind != "run_tests" or not last.target:
+        return None
+    if last.target != project_binding(memory):
+        return None
+    stack = memory.project.get().build_system
+    return stack if stack in {"maven", "gradle"} else None
+
+
+def last_control(memory, *, current_turn_id=None):
+    task = previous_task(memory, current_turn_id=current_turn_id)
+    if not (task and task.verified and task.completed_steps):
         return None
     step = task.completed_steps[-1]
     if step.verified and step.kind in ("mixer", "volume", "media"):

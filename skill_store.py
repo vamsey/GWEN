@@ -10,7 +10,7 @@ Learns reusable multi-step tool sequences strictly from verified, completed trac
 """
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 import json
 import logging
 from pathlib import Path
@@ -341,6 +341,32 @@ class SkillStore:
     def list_skills(self, *, include_revoked: bool = False) -> list[SkillRecord]:
         with self._lock:
             return [s for s in self._skills.values() if include_revoked or not s.revoked]
+
+    def record_result(self, skill_id, status):
+        """Local aggregate outcomes only, without storing prompts or tool output."""
+        if status not in {"completed","failed","partial"}:
+            return
+        with self._lock:
+            self._load()
+            rec = self._skills.get(skill_id)
+            if rec is None or rec.revoked:
+                return
+            info = dict(rec.provenance)
+            info[status] = int(info.get(status,0)) + 1
+            info["last_result"] = status
+            info["last_run"] = time.time()
+            self._skills[skill_id] = replace(rec, provenance=info)
+            self._save()
+
+    def suggestions(self, query):
+        words = set(re.findall(r"[a-z0-9]+",query.lower())) - {"the","my","for","a","skill","me"}
+        def rank(rec):
+            info = rec.provenance
+            match = len(words.intersection(rec.name.split()))
+            good = info.get("completed",0)
+            total = good + info.get("failed",0) + info.get("partial",0)
+            return match, (good+1)/(total+2), info.get("last_run",0)
+        return sorted((s for s in self.list_skills() if rank(s)[0]),key=rank,reverse=True)[:5]
 
     def revoke_skill(self, skill_id: str, reason: str = "user_revoked") -> bool:
         with self._lock:

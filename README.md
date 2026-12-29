@@ -275,3 +275,28 @@ GWEN now maintains unified session, working, episodic, semantic, and project-sco
 ## Phase 4.10
 
 GWEN checks proposed actions against the request. Cloud plans with writes may require an extra review call to the configured provider. If review is unavailable, GWEN asks for clarification. Exact local shortcuts can still run offline. See [scope and benchmark results](PHASE_4_10.md).
+
+## Phase 4.12
+
+GWEN now tracks attempted actions across execution paths and checks dependencies before dispatch. Multi-step reliability remains experimental. See [PHASE_4_12.md](PHASE_4_12.md) for local results and reproduction steps.
+
+## Phase 4.13
+
+Native function proposals and bounded goal checks are available in the online general planner. Real provider performance remains unverified. See [PHASE_4_13.md](PHASE_4_13.md).
+
+
+## Agent reliability review | 2026-12-29
+
+Named Chrome tab switching checks the active tab after switching. For multiple matching titles, use a more specific name or an ordinal. Automatic system volume increases stop at 85% and leave higher levels unchanged.
+
+
+## Informal commands
+
+Try 'opn spotfy nd ply After Hrs', 'opn chorme nd notpad', 'dont close spotfy just make it silent', or 'chorme lo sound tagginchu'. For a session nickname, say 'when I say jukebox I mean Spotify', then 'open jukebox'. Clearing the session removes nicknames.
+
+After opening Spotify, try 'make it 30', 'nah little more', then 'now do same for Chrome'. A little more or less means ten percentage points from the last verified set level. Automatic increases stop at 85%. References expire after ten minutes or an unrelated turn. Windows needs an audio session for the target app. Music complaints handled locally require a single playing, unmuted Spotify or VLC source.
+
+
+## Windows, Chrome and workflow updates
+
+Try 'show buttons in the active window', 'compare tabs Alpha and Beta about battery', 'switch to tab Guide and find installation' or 'suggest skills for study'. Use unique fragments from your open Chrome tab titles and keep the extension disabled for incognito. See [local implementation and limits](PHASE_4_14_20.md).

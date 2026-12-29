@@ -54,8 +54,24 @@ def validate(steps):
     return tuple(steps)
 
 
+def idle_seconds():
+    """Release local model weights sooner when Windows has little available RAM."""
+    if os.getenv("GWEN_PROVIDER","local").lower() != "local":
+        return 120
+    try:
+        import psutil
+        available = psutil.virtual_memory().available
+        if available < 768 * 1024**2:
+            return 5
+        if available < 1536 * 1024**2:
+            return 25
+    except (ImportError, OSError, AttributeError):
+        pass
+    return 120
+
+
 class PlanningWorker:
-    """Serialize requests and reuse warmed model weights for two minutes."""
+    """Serialize requests and reuse warmed weights for up to two minutes."""
     def __init__(self):
         self.lock = threading.Lock()
         self.child = None
@@ -120,7 +136,7 @@ class PlanningWorker:
                         scope.charge(result.get("usage"), (payload, output),
                                      os.getenv("GWEN_PROVIDER", "local") == "local")
                         scope.checkpoint()
-                    self.timer = threading.Timer(120, self.expire)
+                    self.timer = threading.Timer(idle_seconds(), self.expire)
                     self.timer.daemon = True
                     self.timer.start()
                     return result

@@ -47,6 +47,9 @@ class MemoryManager:
         self.storage = MemoryStorage(db_path=db_path, max_episodes=max_episodes)
         self.conversation = ConversationMemory(session_id=session_id, persist_session=persist_session)
         self.working = WorkingMemory()
+        self.last_language_control = None
+        self.language_aliases = {}
+        self.workflow_counts = {}
         self.episodic = EpisodicMemory(self.storage)
         self.semantic = SemanticMemory(self.storage, facts_path=facts_path)
         self.project = ProjectMemory(self.storage)
@@ -532,6 +535,9 @@ class MemoryManager:
         with self._lock:
             new_sid = self.conversation.reset()
             self.working.clear()
+            self.language_aliases.clear()
+            self.workflow_counts.clear()
+            self.last_language_control = None
             self.semantic.clear_session_overrides()
             self.project.clear_active_project()
             return new_sid

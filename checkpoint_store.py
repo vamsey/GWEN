@@ -25,6 +25,7 @@ import win32crypt
 import adapter_registry
 import autonomous_agent as aa
 import failure_recovery
+import execution_policy
 from approval import RequiredReview
 from tools_gwen import ROOT
 
@@ -244,6 +245,7 @@ class CheckpointStore:
         reports: list[str] | None = None,
         attempted_count: int | None = None,
         revisions_used: int | None = None,
+        expected_targets: dict[str, str] | None = None,
         elapsed_seconds: float | None = None,
     ) -> CheckpointRecord:
         with self._lock:
@@ -274,7 +276,7 @@ class CheckpointStore:
                 max_steps=cur.max_steps,
                 max_revisions=cur.max_revisions,
                 max_seconds=cur.max_seconds,
-                expected_targets=dict(cur.expected_targets),
+                expected_targets=dict(cur.expected_targets if expected_targets is None else expected_targets),
                 adapter_versions=dict(cur.adapter_versions),
             )
             self._records[checkpoint_id] = updated
@@ -383,6 +385,7 @@ class CheckpointStore:
             else:
                 # Interrupted external write -> outcome is uncertain; permanently prevent replay!
                 uncertain_writes.add(sig)
+                uncertain_writes.add(execution_policy.identity(tool, args))
                 skipped_interrupted = label
 
         candidate_steps.extend(rec.pending_steps)
@@ -396,10 +399,11 @@ class CheckpointStore:
             label = str(st.get("label") or tool)
             ro = bool(st.get("read_only", adapter_registry.is_read_only_call(tool, args)))
             sig = failure_recovery.step_signature(tool, args, label)
-            if not ro and (sig in completed_writes or sig in uncertain_writes or sig in seen_sigs):
+            keys = {sig, execution_policy.identity(tool, args)}
+            if not ro and keys.intersection(completed_writes | uncertain_writes | seen_sigs):
                 continue
             if not ro:
-                seen_sigs.add(sig)
+                seen_sigs.update(keys)
             safe_remaining.append(st)
 
         if not safe_remaining:

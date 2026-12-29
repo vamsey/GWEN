@@ -169,3 +169,28 @@ Online interpretation can reconsider early clarifications and non-exact matches 
 - `benchmark_411.py` evaluates GWEN end-to-end through the real production pipeline (`command_router` → `MemoryManager` → `ContextEngineer` → `semantic_intent` → `general_reasoner` → `intent_guard` → `review_effects` → `failure_recovery`) with `SimOS` isolating all external OS/browser/app effects.
 - `agent_tasks.has_hard_block()` cleanly separates hard destructive/shell blocks from legacy regex `SOFT_BLOCK` exclusions so cloud interpretation can safely handle positive-action + exclusion utterances (`don't open Notepad`, `don't mute it`) and safe test-suite phrasing (`execute ... tests`), while `intent_guard._negation_violated()` deterministically blocks any step violating an exclusion and enforces symmetric app+system audio conflict refusal.
 - `window_action` (for `PLANNER_TARGETS`) is unified onto `general_reasoner.control_plan()`, `discord` is registered in `app_registry.MANAGED_PROCESSES`, `review_effects()` receives full privacy-safe snapshot metadata and filters read-only probes out of mutating proposals, and `llm_resilience.post_with_retry()` fails fast on non-retryable HTTP 429 (`x-should-retry: false` or `Retry-After > 15s`). See [PHASE_4_11.md](PHASE_4_11.md), [BENCHMARK_4_11.md](BENCHMARK_4_11.md), and [FAILURE_ANALYSIS_4_11.md](FAILURE_ANALYSIS_4_11.md).
+
+## Phase 4.12
+
+Run scope shares effect reservations across dispatch paths. execution_policy.py orders dependencies and tracks effect identities. General reasoning discovers mode-filtered adapters and preserves independent work after failures. Specialist planners retain domain checks. See [PHASE_4_12.md](PHASE_4_12.md) for boundaries and tests.
+
+## Phase 4.13
+
+Online general planning offers mode-filtered native functions. Native batches feed projected evidence into bounded goal evaluation. Specialist and JSON fallback routes remain separate. See [PHASE_4_13.md](PHASE_4_13.md).
+
+
+## Agent reliability review | 2026-12-29
+
+Named tab adapters use browser_control.focus_existing_tab and activate for URL, window and active-state checks. Checkpoint resume compares execution_policy.identity alongside older step signatures for interrupted and pending writes.
+
+
+## Phase 4.14 informal language
+
+The router keeps original text and checks bounded whole-request patterns before legacy shortcuts. informal_language.py resolves app aliases and a limited set of spelling variants within typed slots. Candidate actions go through general_reasoner.validate_plan and reason_and_execute with shared budgets, mode, approvals, ledger and verification. Music source selection reads session metadata in the worker. Unmatched requests retain the existing planner path. Both planning prompts include agent_protocol.LANGUAGE_GUIDE.
+
+MemoryManager holds explicit app nicknames and the last verified single control in RAM. Reuse requires the preceding verified task ID and semantic_intent.previous_task freshness. Session reset clears both. No raw tool output is parsed to learn a control.
+
+
+## Phases 4.14 through 4.20
+
+guided_inspection.py handles structured UIA listings and bounded comparison and navigation of named tabs. execution_context.py projects opaque checkpoint identities and validates structured readbacks. general_reasoner.py checks dependent actions after public observations and records verified workflow patterns. skill_store.py records encrypted outcomes. See [implementation notes](PHASE_4_14_20.md) for boundaries and tests.

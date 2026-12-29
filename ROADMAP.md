@@ -155,3 +155,32 @@ The [detailed checklist](PHASE_4_CHECKLIST.md) tracks 4.1 through 4.6. The earli
 - [x] 4.11.2–4.11.6 Live full-pipeline evaluation (`benchmark_411.py`, 100% simulated desktop effects) across frozen 155-task unseen dataset (`SHA-256: aa80e7ae...`), 20-task controlled Unified Memory ablation (`+20.0%` lift), and Groq vs. OpenRouter comparison.
 - [x] 4.11.7 Architectural defect fixes (`V08`, `S07`, `review_effects`, `intent_guard`, `has_hard_block`, `window_action` unification, `llm_resilience` fail-fast), 12 new regression tests (`318/318` PASS), post-fix replay (`146/155 = 94.19%`), and untouched 55-task fresh unseen holdout (`47/55 = 85.45%`, raw LLM `95.65%`, `0` unauthorized, `0` private leaks). See [PHASE_4_11.md](PHASE_4_11.md), [BENCHMARK_4_11.md](BENCHMARK_4_11.md), and [FAILURE_ANALYSIS_4_11.md](FAILURE_ANALYSIS_4_11.md).
 - [ ] Next before Phase 5: Risk-gate 2nd-pass `review_effects()` to halve latency & double Groq daily capacity, and close the 5 holdout edge cases (`H04`, `H26`, `H33`, `H34`, `H47`/`H49`).
+
+## Phase 4.12 | Implementation and local evaluation
+
+Stages 1-9 have focused coverage. Stage 10 has a constrained local benchmark. Independent open-ended evaluation and production acceptance remain open. See [PHASE_4_12.md](PHASE_4_12.md).
+
+## Phase 4.13
+
+Native proposed tool calls, batch-level goal evaluation, repetition detection and browser delivery checks implemented. Live model comparison and independent evaluation remain pending. See [PHASE_4_13.md](PHASE_4_13.md).
+
+
+## Agent reliability review | 2026-12-29
+
+- [x] Regression tests for Chrome focus drift, volume cap direction and equivalent interrupted builds.
+- [ ] Verify project and browser identity through the normal resume route after target changes.
+- [ ] Measure independent real-planner completion and false success with simulated effects.
+
+
+## Phase 4.14 language understanding
+
+- [x] Local informal commands, corrections, verified audio follow-ups, session nicknames and planner instructions.
+- [x] Generated regression matrix and simulated conversation tests.
+- [ ] Measure unseen natural requests with production planners and simulated effects. Separate wrong actions, needless clarifications and missed clauses. Mixed-language support is limited.
+
+
+## Phases 4.14 through 4.20 local work
+
+- [x] Local desktop planner smoke test, dependent-action checks, control discovery, open-tab comparison, skill feedback, target binding, schema cache and low-memory worker expiry.
+- [ ] Independent provider evaluation, real desktop and browser acceptance, and sustained latency/RAM measurements.
+- [ ] Broader browser research and unfamiliar application coverage. See [limits](PHASE_4_14_20.md).

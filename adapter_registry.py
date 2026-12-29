@@ -440,7 +440,8 @@ def invoke(
 
     if name == "timer_list":
         report = tool_bridge.run("list_timers", {}, approve, notify, step_label)
-        return _done(bool(report), report)
+        ok = report == "No active timers." or bool(re.fullmatch(r"#\d+: '.+' in -?\d+s(?:; #\d+: '.+' in -?\d+s)*",report or ""))
+        return _done(ok, report, readback={"count": len(re.findall(r"(?:^|; )#\d+:",report))} if ok else {})
 
     if name == "system_info":
         kind = a["kind"]
@@ -467,6 +468,10 @@ def invoke(
             if not m:
                 return _done(False, "Could not read current system volume.")
             cur = int(m[1])
+            if cur > 100:
+                return _done(False, "Invalid system volume readback.")
+            if act == "up" and cur >= 85:
+                return _done(False, f"Volume is already {cur}%. The automatic increase limit is 85%.")
             delta = int(a.get("percent", 15))
             target_pct = max(0, cur - delta) if act == "down" else min(85, cur + delta)
             v_args = {"action": "set", "percent": target_pct}
@@ -477,18 +482,19 @@ def invoke(
         else:
             v_args = {"action": "get"}
         report = tool_bridge.run("volume", v_args, approve, notify, step_label)
-        if v_args["action"] == "mute":
-            ok = bool(report and "(muted)" in report.lower())
-        elif v_args["action"] == "unmute":
-            ok = bool(report and "volume is " in report.lower() and "(muted)" not in report.lower())
-        else:
-            ok = tool_bridge.verified("volume", v_args, report)
-        return _done(ok, report, readback=v_args)
+        ok = tool_bridge.verified("volume", v_args, report)
+        observed = re.fullmatch(r"Volume is (\d{1,3})%( \(muted\))?\.?", report or "")
+        data = {"percent":int(observed[1]), "muted":bool(observed[2])} if ok and observed else {}
+        return _done(ok, report, readback=data)
 
     if name == "app_volume":
         ok, report = appvolume.control(**a)
         # Never upgrade a failed multi-session write using only the first session.
-        return _done(ok, report, readback={"app": a["app"], "action": a["action"]})
+        data = {"app": a["app"], "action": a["action"]}
+        observed = re.search(r" is at (\d{1,3})%( \(muted\))?\.?$", report or "")
+        if ok and observed:
+            data.update(percent=int(observed[1]), muted=bool(observed[2]))
+        return _done(ok, report, readback=data)
 
     if name == "media_control":
         ok, report = media.control(**a)
@@ -509,30 +515,27 @@ def invoke(
         return _done(ok, report)
 
     # --- Browser adapters ---
-    if name == "chrome_youtube_tab":
-        from jarvis import chrome_bridge
-        bridge = chrome_bridge.get(box.cfg) if box else None
-        if not bridge or not bridge.connected:
-            return _done(False, "Chrome extension isn't connected.")
-        if a.get("open_if_missing", True):
-            ok, report = reasoning_agent.ensure_youtube(bridge, cancel)
-            return _done(ok, report, readback={"open_if_missing": True})
-        report = integrations.run(("chrome_tab", {"name": "youtube"}), box, approve, notify, cancel, progress)
-        ok = bool(report) and not any(x in report.lower() for x in ("isn't open", "couldn't", "unavailable", "no matching"))
-        return _done(ok, report, readback={"open_if_missing": False})
-
-    if name == "chrome_tab":
+    if name in {"chrome_youtube_tab", "chrome_tab"}:
         if not box:
             return _done(False, "Chrome integration unavailable.")
-        report = integrations.run(("chrome_tab", a), box, approve, notify, cancel, progress)
-        ok = bool(report) and not any(x in report.lower() for x in ("isn't open", "couldn't", "unavailable", "no matching"))
-        return _done(ok, report, readback={"name": a["name"]})
+        from jarvis import chrome_bridge
+        from threading import Event
+        bridge = chrome_bridge.get(box.cfg)
+        if not bridge or not bridge.connected:
+            return _done(False, "Chrome extension isn't connected.")
+        stop = cancel if cancel is not None else Event()
+        if name == "chrome_youtube_tab" and a.get("open_if_missing", True):
+            ok, report = reasoning_agent.ensure_youtube(bridge, stop)
+            return _done(ok, report, readback={"open_if_missing": True})
+        target = "youtube" if name == "chrome_youtube_tab" else a["name"]
+        ok, report = browser_control.focus_existing_tab(bridge, target, stop)
+        return _done(ok, report, readback={"name": target} if ok else {})
 
     if name == "chrome_tabs_list":
         if not box:
             return _done(False, "Chrome integration unavailable.")
         report = integrations.run(("chrome_tabs", {}), box, approve, notify, cancel, progress)
-        ok = bool(report) and "isn't connected" not in report.lower() and "couldn't" not in report.lower()
+        ok = bool(re.match(r"(?:You have [1-9]\d* tabs? open: |Chrome has no tabs open\.$)", report or ""))
         return _done(ok, report)
 
     if name == "chrome_video":
@@ -549,14 +552,7 @@ def invoke(
         return _done(bool(res.get("ok")), res.get("message") or res.get("error") or "YouTube search failed.", readback=res)
 
     if name == "chrome_read_page":
-        report = workflows.summarize_tab(cancel)
-        low_r = (report or "").lower()
-        ok = bool(report) and not any(
-            m in low_r for m in (
-                "unavailable", "disconnected", "stopped", "single active chrome tab",
-                "active tab changed", "no readable summary",
-            )
-        )
+        ok, report = workflows.summarize_tab(cancel, structured=True)
         return _done(ok, report, readback={"local_only": True})
 
     # --- Developer adapters ---
@@ -590,7 +586,9 @@ def invoke(
                     f"{project.build_system.title()} tests {'PASSED' if res.ok else 'FAILED'} in {res.duration_s:.1f}s.\n"
                     f"{res.diagnostics.root_cause_explanation}"
                 )
-                return _done(bool(res.ok), msg, readback={"exit_code": res.exit_code, "duration_s": res.duration_s})
+                from memory.project import project_id_for_path
+                return _done(bool(res.ok), msg, readback={"exit_code": res.exit_code,
+                    "duration_s": res.duration_s, "project_id": project_id_for_path(project.root)})
             except dev_assistant.DevError as exc:
                 return _done(False, str(exc))
         try:

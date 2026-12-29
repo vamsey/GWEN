@@ -161,7 +161,9 @@ class GeneralReasonerExecutionTests(unittest.TestCase):
         self.assertEqual(route.kind, "local_or_brain")
         brain_route = cr.Route("brain", route.text)
         t1 = self.mem.begin_turn(text, route_kind="brain")
-        with patch.object(gr.tool_bridge, "run", return_value="Volume is 30%."), \
+        # A reduction to 30% needs an initial level above 30, independent of the host mixer.
+        with patch.object(gr, "collect_environment_snapshot", return_value={"system_volume": 65, "execution_mode": "AGENT"}), \
+             patch.object(gr.tool_bridge, "run", return_value="Volume is 30%."), \
              patch.object(gr.tool_bridge, "verified", return_value=True):
             reply, _ = cr.execute_async(
                 brain_route, brain=Mock(), targets=self.targets, cancel=self.cancel,

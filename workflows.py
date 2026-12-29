@@ -5,6 +5,8 @@ import re
 import time
 
 import capabilities
+import agent_protocol
+import run_scope
 import agent_tasks
 import autonomous_agent as aa
 import browser_control as browser
@@ -194,14 +196,16 @@ def run_project(cmd, cancel, pause, progress, approve, *, memory=None, task_id=N
                 else:
                     result.append(f"{len(state.staged)} staged, {len(state.modified)} modified, {len(state.untracked)} untracked.")
             elif key in {"intellij", "vscode"}:
-                opened = dev.open_workspace(project, "vs code" if key == "vscode" else key, approve, cancel)
+                opened = run_scope.dispatch("dev_project", {"action":"open_" + key},
+                    lambda: dev.open_workspace(project, "vs code" if key == "vscode" else key, approve, cancel))
                 if not opened.get("ok"):
                     raise WorkflowError(opened.get("error") or "IDE launch unverified.")
                 if memory is not None:
                     memory.project.upsert_project(root=project.root, name=project.name, preferred_ide=opened["ide"])
                 result.append(f"Opened {project.name} in {opened['ide']}.")
             else:
-                build = dev.run_build(project, "test", approve, cancel, timeout=min(120, max(1, deadline-time.monotonic())))
+                build = run_scope.dispatch("dev_project", {"action":"run_tests"},
+                    lambda: dev.run_build(project, "test", approve, cancel, timeout=min(120, max(1, deadline-time.monotonic()))))
                 if memory is not None and not cancel.is_set() and build.exit_code >= 0:
                     memory.record_build_result(project_info=project, build_result=build, task_id=task_id)
                 if build.ok:
@@ -255,7 +259,7 @@ def run_project(cmd, cancel, pause, progress, approve, *, memory=None, task_id=N
     return Outcome(out, status) if structured else out
 
 
-def summarize_tab(cancel, *, memory=None, task_id=None):
+def summarize_tab(cancel, *, memory=None, task_id=None, structured=False):
     def _record_outcome(msg: str, *, ok: bool, cancelled: bool = False) -> str:
         if memory is not None and task_id:
             from memory.schemas import TaskStatus
@@ -278,7 +282,7 @@ def summarize_tab(cancel, *, memory=None, task_id=None):
                 verified=bool(ok),
                 local_only=True,
             )
-        return msg
+        return (ok, msg) if structured else msg
 
     box = tool_bridge.registry()
     if not box:
@@ -295,6 +299,11 @@ def summarize_tab(cancel, *, memory=None, task_id=None):
     if len(tabs) != 1:
         return _record_outcome("I need a single active Chrome tab. Select one Chrome window.", ok=False)
     binding = browser.bind_tab(tabs[0])
+    scope = run_scope.current()
+    if scope and scope.active_tab:
+        expected = scope.active_tab
+        if (binding.tab_id, binding.window_id, binding.url) != (expected.tab_id, expected.window_id, expected.url):
+            return _record_outcome("The active tab changed. Please ask again.", ok=False)
     if cancel.is_set():
         return _record_outcome("Stopped.", ok=False, cancelled=True)
     page = browser.read_page(bridge, binding)
@@ -303,9 +312,12 @@ def summarize_tab(cancel, *, memory=None, task_id=None):
     tab = browser.revalidate_binding(bridge, binding, allow_same_host_path_change=False)
     if not tab.get("active"):
         return _record_outcome("The active tab changed. Please ask again.", ok=False)
-    summary = aa.safe_summarize(page["selection"] or page["text"])
-    if not summary:
+    material = page["text"] if agent_protocol.holds_nothing(page["selection"]) else page["selection"]
+    summary = aa.safe_summarize(material)
+    if agent_protocol.holds_nothing(summary):
         return _record_outcome("No readable summary found.", ok=False)
+    if scope:
+        scope.active_tab = binding
     if memory is not None and not cancel.is_set():
         memory.record_browser_page(
             tab_id=binding.tab_id,

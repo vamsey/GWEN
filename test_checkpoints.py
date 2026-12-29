@@ -36,6 +36,16 @@ class CheckpointResumeTests(unittest.TestCase):
         self.mode = self.enterContext(patch.object(aa, "get_mode", return_value=aa.AgentMode.AGENT))
         self.enterContext(patch.object(gr, "collect_environment_snapshot", return_value={"execution_mode": "AGENT"}))
 
+    def test_resume_skips_equivalent_interrupted_test_run(self):
+        def tests(stack):
+            return dict(id=stack, tool="dev_project", args={"action": "run_tests", "stack": stack},
+                        label="Run tests", read_only=False)
+        independent = dict(id="clock", tool="system_info", args={"kind": "time"}, read_only=True)
+        rec = self.store.create(user_text="Run tests and check time", pending_steps=[tests("maven"), independent])
+        self.store.save_state(rec.checkpoint_id, in_flight_step=tests("auto"), attempted_count=1)
+        pkg = self.store.prepare_resume(rec.checkpoint_id, approve=self.approve)
+        self.assertEqual(pkg.remaining_steps, (independent,))
+
     def test_crash_and_restart_never_replays_completed_or_interrupted_external_write(self):
         plan = gr.validate_plan({
             "mode": "execute",

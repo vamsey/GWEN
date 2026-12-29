@@ -2,6 +2,7 @@
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
+from execution_policy import Ledger
 import math
 import time
 
@@ -38,6 +39,7 @@ class Scope:
     active_tab: object | None = None
     fallback_approval: object | None = field(default=None, repr=False)
     fallback_provider: str = ""
+    ledger: Ledger = field(default_factory=Ledger, repr=False)
 
     def remaining(self):
         return max(0., self.started + self.budget.max_seconds - time.monotonic())
@@ -104,3 +106,27 @@ class Scope:
 def action():
     if current():
         current().action()
+
+
+def dispatch(tool, args, execute, *, read_only=False):
+    """One effect boundary for specialist executors sharing the current turn."""
+    scope = current()
+    if scope is None or read_only:
+        return execute()
+    scope.checkpoint()
+    if not scope.ledger.reserve(tool, args):
+        scope.reason = "Stopped before repeating an action."
+        raise InterruptedError(scope.reason)
+    try:
+        result = execute()
+    except BaseException:
+        scope.ledger.finish(tool, args, "uncertain")
+        raise
+    if isinstance(result, tuple):
+        verified = result[0] is True
+    elif isinstance(result, dict):
+        verified = result.get("verified", result.get("ok")) is True
+    else:
+        verified = getattr(result, "ok", None) is True
+    scope.ledger.finish(tool, args, "verified" if verified else "uncertain")
+    return result

@@ -1317,7 +1317,14 @@ class AgentRunner:
                 usage.steps_run += 1
                 attempts[step.id] = attempts.get(step.id, 0) + 1
                 try:
-                    res = execute(step, run_ctx)
+                    tool, args = step.kind, {"app":step.target_app, "origin":step.target_origin, "args":step.payload}
+                    if step.kind == "project_test":
+                        tool, args = "dev_project", {"action":"run_tests"}
+                    elif step.kind == "open_app":
+                        tool, args = "desktop_app", {"action":"open", "app":step.target_app}
+                    res = run_scope.dispatch(tool, args, lambda: execute(step, run_ctx), read_only=step.risk == "read" or step.kind == "ensure_app")
+                    if step.kind == "focus_app" and res.get("missing") and run_scope.current():
+                        run_scope.current().ledger.finish(tool, args, "confirmed_not_started")
                 except browser_control.BrowserError as exc:
                     run_ctx["tabs"].pop(step.payload.get("tab_key", "default"), None)
                     msg = str(exc)
