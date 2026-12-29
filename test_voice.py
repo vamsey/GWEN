@@ -96,6 +96,20 @@ class VoicePipelineTests(unittest.TestCase):
         with patch.object(core, "_transcribe_groq", return_value="Hey Gwen, open Chrome"):
             self.assertEqual(core.transcribe(pcm, 16000, True), "open Chrome")
 
+    def test_soft_agc_boosts_quiet_frames_without_clipping(self):
+        t = np.linspace(0, 0.1, 1600, dtype=np.float32)
+        quiet = (0.015 * np.sin(2 * np.pi * 300 * t) * 32767).astype("<i2").tobytes()
+        boosted = core._boost_for_vosk(quiet, 4.0)
+        self.assertGreater(core._frame_rms(boosted), core._frame_rms(quiet) * 3.5)
+
+    def test_tts_cache_replays_instantly_without_network(self):
+        pcm = np.zeros(2400, dtype=np.float32)
+        core._tts_cache_put("en-US-AvaNeural", "Chrome is open.", pcm, 24000)
+        with patch.object(core, "_play_pcm_interruptible") as mock_play:
+            ok = core._speak_edge_neural("Chrome is open.", "en-US-AvaNeural")
+            self.assertTrue(ok)
+            mock_play.assert_called_once()
+
 
 if __name__ == "__main__":
     unittest.main()

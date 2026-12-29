@@ -202,6 +202,17 @@ class Chat(QWidget):
         self._stt_local_action.setChecked(_core_voice.get_stt_mode() == "local")
         self._stt_local_action.triggered.connect(self._toggle_offline_stt)
 
+        mic_menu = voice_menu.addMenu("Microphone input")
+        self._mic_actions = {}
+        cur_mic = _core_voice.get_mic_device()
+        mic_choices = [("", "Windows Default")] + [(name, name) for _, name in _core_voice.list_input_devices()]
+        for mval, mlabel in mic_choices:
+            mact = mic_menu.addAction(mlabel)
+            mact.setCheckable(True)
+            mact.setChecked(mval == cur_mic)
+            mact.triggered.connect(lambda checked=False, v=mval: self._select_mic_device(v))
+            self._mic_actions[mval] = mact
+
         self.vision_action = self.more_menu.addAction("Screen vision (opt-in)")
         self.vision_action.setCheckable(True)
         import vision
@@ -838,6 +849,19 @@ class Chat(QWidget):
             _core_voice.set_stt_mode("local" if enabled else "auto")
         except (ValueError, OSError):
             self._stt_local_action.setChecked(_core_voice.get_stt_mode() == "local")
+
+    def _select_mic_device(self, name):
+        import core as _core_voice
+        try:
+            chosen = _core_voice.set_mic_device(name)
+        except OSError:
+            return
+        for k, act in getattr(self, "_mic_actions", {}).items():
+            act.setChecked(k == chosen)
+        # Restart active mic stream cleanly so the new input device takes effect immediately
+        if self.n.worker and self.n.worker.is_alive():
+            self.n.toggle()
+            QTimer.singleShot(350, self.n.toggle)
 
     def spotify_setup(self):
         import integrations

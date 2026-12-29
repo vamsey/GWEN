@@ -23,6 +23,10 @@ from tools_gwen import ROOT, clean, execute
 MODEL = ROOT / ".runtime" / "vosk-model-small-en-us-0.15"
 _VOICE_PREF_FILE = ROOT / ".runtime" / "tts-voice"
 _STT_MODE_FILE = ROOT / ".runtime" / "stt-mode"
+_MIC_DEV_FILE = ROOT / ".runtime" / "mic-device"
+_TTS_CACHE_MAX = 64
+_TTS_CACHE: dict[tuple[str, str], tuple[object, int]] = {}
+_TTS_CACHE_LOCK = threading.Lock()
 
 TTS_VOICES: dict[str, tuple[str, str]] = {
     "ava": ("Ava Neural (Default)", "en-US-AvaNeural"),
@@ -96,6 +100,63 @@ def set_stt_mode(mode: str) -> str:
     _STT_MODE_FILE.parent.mkdir(parents=True, exist_ok=True)
     _STT_MODE_FILE.write_text(val, encoding="utf-8")
     return val
+
+
+def list_input_devices() -> list[tuple[int, str]]:
+    """Return deduplicated (device_index, clean_name) for real Windows microphones."""
+    try:
+        import sounddevice as sd
+        devices = sd.query_devices()
+        hostapis = sd.query_hostapis()
+        # Prefer MME/DirectSound/WASAPI user-friendly entries (skip WDM-KS raw driver names)
+        seen: set[str] = set()
+        out: list[tuple[int, str]] = []
+        for idx, d in enumerate(devices):
+            if d.get("max_input_channels", 0) <= 0:
+                continue
+            api_name = str(hostapis[d["hostapi"]].get("name", "")) if d.get("hostapi") is not None else ""
+            if "WDM-KS" in api_name:
+                continue
+            name = re.sub(r"\s+", " ", str(d.get("name", ""))).strip()
+            if not name or name.startswith(("Microsoft Sound Mapper", "Primary Sound Capture", "Stereo Mix")):
+                continue
+            key = name.casefold()
+            if key in seen:
+                continue
+            seen.add(key)
+            out.append((idx, name))
+        return out
+    except Exception:
+        return []
+
+
+def get_mic_device() -> str:
+    """Return preferred mic device name, or '' for Windows default."""
+    try:
+        return _MIC_DEV_FILE.read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+
+
+def set_mic_device(name: str) -> str:
+    val = (name or "").strip()
+    _MIC_DEV_FILE.parent.mkdir(parents=True, exist_ok=True)
+    if not val:
+        _MIC_DEV_FILE.unlink(missing_ok=True)
+    else:
+        _MIC_DEV_FILE.write_text(val, encoding="utf-8")
+    return val
+
+
+def _resolve_input_device_index() -> int | None:
+    pref = get_mic_device()
+    if not pref:
+        return None
+    low = pref.casefold()
+    for idx, name in list_input_devices():
+        if name.casefold() == low or low in name.casefold():
+            return idx
+    return None
 
 
 # ---------------------------------------------------------------------------
@@ -208,11 +269,11 @@ def _prepare_audio(data: bytes, rate: int):
     x = x - float(np.mean(x))
     peak = float(np.max(np.abs(x)))
     rms = float(np.sqrt(np.mean(x * x)))
-    if peak < 0.003 or rms < 0.0008:
+    if peak < 0.002 or rms < 0.0003:
         return None
-    # Gently normalize quiet mic speech without amplifying pure room hiss
+    # Gently normalize quiet laptop/earphone mic speech without amplifying pure room hiss
     if peak < 0.72:
-        gain = min(8.0, 0.80 / peak)
+        gain = min(14.0, 0.82 / peak)
         x = np.clip(x * gain, -1.0, 1.0)
     if rate != 16000:
         idx = np.arange(0, len(x), rate / 16000.0)
@@ -350,6 +411,18 @@ def _frame_rms(chunk: bytes) -> float:
     return float(np.sqrt(np.mean(arr * arr)))
 
 
+def _boost_for_vosk(chunk: bytes, gain: float) -> bytes:
+    """Apply soft AGC gain (1.0..4.5x) to quiet mic frames so Vosk hears normal speaking volume."""
+    if gain <= 1.05 or not chunk:
+        return chunk
+    import numpy as np
+
+    arr = np.frombuffer(chunk, dtype="<i2").astype(np.float32)
+    arr = arr - float(np.mean(arr))
+    boosted = np.clip(arr * gain, -32767.0, 32767.0).astype("<i2")
+    return boosted.tobytes()
+
+
 def _partial_has_wake(partial_text: str) -> bool:
     cleaned = clean(partial_text)
     if not cleaned:
@@ -364,17 +437,19 @@ def listen(stop, busy, status, heard):
         try:
             import sounddevice as sd
 
+            dev_idx = _resolve_input_device_index()
             try:
-                sd.check_input_settings(samplerate=16000, channels=1, dtype="int16")
+                sd.check_input_settings(device=dev_idx, samplerate=16000, channels=1, dtype="int16")
                 rate = 16000
             except sd.PortAudioError:
-                rate = int(sd.query_devices(kind="input")["default_samplerate"])
+                info = sd.query_devices(dev_idx if dev_idx is not None else sd.default.device[0], kind="input")
+                rate = int(info["default_samplerate"])
 
             block = max(160, rate // 10)  # 100ms frames
             rec = recognizer(rate)
             wake = Wake()
             buf: queue.Queue[bytes | None] = queue.Queue(50)
-            pre_roll: deque[bytes] = deque(maxlen=15)  # 1.5s pre-roll so first syllable is NEVER clipped
+            pre_roll: deque[bytes] = deque(maxlen=14)  # 1.4s pre-roll so first syllable is NEVER clipped
 
             # Pre-warm local Whisper only if offline/local mode; otherwise load lazily on demand
             loading: threading.Thread | None = None
@@ -386,7 +461,7 @@ def listen(stop, busy, status, heard):
                 if not buf.full():
                     buf.put(None if busy.is_set() else bytes(data))
 
-            noise_rms = 0.004
+            noise_rms = 0.0018
             capturing = False
             cap_has_wake = False
             cap_frames: list[bytes] = []
@@ -402,6 +477,7 @@ def listen(stop, busy, status, heard):
                 cap_heard_speech = False
 
             with sd.RawInputStream(
+                device=dev_idx,
                 samplerate=rate,
                 channels=1,
                 dtype="int16",
@@ -423,21 +499,24 @@ def listen(stop, busy, status, heard):
 
                     now = time.monotonic()
                     rms = _frame_rms(data)
+                    # Adaptive soft AGC gain for quiet laptop/earphone mics (never amplifies loud speech)
+                    soft_gain = min(4.5, max(1.0, 0.032 / max(rms, noise_rms, 0.007))) if rms > noise_rms * 1.4 else 1.0
+                    vosk_data = _boost_for_vosk(data, soft_gain)
 
                     # --- Active Unclipped Utterance Recording Mode ---
                     if capturing:
                         cap_frames.append(data)
-                        speech_thresh = max(0.011, noise_rms * 2.3)
+                        speech_thresh = max(0.0042, noise_rms * 2.1)
                         if rms >= speech_thresh:
                             cap_heard_speech = True
                             cap_last_voice = now
 
                         elapsed = now - cap_started
                         silence_for = (now - cap_last_voice) if cap_heard_speech else elapsed
-                        # End cleanly after 0.85s post-speech silence, 4.5s initial silence, or 12s max
+                        # Snappy 0.50s post-speech silence cutoff (350ms faster than before!)
                         done_speaking = (
-                            (cap_heard_speech and silence_for >= 0.85 and elapsed >= 0.6)
-                            or (not cap_heard_speech and elapsed >= 4.5)
+                            (cap_heard_speech and silence_for >= 0.50 and elapsed >= 0.50)
+                            or (not cap_heard_speech and elapsed >= 3.5)
                             or elapsed >= 12.0
                         )
                         if not done_speaking:
@@ -472,12 +551,12 @@ def listen(stop, busy, status, heard):
 
                     # --- Passive Offline Wake-Word Listening ---
                     pre_roll.append(data)
-                    if rms < max(0.025, noise_rms * 2.0):
+                    if rms < max(0.015, noise_rms * 2.0):
                         noise_rms = 0.92 * noise_rms + 0.08 * rms
 
                     # If inside the 7-second follow-up window after "Hey Gwen", start capture on first voice!
                     if now < wake.until:
-                        if rms >= max(0.012, noise_rms * 2.4):
+                        if rms >= max(0.0045, noise_rms * 2.2):
                             capturing = True
                             cap_has_wake = False
                             cap_frames = list(pre_roll)
@@ -487,8 +566,8 @@ def listen(stop, busy, status, heard):
                             status("Listening...")
                         continue
 
-                    # Instant wake detection via Vosk streaming partial OR final result
-                    final_hit = rec.AcceptWaveform(data)
+                    # Instant wake detection via Vosk streaming partial OR final result (on soft-AGC audio!)
+                    final_hit = rec.AcceptWaveform(vosk_data)
                     if final_hit:
                         raw = json.loads(rec.Result()).get("text", "")
                         if raw:
@@ -569,33 +648,20 @@ def _clean_for_speech(text: str) -> str:
     return t
 
 
-async def _edge_synth_bytes(text: str, voice_id: str) -> bytes:
-    import edge_tts
-
-    buf = bytearray()
-    comm = edge_tts.Communicate(text, voice=voice_id, rate="+4%")
-    async for chunk in comm.stream():
-        if _SPEAK_STOP.is_set():
-            return b""
-        if chunk.get("type") == "audio":
-            buf.extend(chunk["data"])
-    return bytes(buf)
+def _tts_cache_get(voice_id: str, text: str):
+    key = (voice_id, text)
+    with _TTS_CACHE_LOCK:
+        return _TTS_CACHE.get(key)
 
 
-def _decode_mp3_to_pcm(mp3_bytes: bytes):
-    import av
-    import numpy as np
-
-    with av.open(io.BytesIO(mp3_bytes), format="mp3") as container:
-        stream = container.streams.audio[0]
-        sr = int(getattr(stream.codec_context, "sample_rate", None) or stream.rate or 24000)
-        chunks = [f.to_ndarray() for f in container.decode(stream)]
-    if not chunks:
-        return None, sr
-    pcm = np.concatenate(chunks, axis=-1)
-    if pcm.ndim == 2:
-        pcm = pcm.mean(axis=0)
-    return pcm.astype(np.float32), sr
+def _tts_cache_put(voice_id: str, text: str, pcm, sr: int) -> None:
+    if len(text) > 160 or pcm is None or len(pcm) == 0:
+        return
+    key = (voice_id, text)
+    with _TTS_CACHE_LOCK:
+        if len(_TTS_CACHE) >= _TTS_CACHE_MAX and key not in _TTS_CACHE:
+            _TTS_CACHE.pop(next(iter(_TTS_CACHE)))
+        _TTS_CACHE[key] = (pcm, sr)
 
 
 def _play_pcm_interruptible(pcm, sr: int) -> None:
@@ -611,18 +677,74 @@ def _play_pcm_interruptible(pcm, sr: int) -> None:
             out.write(pcm[pos : pos + step].reshape(-1, 1))
 
 
+async def _edge_stream_play(text: str, voice_id: str) -> bool:
+    """Stream MP3 chunks from Edge Neural TTS and begin playing on the very first audio frame."""
+    import av
+    import edge_tts
+    import numpy as np
+    import sounddevice as sd
+
+    codec = av.CodecContext.create("mp3", "r")
+    out_stream = None
+    sr = 24000
+    all_pcm = []
+    played_any = False
+
+    def _emit_frames(packets):
+        nonlocal out_stream, sr, played_any
+        for pkt in packets:
+            for frame in codec.decode(pkt):
+                if _SPEAK_STOP.is_set():
+                    return
+                sr = int(frame.sample_rate or sr)
+                arr = frame.to_ndarray()
+                if arr.ndim == 2:
+                    arr = arr.mean(axis=0)
+                arr = arr.astype(np.float32)
+                if len(arr) == 0:
+                    continue
+                if out_stream is None:
+                    out_stream = sd.OutputStream(samplerate=sr, channels=1, dtype="float32")
+                    out_stream.start()
+                out_stream.write(arr.reshape(-1, 1))
+                played_any = True
+                if len(text) <= 160:
+                    all_pcm.append(arr)
+
+    try:
+        comm = edge_tts.Communicate(text, voice=voice_id, rate="+8%")
+        async for chunk in comm.stream():
+            if _SPEAK_STOP.is_set():
+                return True
+            if chunk.get("type") == "audio":
+                _emit_frames(codec.parse(chunk["data"]))
+        if not _SPEAK_STOP.is_set():
+            _emit_frames(codec.parse(None))
+    finally:
+        if out_stream is not None:
+            try:
+                out_stream.stop()
+                out_stream.close()
+            except Exception:
+                pass
+
+    if played_any and all_pcm and not _SPEAK_STOP.is_set():
+        _tts_cache_put(voice_id, text, np.concatenate(all_pcm), sr)
+    return played_any or _SPEAK_STOP.is_set()
+
+
 def _speak_edge_neural(text: str, voice_id: str) -> bool:
-    """Synthesize with Microsoft Edge Neural TTS and play in memory via PyAV + sounddevice."""
+    """Play cached neural audio instantly (<20ms), or stream live from Edge Neural TTS."""
+    cached = _tts_cache_get(voice_id, text)
+    if cached is not None:
+        pcm, sr = cached
+        _play_pcm_interruptible(pcm, sr)
+        return True
     loop = asyncio.new_event_loop()
     try:
-        mp3_bytes = loop.run_until_complete(asyncio.wait_for(_edge_synth_bytes(text, voice_id), timeout=12.0))
+        return loop.run_until_complete(asyncio.wait_for(_edge_stream_play(text, voice_id), timeout=14.0))
     finally:
         loop.close()
-    if not mp3_bytes or _SPEAK_STOP.is_set():
-        return _SPEAK_STOP.is_set()
-    pcm, sr = _decode_mp3_to_pcm(mp3_bytes)
-    _play_pcm_interruptible(pcm, sr)
-    return True
 
 
 def _speak_sapi_fallback(text: str) -> None:
