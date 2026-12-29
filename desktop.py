@@ -474,7 +474,7 @@ class Chat(QWidget):
         plus_btn.setToolTip("Quick actions")
         controls.addWidget(plus_btn)
 
-        self.web_agent_chip = button("Web Agent ON  ×", lambda: self.toggle_web_agent_mode(False), "webagentchip")
+        self.web_agent_chip = button("Web Agent ON  ×", lambda: self.toggle_web_agent_mode(enabled=False), "webagentchip")
         self.web_agent_chip.setIcon(line_icon("M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM3 12h18", "#FFFFFF"))
         self.web_agent_chip.setToolTip("Web Agent mode is ON — click to turn off")
         self.web_agent_chip.hide()
@@ -548,7 +548,7 @@ class Chat(QWidget):
         menu.exec(pos)
         menu.deleteLater()
 
-    def toggle_web_agent_mode(self, enabled=None):
+    def toggle_web_agent_mode(self, _checked=False, *, enabled=None):
         self._web_agent_mode = (not self._web_agent_mode) if enabled is None else bool(enabled)
         on = self._web_agent_mode
         if hasattr(self, "web_agent_chip"):
@@ -569,7 +569,7 @@ class Chat(QWidget):
         self.input.setFocus()
 
     def prefill_web_agent(self):
-        self.toggle_web_agent_mode(True)
+        self.toggle_web_agent_mode(enabled=True)
 
     def prefill_vision(self):
         if not ai_settings.key_path(ai_settings.VISION_KEY).exists():
@@ -1120,7 +1120,7 @@ class Chat(QWidget):
             # Never send an empty "web agent:" prefix as a wasted chat message; toggle mode instead.
             if re.fullmatch(r"(?:web|browser)\s+agent\s*:?", text, re.I):
                 self.input.clear()
-                self.toggle_web_agent_mode(True)
+                self.toggle_web_agent_mode(enabled=True)
                 return
             self.input.record(text)
             self.input.clear()
