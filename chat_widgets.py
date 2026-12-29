@@ -5,6 +5,7 @@ import time
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer
 from PySide6.QtGui import (
     QColor,
+    QConicalGradient,
     QFont,
     QIcon,
     QLinearGradient,
@@ -573,22 +574,23 @@ class ComicBubble(QWidget):
 
 
 class ThinkingBubble(QWidget):
-    """Animated Spider-Gwen live thinking/progress bubble shown in chat while working."""
+    """Minimalist Earth-65 liquid-comet thinking pill with precision dual-arc spinner."""
 
     def __init__(self, status="Thinking…", parent=None):
         super().__init__(parent)
+        self.setAttribute(Qt.WA_TranslucentBackground)
         self.phase = 0.0
-        self.setMinimumHeight(46)
+        self.setMinimumHeight(44)
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(24, 10, 56, 14)
+        layout.setContentsMargins(42, 10, 20, 12)
         layout.setSpacing(8)
         self.label = QLabel(status)
         self.label.setTextFormat(Qt.PlainText)
-        self.label.setStyleSheet("color:#3D2652; font:600 13.5px 'Segoe UI'; background:transparent;")
+        self.label.setStyleSheet("color:#1E1A2E; font:600 13px 'Segoe UI'; background:transparent;")
         layout.addWidget(self.label)
 
         self.anim = QTimer(self)
-        self.anim.setInterval(45)
+        self.anim.setInterval(40)
         self.anim.timeout.connect(self._tick)
         self.anim.start()
 
@@ -598,39 +600,59 @@ class ThinkingBubble(QWidget):
         self.update()
 
     def _tick(self):
-        self.phase = (self.phase + 0.22) % (math.tau * 20)
+        self.phase = (self.phase + 0.16) % (math.tau * 40)
         self.update()
 
     def paintEvent(self, event):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
-        rect = QRectF(8.0, 1.0, self.width() - 14.0, self.height() - 7.0)
+        rect = QRectF(6.0, 2.0, self.width() - 12.0, self.height() - 6.0)
+        rad = min(17.0, rect.height() / 2.0)
         path = QPainterPath()
-        path.addRoundedRect(rect, 16, 16)
+        path.addRoundedRect(rect, rad, rad)
 
+        # Soft architectural drop shadow
         p.save()
         p.setPen(Qt.NoPen)
-        p.translate(2.5, 3.0)
-        p.setBrush(_sv_alpha(SV_CYAN, 0.30))
-        p.drawPath(path)
+        p.setBrush(QColor(22, 18, 42, 14))
+        p.drawRoundedRect(rect.adjusted(-0.5, 2.0, 0.5, 3.5), rad + 1.0, rad + 1.0)
         p.restore()
 
-        bg = QLinearGradient(rect.topLeft(), rect.bottomRight())
-        bg.setColorAt(0.0, QColor("#FFFFFF"))
-        bg.setColorAt(1.0, QColor("#FFF0F7"))
-        p.setBrush(bg)
-        p.setPen(QPen(_sv_alpha(SV_PINK, 0.65), 1.3))
+        # Pure matte white pill + subtle silk sheen sweep
+        p.save()
+        p.setClipPath(path)
+        p.fillPath(path, QColor(255, 255, 255, 250))
+        sweep_x = ((self.phase * 26.0) % (rect.width() + 120.0)) - 60.0 + rect.left()
+        sheen = QLinearGradient(sweep_x - 42.0, rect.top(), sweep_x + 42.0, rect.bottom())
+        sheen.setColorAt(0.0, QColor(242, 30, 121, 0))
+        sheen.setColorAt(0.45, QColor(242, 30, 121, 18))
+        sheen.setColorAt(0.60, QColor(36, 198, 220, 20))
+        sheen.setColorAt(1.0, QColor(36, 198, 220, 0))
+        p.fillPath(path, sheen)
+        p.restore()
+
+        # Rotating Earth-65 liquid-prism perimeter comet
+        angle = -(self.phase * 48.0) % 360.0
+        comet = QConicalGradient(rect.center(), angle)
+        comet.setColorAt(0.00, QColor("#E3DFEE"))
+        comet.setColorAt(0.55, QColor("#E3DFEE"))
+        comet.setColorAt(0.72, QColor("#B968F8"))
+        comet.setColorAt(0.84, QColor("#F21E79"))
+        comet.setColorAt(0.93, QColor("#24C6DC"))
+        comet.setColorAt(1.00, QColor("#E3DFEE"))
+        p.setBrush(Qt.NoBrush)
+        p.setPen(QPen(comet, 1.55))
         p.drawPath(path)
 
-        p.setPen(Qt.NoPen)
-        p.setBrush(_sv_alpha(SV_CYAN, 0.85))
-        p.drawRoundedRect(QRectF(rect.left() + 7, rect.top() + 9, 2.8, max(10, rect.height() - 18)), 1.4, 1.4)
-
-        # Animated 3-dot pulse on the right side
-        for i, col in enumerate((SV_PINK, SV_CYAN, SV_INK)):
-            dy = math.sin(self.phase - i * 0.85) * 3.0
-            p.setBrush(_sv_alpha(col, 0.85))
-            p.drawEllipse(QPointF(rect.right() - 34 + i * 10, rect.center().y() + dy), 3.0, 3.0)
+        # Precision dual-arc orbital spinner on the left (matches resting pill crest halo)
+        scx, scy = rect.left() + 19.0, rect.center().y()
+        sr = 7.2
+        srect = QRectF(scx - sr, scy - sr, sr * 2, sr * 2)
+        deg = -(self.phase * 72.0) % 360.0
+        p.setPen(QPen(QColor("#F21E79"), 1.7, Qt.SolidLine, Qt.RoundCap))
+        p.drawArc(srect, int(deg * 16), int(105 * 16))
+        p.setPen(QPen(QColor("#24C6DC"), 1.5, Qt.SolidLine, Qt.RoundCap))
+        p.drawArc(srect, int(((deg + 180.0) % 360.0) * 16), int(75 * 16))
         p.end()
 
 

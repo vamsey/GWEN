@@ -2,7 +2,16 @@
 import math
 import threading
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt
-from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen, QLinearGradient, QRadialGradient
+from PySide6.QtGui import (
+    QColor,
+    QConicalGradient,
+    QFont,
+    QLinearGradient,
+    QPainter,
+    QPainterPath,
+    QPen,
+    QRadialGradient,
+)
 from PySide6.QtWidgets import QApplication
 
 PINK = "#F21E79"
@@ -220,11 +229,26 @@ def shadow(n):
     p.end()
 
 
+def _comet_gradient(cx, cy, phase, alpha=255):
+    """Rotating Earth-65 liquid-prism comet gradient (pearl -> orchid -> magenta -> cyan -> white)."""
+    angle = -(phase * 46.0) % 360.0
+    grad = QConicalGradient(QPointF(cx, cy), angle)
+    grad.setColorAt(0.00, QColor(224, 220, 236, alpha))
+    grad.setColorAt(0.56, QColor(224, 220, 236, alpha))
+    grad.setColorAt(0.70, QColor(186, 104, 248, alpha))
+    grad.setColorAt(0.82, QColor(242, 30, 121, alpha))
+    grad.setColorAt(0.91, QColor(36, 198, 220, alpha))
+    grad.setColorAt(0.965, QColor(255, 255, 255, alpha))
+    grad.setColorAt(1.00, QColor(224, 220, 236, alpha))
+    return grad
+
+
 def paint(b, crest, flash):
     p = QPainter(b)
     p.setRenderHint(QPainter.Antialiasing)
     w, h, t, phase = b.width(), b.height(), b.progress, b.phase
-    active_fx = b.ui_state in ("listening", "thinking", "speaking")
+    is_thinking = b.ui_state == "thinking" and bool(getattr(b.parent(), "thinking", False))
+    active_fx = is_thinking or b.ui_state in ("listening", "speaking")
     radius = (h / 2.0 - 0.8) * (1.0 - t) + 20.0 * t
     shape = QPainterPath()
     shape.addRoundedRect(QRectF(0.8, 0.8, w - 1.6, h - 1.6), radius, radius)
@@ -234,12 +258,25 @@ def paint(b, crest, flash):
 
     # 1. Pure Matte Pearl-White Surface (matches Antigravity minimalist Chat UI)
     base = QLinearGradient(0, 0, 0, h)
-    base.setColorAt(0.0, QColor(255, 255, 255, 248))
-    base.setColorAt(1.0, QColor(250, 249, 253, 248))
+    base.setColorAt(0.0, QColor(255, 255, 255, 250))
+    base.setColorAt(1.0, QColor(250, 249, 253, 250))
     p.fillPath(shape, base)
 
-    # 2. Whisper-subtle pink ambient wash only while actively listening/thinking/speaking
-    if active_fx:
+    # 2. Luminous Inner Atmospheric Prism Bloom ONLY while actively working/listening/speaking
+    if is_thinking:
+        # Soft translucent inner prism glow hugging the pill edge in sync with the outer comet
+        p.setBrush(Qt.NoBrush)
+        p.setPen(QPen(_comet_gradient(w * 0.5, h * 0.5, phase, alpha=58), 5.5))
+        p.drawPath(shape)
+        # Subtle silk light sheen gliding horizontally inside the matte surface
+        sweep_x = ((phase * 28.0) % (w + 140.0)) - 70.0
+        sheen = QLinearGradient(sweep_x - 54.0, 0, sweep_x + 54.0, h * 0.4)
+        sheen.setColorAt(0.0, QColor(242, 30, 121, 0))
+        sheen.setColorAt(0.42, QColor(242, 30, 121, 20))
+        sheen.setColorAt(0.58, QColor(36, 198, 220, 22))
+        sheen.setColorAt(1.0, QColor(36, 198, 220, 0))
+        p.fillPath(shape, sheen)
+    elif active_fx:
         pulse = 0.5 + 0.5 * math.sin(phase * 1.4)
         glow = QRadialGradient(QPointF(w * 0.5, 0.0), max(w * 0.55, 90))
         glow.setColorAt(0.0, QColor(242, 30, 121, int(18 + 14 * pulse)))
@@ -286,7 +323,7 @@ def paint(b, crest, flash):
         p.setBrush(QColor(PINK))
         p.drawRoundedRect(QRectF(bar_x, bar_y, 2.5, bar_h), 1.25, 1.25)
 
-    # 5. Crisp Minimalist GWEN Wordmark (dark editorial ink, Spider-Gwen pink on hover)
+    # 5. Crisp Minimalist GWEN Wordmark (live silk shimmer sweep while actively thinking)
     p.save()
     p.translate(45, 24.5 + 4 * t)
     font = QFont("Segoe UI")
@@ -295,17 +332,39 @@ def paint(b, crest, flash):
     font.setLetterSpacing(QFont.AbsoluteSpacing, 2.0)
     letters = QPainterPath()
     letters.addText(0, 0, font, "GWEN")
-    p.fillPath(letters, QColor(PINK) if b.parent().logo.underMouse() else QColor(INK))
+    if is_thinking:
+        sw = ((phase * 24.0) % 130.0) - 35.0
+        txt_grad = QLinearGradient(sw - 26.0, 0, sw + 26.0, 0)
+        txt_grad.setColorAt(0.0, QColor(INK))
+        txt_grad.setColorAt(0.38, QColor(PINK))
+        txt_grad.setColorAt(0.62, QColor(CYAN))
+        txt_grad.setColorAt(1.0, QColor(INK))
+        p.fillPath(letters, txt_grad)
+    else:
+        p.fillPath(letters, QColor(PINK) if b.parent().logo.underMouse() else QColor(INK))
     p.restore()
 
-    # 6. Clean Hot-Pink Spider-Gwen Chest Crest in Expanded Header
-    cx, cy = (w - 40) + (WIDTH / 2.0 - (w - 40)) * t, 19 + 4 * t
-    if b.ui_state == "thinking":
+    # 6. Clean Hot-Pink Spider-Gwen Crest + Precision Dual-Arc Orbital Halo (ONLY while thinking)
+    cx = (w - 40.5) + (WIDTH / 2.0 - (w - 40.5)) * t
+    cy = 18.5 + 4.5 * t
+    if is_thinking:
+        halo_r = 12.2 + 2.4 * t
+        halo_rect = QRectF(cx - halo_r, cy - halo_r, halo_r * 2, halo_r * 2)
+        # Whisper-soft breathing radial aura behind the Spider-Gwen crest
+        aura_p = 0.5 + 0.5 * math.sin(phase * 1.8)
+        aura = QRadialGradient(QPointF(cx, cy), halo_r + 3.0)
+        aura.setColorAt(0.0, QColor(242, 30, 121, int(26 + 18 * aura_p)))
+        aura.setColorAt(1.0, QColor(242, 30, 121, 0))
         p.setPen(Qt.NoPen)
-        for i in range(3):
-            a = phase + i * math.tau / 3
-            p.setBrush(QColor(PINK if i != 2 else CYAN))
-            p.drawEllipse(QPointF(cx + 14.5 * math.cos(a), cy + 11.5 * math.sin(a)), 1.8, 1.8)
+        p.setBrush(aura)
+        p.drawEllipse(QPointF(cx, cy), halo_r + 3.0, halo_r + 3.0)
+        # Razor-thin precision counter-phased orbital arcs (magenta & cyan, zero clunky balls)
+        start_deg = -(phase * 64.0) % 360.0
+        p.setBrush(Qt.NoBrush)
+        p.setPen(QPen(QColor(PINK), 1.45, Qt.SolidLine, Qt.RoundCap))
+        p.drawArc(halo_rect, int(start_deg * 16), int(84 * 16))
+        p.setPen(QPen(QColor(CYAN), 1.35, Qt.SolidLine, Qt.RoundCap))
+        p.drawArc(halo_rect, int(((start_deg + 180.0) % 360.0) * 16), int(62 * 16))
 
     if t > 0.05:
         crest(
@@ -319,7 +378,7 @@ def paint(b, crest, flash):
             glitch=0.0,
         )
 
-    # 7. Minimalist Audio Equalizer + Step Progress Bar
+    # 7. Minimalist Audio Equalizer + Thinking Prism Wave + Step Progress Bar
     if t > 0.75:
         p.setPen(Qt.NoPen)
         if b.mic_active:
@@ -336,11 +395,17 @@ def paint(b, crest, flash):
         for side in (-1, 1):
             for i in range(count):
                 x = cx + side * (19 + i * 4.6)
-                height = 2.2 + (12.0 - i * 1.0) * strength * (0.52 + 0.48 * math.sin(phase * 2 - i * 0.95)) if active else 2.0
-                if active:
+                if is_thinking:
+                    wave = 0.5 + 0.5 * math.sin(phase * 1.9 - i * 0.65)
+                    height = 2.4 + 9.2 * (wave ** 1.6)
+                    col = QColor(PINK if i < count // 2 else (CYAN if i > count // 2 else "#B35AF6"))
+                    col.setAlpha(int(120 + 130 * wave))
+                elif active:
+                    height = 2.2 + (12.0 - i * 1.0) * strength * (0.52 + 0.48 * math.sin(phase * 2 - i * 0.95))
                     col = QColor(PINK if i < count // 2 else CYAN)
                     col.setAlpha(220)
                 else:
+                    height = 2.0
                     col = QColor("#DDD9E8")
                 p.setBrush(col)
                 p.drawRoundedRect(QRectF(x - 1.05, cy - height / 2, 2.1, height), 1.05, 1.05)
@@ -357,17 +422,15 @@ def paint(b, crest, flash):
 
     p.restore()
 
-    # 8. Crisp Minimalist Outer Hairline Rim (soft neutral gray at rest, pink accent when active/flashing)
+    # 8. Outer Rim: Liquid Prism Comet while thinking, crisp minimal hairline at rest
     p.setBrush(Qt.NoBrush)
-    if flash:
-        rim_col = b.flash_color
-        rim_w = 1.4
+    if is_thinking:
+        p.setPen(QPen(_comet_gradient(w * 0.5, h * 0.5, phase, alpha=255), 1.85))
+    elif flash:
+        p.setPen(QPen(b.flash_color, 1.45))
     elif active_fx or b.mic_active:
-        rim_col = QColor(242, 30, 121, 175)
-        rim_w = 1.2
+        p.setPen(QPen(QColor(242, 30, 121, 175), 1.2))
     else:
-        rim_col = QColor("#DFDCE9")
-        rim_w = 1.05
-    p.setPen(QPen(rim_col, rim_w))
+        p.setPen(QPen(QColor("#DFDCE9"), 1.05))
     p.drawPath(shape)
     p.end()

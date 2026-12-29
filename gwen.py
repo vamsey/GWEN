@@ -199,6 +199,8 @@ class Notch(QWidget):
     def _reset_after_cancel(self, message):
         if self.thinking:
             self.finish(message, "", False)
+        elif self.body.ui_state == "thinking":
+            self.body.set_state("idle")
 
     def emergency_stop_and_revoke(self, reason="user_revoke"):
         import safety_guard
@@ -703,13 +705,13 @@ class Notch(QWidget):
 
         self.thinking = True
         self.body.step_progress = None
+        self.body.set_state("thinking")
         self.chat.set_task_active(True, route.cancellable)
         if route.kind == "brain":
             self.entry.setReadOnly(True)
             self.send.setEnabled(False)
             self.chat.show_thinking(route.status_text)
             if not chat_only:
-                self.body.set_state("thinking")
                 self.reply.setText(route.status_text)
                 self.shape(self.progress)
         elif route.use_progress_signal:
@@ -788,14 +790,14 @@ class Notch(QWidget):
             k in lowered
             for k in ("couldn't", "unavailable", "denied", "timed out", "failed", "error", "stopped", "cancelled")
         )
+        if spoken:
+            self.body.set_state("speaking")
+        else:
+            self.body.set_state("error" if is_error else "success")
         if not self.chat_only:
             self.reply.setText(message)
             self.reply.setToolTip(message)
             self.hold = time.monotonic() + max(5, len(message) / 14)
-            if spoken:
-                self.body.set_state("speaking")
-            else:
-                self.body.set_state("error" if is_error else "success")
             if self.expanded:
                 self.shape(self.progress)
         if spoken:
