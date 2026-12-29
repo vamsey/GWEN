@@ -474,14 +474,9 @@ class Chat(QWidget):
         plus_btn.setToolTip("Quick actions")
         controls.addWidget(plus_btn)
 
-        self.web_agent_chip = button("Web Agent  ×", lambda: self.toggle_web_agent_mode(False), "dockpill")
-        self.web_agent_chip.setIcon(line_icon("M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM3 12h18", "#D91367"))
-        self.web_agent_chip.setToolTip("Web Agent mode active — click to turn off")
-        self.web_agent_chip.setStyleSheet(
-            "QPushButton { background:#FFF0F6; color:#C91562; border:1px solid #F7B8D4; border-radius:11px; "
-            "padding:2px 9px; min-height:22px; font:600 11.5px 'Segoe UI'; }"
-            "QPushButton:hover { background:#FFE3EF; border-color:#F21E79; }"
-        )
+        self.web_agent_chip = button("Web Agent ON  ×", lambda: self.toggle_web_agent_mode(False), "webagentchip")
+        self.web_agent_chip.setIcon(line_icon("M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM3 12h18", "#FFFFFF"))
+        self.web_agent_chip.setToolTip("Web Agent mode is ON — click to turn off")
         self.web_agent_chip.hide()
         controls.addWidget(self.web_agent_chip)
 
@@ -558,17 +553,18 @@ class Chat(QWidget):
         on = self._web_agent_mode
         if hasattr(self, "web_agent_chip"):
             self.web_agent_chip.setVisible(on)
-        if getattr(self, "web_agent_nav_btn", None) is not None:
-            self.web_agent_nav_btn.setIcon(
+        btn = getattr(self, "web_agent_nav_btn", None)
+        if btn is not None:
+            btn.setText("Web Agent  ·  ON" if on else "Web Agent")
+            btn.setIcon(
                 line_icon("M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM3 12h18", "#D91367" if on else "#5A556C")
             )
-            self.web_agent_nav_btn.setStyleSheet(
-                "QPushButton { background:#FFF0F6; color:#C91562; border:1px solid #F7B8D4; border-radius:8px; "
-                "text-align:left; padding:6px 10px; min-height:28px; font:600 12.5px 'Segoe UI'; }"
-                if on else ""
-            )
+            btn.setProperty("active", on)
+            btn.style().unpolish(btn)
+            btn.style().polish(btn)
+            btn.update()
         self.input.setPlaceholderText(
-            "Describe a web task (e.g. open LeetCode and go to Two Sum)..." if on else "Ask GWEN anything..."
+            "Web Agent ON — describe what to browse or open (e.g. LeetCode Two Sum)..." if on else "Ask GWEN anything..."
         )
         self.input.setFocus()
 

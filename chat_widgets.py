@@ -83,6 +83,12 @@ QPushButton#new:hover {background:#FFF3F8; border-color:#F21E79; color:#14121D;}
 QPushButton#navbtn {background:transparent; border:none; border-radius:8px; padding:5px 9px;
     min-height:29px; text-align:left; color:#3B374B; font:500 13px 'Segoe UI';}
 QPushButton#navbtn:hover {background:#F0EEF6; color:#14121D;}
+QPushButton#navbtn[active="true"] {background:#FFF0F6; border:1px solid #F5B2CF; border-radius:8px;
+    padding:5px 9px; min-height:29px; text-align:left; color:#D91367; font:700 13px 'Segoe UI';}
+QPushButton#navbtn[active="true"]:hover {background:#FFE3EF; border-color:#F21E79; color:#B80F56;}
+QPushButton#webagentchip {background:#F21E79; border:none; border-radius:11px;
+    padding:0 10px; min-height:24px; color:#FFFFFF; font:600 11.5px 'Segoe UI';}
+QPushButton#webagentchip:hover {background:#D91367; color:#FFFFFF;}
 QPushButton#navsub {background:transparent; border:none; border-radius:7px; padding:4px 9px 4px 20px;
     min-height:26px; text-align:left; color:#5A556B; font:500 12.5px 'Segoe UI';}
 QPushButton#navsub:hover {background:#F0EEF6; color:#14121D;}
