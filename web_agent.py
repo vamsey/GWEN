@@ -36,7 +36,7 @@ import subprocess
 import tempfile
 import time
 from typing import Any, Callable
-from urllib.parse import quote_plus, urlsplit
+from urllib.parse import parse_qs, quote_plus, unquote, urlsplit
 
 import requests
 from websockets.sync.client import connect as ws_connect
@@ -85,6 +85,18 @@ _BROWSE_URL_RE = re.compile(
     re.I,
 )
 _URL_IN_TEXT_RE = re.compile(r"https?://[^\s<>'\"`]+", re.I)
+_BARE_DOMAIN_RE = re.compile(
+    r"\b([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.(?:com|org|net|io|dev|edu|gov|ai|app|co|gg|me)(?:/[^\s<>'\"`]*)?)\b",
+    re.I,
+)
+_OPEN_BROWSER_GOAL_RE = re.compile(
+    r"\b(?:open|go\s+to|visit|launch|pull\s+up|bring\s+up|take\s+me\s+to|show\s+me)\b",
+    re.I,
+)
+_SEARCH_NOISE_RE = re.compile(
+    r"\b(?:yes|yeah|please|pls|can\s+you|could\s+you|open|go\s+to|visit|launch|on\s+(?:the\s+)?(?:my\s+)?(?:browser|chrome|edge|web)|in\s+(?:the\s+)?(?:my\s+)?(?:browser|chrome|edge)|and|for\s+me)\b",
+    re.I,
+)
 
 _CHROME_CANDIDATES = (
     Path(r"C:\Program Files\Google\Chrome\Application\chrome.exe"),
@@ -171,6 +183,60 @@ def route_request(text: str) -> dict[str, str] | None:
         start_url = url_hit.group(0).rstrip(".,);") if url_hit else ""
         return {"goal": goal, "start_url": start_url}
     return None
+
+
+def wants_visible_browser(goal: str) -> bool:
+    """Return True when the user explicitly wants the resolved page opened visibly in their browser."""
+    raw = (goal or "").strip()
+    if not raw:
+        return False
+    return bool(_OPEN_BROWSER_GOAL_RE.search(raw))
+
+
+def infer_start_url(goal: str) -> str:
+    """Resolve an initial safe URL from an explicit URL, bare domain, or lightweight HTML search."""
+    raw = (goal or "").strip()
+    hit = _URL_IN_TEXT_RE.search(raw)
+    if hit:
+        return hit.group(0).rstrip(".,);")
+    dom = _BARE_DOMAIN_RE.search(raw)
+    if dom:
+        return "https://" + dom.group(1).rstrip(".,);")
+    cleaned = re.sub(r"\s+", " ", _SEARCH_NOISE_RE.sub(" ", raw)).strip(" ,.-:;")
+    query = cleaned or raw
+    return f"https://html.duckduckgo.com/html/?q={quote_plus(query)}"
+
+
+def _unwrap_href(href: str) -> str:
+    """Unwrap DuckDuckGo redirect links (/l/?uddg=...) into clean destination URLs."""
+    raw = (href or "").strip()
+    if not raw:
+        return ""
+    if raw.startswith("//"):
+        raw = "https:" + raw
+    parts = urlsplit(raw)
+    if "duckduckgo.com" in (parts.hostname or "").lower() and parts.path.startswith("/l/"):
+        uddg = (parse_qs(parts.query).get("uddg") or [""])[0]
+        if uddg:
+            return unquote(uddg)
+    return raw
+
+
+def open_url_in_browser(url: str, *, binary: Path | None = None) -> tuple[bool, str]:
+    """Open a strictly validated safe HTTP(S) URL visibly in installed Chrome or Edge."""
+    safe_url = validate_url(url)
+    exe = binary or find_browser_binary()
+    if not exe or not exe.is_file():
+        return False, "No Chrome or Edge browser executable found."
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    subprocess.Popen(
+        [str(exe), safe_url],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        shell=False,
+        creationflags=flags,
+    )
+    return True, f"Opened {safe_url} in {exe.stem}."
 
 
 def find_browser_binary() -> Path | None:
@@ -478,7 +544,7 @@ class IsolatedBrowserSession:
                 input_type=str(e.get("input_type", "")),
                 label=str(e.get("label", "")),
                 value=str(e.get("value", "")),
-                href=str(e.get("href", "")),
+                href=_unwrap_href(str(e.get("href", ""))),
                 is_submit=bool(e.get("is_submit", False)),
             )
             for e in (val.get("elements") or [])
@@ -579,9 +645,9 @@ Return ONLY one JSON object matching one of these actions:
 - {"action":"type","index":2,"text":"search query","press_enter":false,"reason":"short reason"}
 - {"action":"scroll","direction":"down"|"up","reason":"short reason"}
 - {"action":"back","reason":"short reason"}
-- {"action":"done","verified":true|false,"answer":"concise factual answer grounded strictly in observed page content"}
+- {"action":"done","verified":true|false,"answer":"concise factual answer grounded strictly in observed page content","open_url":"optional verified https:// URL to open visibly in the user's browser"}
 
-Prefer finishing with action="done" as soon as you have verified the answer to the user's goal. Do not repeat identical failed actions."""
+When the user asks to open a website or specific page/problem in their browser and you see the exact matching verified link in the page elements (or you are already on that page), finish immediately with action="done", verified=true, and include "open_url" set to that exact https:// URL so GWEN can open it directly in Chrome. Otherwise prefer finishing with action="done" as soon as you have verified the answer to the user's goal. Do not repeat identical failed actions."""
 
 
 def _render_state_for_llm(state: PageState) -> str:
@@ -739,7 +805,11 @@ def validate_step_proposal(
     if action == "done":
         answer = str(raw.get("answer") or "").strip()[:1200]
         verified = bool(raw.get("verified", True))
-        return {"action": "done", "answer": answer, "verified": verified}
+        out = {"action": "done", "answer": answer, "verified": verified}
+        raw_open = str(raw.get("open_url") or "").strip()
+        if raw_open:
+            out["open_url"] = validate_url(raw_open, allowed_hosts=allowed_hosts)
+        return out
 
     if action == "navigate":
         url = validate_url(str(raw.get("url") or ""), allowed_hosts=allowed_hosts)
@@ -799,6 +869,8 @@ def run_web_agent(
     headless: bool = True,
     allowed_hosts: set[str] | None = None,
     preferred_provider: str | None = None,
+    open_in_browser: bool | None = None,
+    browser_opener: Callable[[str], tuple[bool, str]] | None = None,
     session_factory: Callable[[], Any] | None = None,
     decide_fn: Callable[[str, PageState, list[str]], tuple[dict[str, Any], int]] | None = None,
 ) -> WebAgentReport:
@@ -812,11 +884,9 @@ def run_web_agent(
 
     step_cap = max(1, min(HARD_MAX_STEPS, int(max_steps)))
     observe_mode = aa.get_mode() == aa.AgentMode.OBSERVE
+    should_open = wants_visible_browser(clean_goal) if open_in_browser is None else bool(open_in_browser)
 
-    initial_url = start_url.strip()
-    if not initial_url:
-        hit = _URL_IN_TEXT_RE.search(clean_goal)
-        initial_url = hit.group(0).rstrip(".,);") if hit else f"https://duckduckgo.com/?q={quote_plus(clean_goal)}"
+    initial_url = start_url.strip() or infer_start_url(clean_goal)
 
     try:
         initial_url = validate_url(initial_url, allowed_hosts=allowed_hosts)
@@ -836,15 +906,15 @@ def run_web_agent(
 
     # Mandatory pre-run disclosure & approval before launching browser or sending DOM text to cloud
     host_display = urlsplit(initial_url).netloc or initial_url
-    review = RequiredReview(
-        "web_agent",
-        [
-            f"Launch isolated clean browser (zero personal cookies/tabs, DOM-only, 0 screenshots)",
-            f"Goal: {clean_goal[:160]}",
-            f"Start URL: {initial_url[:160]} (host: {host_display})",
-            f"Destination: {dest_label} (sanitized page DOM text only; max {step_cap} steps)",
-        ],
-    )
+    review_steps = [
+        "Launch isolated clean browser (zero personal cookies/tabs, DOM-only, 0 screenshots)",
+        f"Goal: {clean_goal[:160]}",
+        f"Start URL: {initial_url[:160]} (host: {host_display})",
+        f"Destination: {dest_label} (sanitized page DOM text only; max {step_cap} steps)",
+    ]
+    if should_open:
+        review_steps.append("Open the final verified safe URL visibly in Chrome once found")
+    review = RequiredReview("web_agent", review_steps)
     if (cancel is not None and cancel.is_set()) or not approve(review):
         return WebAgentReport(False, False, "cancelled", "Cancelled. Isolated browser was not launched.")
 
@@ -901,6 +971,22 @@ def run_web_agent(
                 if act == "done":
                     ans = validated["answer"]
                     ok_done = bool(validated["verified"] and ans)
+                    open_target = validated.get("open_url") or ""
+                    if not open_target and should_open and state.url:
+                        host_now = (urlsplit(state.url).hostname or "").lower()
+                        if "duckduckgo.com" not in host_now:
+                            open_target = state.url
+                    if ok_done and (should_open or validated.get("open_url")) and open_target:
+                        safe_open = validate_url(open_target, allowed_hosts=allowed_hosts)
+                        opener = browser_opener or open_url_in_browser
+                        opened_ok, opened_msg = opener(safe_open)
+                        if safe_open not in visited_urls:
+                            visited_urls.append(safe_open)
+                        if opened_ok:
+                            if safe_open not in ans:
+                                ans = f"{ans}\nOpened in browser: {safe_open}"
+                        else:
+                            ans = f"{ans}\nFound {safe_open}, but could not open browser ({opened_msg})."
                     return WebAgentReport(
                         ok_done, ok_done, "completed" if ok_done else "partial",
                         ans or "Could not verify the requested information on the page.",

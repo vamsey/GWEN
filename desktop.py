@@ -107,6 +107,7 @@ class Chat(QWidget):
         self._thinking_bubble = None
         self._recent_conversations: list[tuple[str, str]] = []
         self._current_title = "New Conversation"
+        self._web_agent_mode = False
         self._usage_refreshing = False
         self.usage_ready.connect(self._render_usage_cards)
 
@@ -267,14 +268,17 @@ class Chat(QWidget):
         lay.addWidget(self.new)
 
         # Clean monochrome-icon feature links (zero clutter, zero emojis)
+        self.web_agent_nav_btn = None
         for text, icon_path, slot in (
-            ("Web Agent", "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM3 12h18", self.prefill_web_agent),
+            ("Web Agent", "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM3 12h18", self.toggle_web_agent_mode),
             ("Screen Vision", "M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6ZM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z", self.prefill_vision),
             ("Skills && Routines", "M13 2L4 14h7l-1 8 9-12h-7Z", self._show_skills_routines_menu),
             ("Memories", "M6 4h12v16l-6-4-6 4Z", lambda: self.submit("list memories")),
         ):
             b = button(text, slot, "navbtn")
             b.setIcon(line_icon(icon_path, "#5A556C"))
+            if text == "Web Agent":
+                self.web_agent_nav_btn = b
             lay.addWidget(b)
 
         # Scrollable Projects + Conversations area
@@ -470,6 +474,17 @@ class Chat(QWidget):
         plus_btn.setToolTip("Quick actions")
         controls.addWidget(plus_btn)
 
+        self.web_agent_chip = button("Web Agent  ×", lambda: self.toggle_web_agent_mode(False), "dockpill")
+        self.web_agent_chip.setIcon(line_icon("M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM3 12h18", "#D91367"))
+        self.web_agent_chip.setToolTip("Web Agent mode active — click to turn off")
+        self.web_agent_chip.setStyleSheet(
+            "QPushButton { background:#FFF0F6; color:#C91562; border:1px solid #F7B8D4; border-radius:11px; "
+            "padding:2px 9px; min-height:22px; font:600 11.5px 'Segoe UI'; }"
+            "QPushButton:hover { background:#FFE3EF; border-color:#F21E79; }"
+        )
+        self.web_agent_chip.hide()
+        controls.addWidget(self.web_agent_chip)
+
         self.mode = button("Offline · Qwen  ▾", self.choose_mode, "dockpill")
         self.mode.setAccessibleName("AI mode and models")
         controls.addWidget(self.mode)
@@ -538,10 +553,27 @@ class Chat(QWidget):
         menu.exec(pos)
         menu.deleteLater()
 
-    def prefill_web_agent(self):
-        self.input.setText("web agent: ")
+    def toggle_web_agent_mode(self, enabled=None):
+        self._web_agent_mode = (not self._web_agent_mode) if enabled is None else bool(enabled)
+        on = self._web_agent_mode
+        if hasattr(self, "web_agent_chip"):
+            self.web_agent_chip.setVisible(on)
+        if getattr(self, "web_agent_nav_btn", None) is not None:
+            self.web_agent_nav_btn.setIcon(
+                line_icon("M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM3 12h18", "#D91367" if on else "#5A556C")
+            )
+            self.web_agent_nav_btn.setStyleSheet(
+                "QPushButton { background:#FFF0F6; color:#C91562; border:1px solid #F7B8D4; border-radius:8px; "
+                "text-align:left; padding:6px 10px; min-height:28px; font:600 12.5px 'Segoe UI'; }"
+                if on else ""
+            )
+        self.input.setPlaceholderText(
+            "Describe a web task (e.g. open LeetCode and go to Two Sum)..." if on else "Ask GWEN anything..."
+        )
         self.input.setFocus()
-        self.input.setCursorPosition(len(self.input.text()))
+
+    def prefill_web_agent(self):
+        self.toggle_web_agent_mode(True)
 
     def prefill_vision(self):
         if not ai_settings.key_path(ai_settings.VISION_KEY).exists():
@@ -1086,11 +1118,21 @@ class Chat(QWidget):
 
     def submit(self, command=None):
         text = command or self.input.text().strip()
-        if text and not self.n.thinking:
-            if not command:
-                self.input.record(text)
+        if not text or self.n.thinking:
+            return
+        if not command:
+            # Never send an empty "web agent:" prefix as a wasted chat message; toggle mode instead.
+            if re.fullmatch(r"(?:web|browser)\s+agent\s*:?", text, re.I):
                 self.input.clear()
-            self.n.run_command(text, False, chat_only=True)
+                self.toggle_web_agent_mode(True)
+                return
+            self.input.record(text)
+            self.input.clear()
+            if self._web_agent_mode:
+                import web_agent
+                if web_agent.route_request(text) is None:
+                    text = f"web agent: {text}"
+        self.n.run_command(text, False, chat_only=True)
 
 
 class Calculator(QWidget):

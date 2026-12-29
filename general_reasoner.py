@@ -46,6 +46,7 @@ import task_context
 import tool_bridge
 import tools_gwen
 import vision
+import web_agent
 import windows_agent
 import workflows
 from app_registry import APP_ALIASES, MANAGED_PROCESSES, MEDIA_FOLLOWUP_APPS, MIXER_APPS, PLANNER_TARGETS
@@ -66,7 +67,7 @@ _ACTION_SIGNAL_RE = re.compile(
     r"\b(?:open|launch|start|pull up|fire up|bring up|focus|switch|minimize|maximize|restore|"
     r"play|pause|resume|skip|next|previous|stop|mute|unmute|louder|quieter|softer|blasting|"
     r"too loud|turn down|turn up|drop|bump|dial|raise|lower|reduce|increase|volume|audio|sound|"
-    r"timer|countdown|alarm|remind|dark mode|light mode|theme|tab|tabs|youtube|video|"
+    r"timer|countdown|alarm|remind|dark mode|light mode|theme|tab|tabs|youtube|video|browse|browser|website|webpage|web|site|url|leetcode|github|wikipedia|"
     r"spotify|chrome|notepad|calculator|paint|explorer|vscode|vs code|intellij|idea|discord|settings|"
     r"git|repo|repository|branch|diff|commit|maven|gradle|spring|tests?|build|project|"
     r"summarize|read this|playlist|playlists|song|track|music|time|date|status|stats|battery|cpu|ram|"
@@ -312,6 +313,23 @@ def _v_youtube_search_play(args: dict[str, Any]) -> dict[str, Any]:
     return {"query": query}
 
 
+def _v_web_agent_browse(args: dict[str, Any]) -> dict[str, Any]:
+    _check_keys(args, {"goal", "start_url", "open_in_browser"}, {"goal"})
+    goal = _clean_str(args["goal"], max_len=600)
+    if _HARD_BLOCK_RE.search(goal):
+        raise ValueError("Blocked text in web_agent_browse goal.")
+    out: dict[str, Any] = {"goal": goal}
+    raw_url = args.get("start_url")
+    if raw_url not in (None, ""):
+        url = _clean_str(raw_url, max_len=1024)
+        out["start_url"] = web_agent.validate_url(url)
+    if "open_in_browser" in args and args["open_in_browser"] is not None:
+        if type(args["open_in_browser"]) is not bool:
+            raise ValueError("open_in_browser must be a boolean.")
+        out["open_in_browser"] = args["open_in_browser"]
+    return out
+
+
 def _v_timer_start(args: dict[str, Any]) -> dict[str, Any]:
     _check_keys(args, {"seconds"}, {"seconds"})
     return {"seconds": _clean_int(args["seconds"], lo=1, hi=86400)}
@@ -502,6 +520,15 @@ TOOL_SPECS: dict[str, ToolSpec] = {
         local_only_output=True,
         validator=_v_empty,
         label_fn=lambda _: "Summarize active Chrome tab",
+    ),
+    "web_agent_browse": ToolSpec(
+        "web_agent_browse",
+        "Browse websites, search the web, or open a specific web page/problem/docs in the browser using GWEN's approval-gated DOM-first web agent (zero screenshots).",
+        '{"goal":"what to browse or open","start_url":"optional https:// URL","open_in_browser":true|false}',
+        read_only=False,
+        local_only_output=True,
+        validator=_v_web_agent_browse,
+        label_fn=lambda a: f"Web agent: {a['goal'][:72]}",
     ),
     "timer_start": ToolSpec(
         "timer_start",

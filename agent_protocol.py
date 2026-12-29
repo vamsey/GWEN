@@ -32,7 +32,7 @@ def planning_catalog(catalog, text):
         (r"\b(?:open|opn|launch|start up|switch|focus|minimize|maximize|restore|taskbar|bring|get .+ up)\b", {"desktop_app","window_action"}),
         (r"\b(?:theme|dark|light)\b", {"theme_set"}),
         (r"\b(?:maven|gradle|git|tests?|project|ide|intellij|vs code)\b", {"dev_project","desktop_app"}),
-        (r"\b(?:tab|tabs|pages?|video|youtube|yt|play|pause|resume|playlist|track|song|screen|memory|time|date|stats|remember|recall|read|summari[sz]e)\b", set()),
+        (r"\b(?:tab|tabs|pages?|video|youtube|yt|play|pause|resume|playlist|track|song|screen|memory|time|date|stats|remember|recall|read|summari[sz]e|browser|website|webpage|web|site|url|http|https|browse|search|leetcode|github|wikipedia|stackoverflow|docs)\b", set()),
     ]
     hits = [tools for pattern,tools in groups if re.search(pattern,low)]
     if len(hits)!=1 or not hits[0]:
@@ -59,6 +59,8 @@ def _encoded_definitions(key):
             required.append("app")
         if name == "youtube_search_play":
             required.append("query")
+        if name == "web_agent_browse":
+            required.append("goal")
         props["after"] = {"type":"array","items":{"type":"integer","minimum":1}}
         props["when"] = {"type":"string","enum":["always","on_pass","on_fail"]}
         tools.append({"type":"function","function":{

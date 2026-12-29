@@ -292,6 +292,65 @@ class WebAgentPolicyTests(unittest.TestCase):
         self.assertEqual(rep_login.status, "blocked")
         self.assertFalse(rep_login.ok)
 
+    def test_start_url_ddg_unwrap_and_visible_handoff_offline(self):
+        self.assertTrue(wa.wants_visible_browser("open leetcode on browser and open two sum problem on leetcode"))
+        self.assertFalse(wa.wants_visible_browser("summarize https://docs.spring.io/spring-boot/index.html"))
+        self.assertEqual(wa.infer_start_url("check leetcode.com/problems/two-sum"), "https://leetcode.com/problems/two-sum")
+        ddg = wa.infer_start_url("open leetcode on browser and open two sum problem on leetcode")
+        self.assertTrue(ddg.startswith("https://html.duckduckgo.com/html/?q="))
+        self.assertEqual(
+            wa._unwrap_href("//duckduckgo.com/l/?uddg=https%3A%2F%2Fleetcode.com%2Fproblems%2Ftwo-sum%2F"),
+            "https://leetcode.com/problems/two-sum/",
+        )
+
+        # Mocked visible handoff (zero network, zero real browser launch, zero LLM tokens)
+        reviews = []
+        opened = []
+        search_state = wa.PageState(
+            url="https://html.duckduckgo.com/html/?q=leetcode+two+sum",
+            title="leetcode two sum at DuckDuckGo",
+            text="Two Sum - LeetCode",
+            elements=(
+                wa.IndexedElement(1, "a", "link", "", "Two Sum - LeetCode", "", "https://leetcode.com/problems/two-sum/", False),
+            ),
+        )
+        rep = wa.run_web_agent(
+            "open leetcode on browser and open two sum problem on leetcode",
+            approve=lambda rev: (reviews.append(rev), True)[1],
+            session_factory=lambda: _FakeSession([search_state]),
+            browser_opener=lambda u: (opened.append(u), (True, f"Opened {u}"))[1],
+            decide_fn=lambda *a: (
+                {
+                    "action": "done",
+                    "verified": True,
+                    "answer": "Found LeetCode Two Sum.",
+                    "open_url": "https://leetcode.com/problems/two-sum/",
+                },
+                0,
+            ),
+        )
+        self.assertTrue(rep.ok)
+        self.assertTrue(rep.verified)
+        self.assertEqual(opened, ["https://leetcode.com/problems/two-sum/"])
+        self.assertTrue(any("visibly in Chrome" in s for s in reviews[0]))
+
+    def test_reasoner_exposes_web_agent_browse_and_adapter_read_only_safe(self):
+        import agent_protocol
+        import general_reasoner as gr
+
+        self.assertIn("web_agent_browse", gr.TOOL_SPECS)
+        self.assertFalse(ar.is_read_only_call("web_agent_browse", {"goal": "open leetcode"}))
+        cat = agent_protocol.planning_catalog(
+            gr.available_tools(),
+            "open leetcode on browser and open two sum problem on leetcode",
+        )
+        self.assertIn("web_agent_browse", cat)
+        cat_short = agent_protocol.planning_catalog(
+            gr.available_tools(),
+            "open leetcode two sum on chrome",
+        )
+        self.assertIn("web_agent_browse", cat_short)
+
 
 if __name__ == "__main__":
     unittest.main()
