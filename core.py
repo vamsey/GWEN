@@ -51,6 +51,9 @@ _VOSK_WAKE_PHRASES = (
     "hey gwyn",
     "hey glenn",
     "hey quinn",
+    "hey when",
+    "hey wen",
+    "hay gwen",
 )
 # Neutral proper-noun spelling guide ONLY (never example commands!)
 _GROQ_NOUN_PROMPT = (
@@ -175,6 +178,7 @@ def recognizer(rate):
         "hey glenn",
         "hey quinn",
         "hey gwyn",
+        "hey when",
         "open settings notepad note pad calculator spotify chrome file explorer",
         "open wallpaper themes you tube visual studio code paint",
         "change my wallpaper",
@@ -438,12 +442,17 @@ def listen(stop, busy, status, heard):
             import sounddevice as sd
 
             dev_idx = _resolve_input_device_index()
+            # Always prefer the mic's native default_samplerate (44100/48000Hz):
+            # Bluetooth headsets (like realme Buds T310) often deliver near-zero silence
+            # when forced to 16000Hz through Windows MME, while native rate delivers full audio.
+            dev_info = sd.query_devices(dev_idx if dev_idx is not None else sd.default.device[0], kind="input")
+            native_rate = int(dev_info.get("default_samplerate") or 16000)
+            rate = native_rate
             try:
-                sd.check_input_settings(device=dev_idx, samplerate=16000, channels=1, dtype="int16")
-                rate = 16000
+                sd.check_input_settings(device=dev_idx, samplerate=rate, channels=1, dtype="int16")
             except sd.PortAudioError:
-                info = sd.query_devices(dev_idx if dev_idx is not None else sd.default.device[0], kind="input")
-                rate = int(info["default_samplerate"])
+                rate = 16000
+                sd.check_input_settings(device=dev_idx, samplerate=rate, channels=1, dtype="int16")
 
             block = max(160, rate // 10)  # 100ms frames
             rec = recognizer(rate)
@@ -461,7 +470,8 @@ def listen(stop, busy, status, heard):
                 if not buf.full():
                     buf.put(None if busy.is_set() else bytes(data))
 
-            noise_rms = 0.0018
+            noise_rms = 0.0005
+            ema_gain = 1.0
             capturing = False
             cap_has_wake = False
             cap_frames: list[bytes] = []
@@ -499,14 +509,15 @@ def listen(stop, busy, status, heard):
 
                     now = time.monotonic()
                     rms = _frame_rms(data)
-                    # Adaptive soft AGC gain for quiet laptop/earphone mics (never amplifies loud speech)
-                    soft_gain = min(4.5, max(1.0, 0.032 / max(rms, noise_rms, 0.007))) if rms > noise_rms * 1.4 else 1.0
-                    vosk_data = _boost_for_vosk(data, soft_gain)
+                    # Smooth EMA gain (zero frame-to-frame steps that would distort Vosk MFCCs!)
+                    target_gain = min(3.0, max(1.0, 0.025 / max(rms, 0.008))) if rms > max(0.0012, noise_rms * 1.5) else ema_gain
+                    ema_gain = 0.88 * ema_gain + 0.12 * target_gain
+                    vosk_data = _boost_for_vosk(data, ema_gain)
 
                     # --- Active Unclipped Utterance Recording Mode ---
                     if capturing:
                         cap_frames.append(data)
-                        speech_thresh = max(0.0042, noise_rms * 2.1)
+                        speech_thresh = max(0.0022, noise_rms * 2.1)
                         if rms >= speech_thresh:
                             cap_heard_speech = True
                             cap_last_voice = now
@@ -551,12 +562,12 @@ def listen(stop, busy, status, heard):
 
                     # --- Passive Offline Wake-Word Listening ---
                     pre_roll.append(data)
-                    if rms < max(0.015, noise_rms * 2.0):
+                    if rms < max(0.012, noise_rms * 2.0):
                         noise_rms = 0.92 * noise_rms + 0.08 * rms
 
                     # If inside the 7-second follow-up window after "Hey Gwen", start capture on first voice!
                     if now < wake.until:
-                        if rms >= max(0.0045, noise_rms * 2.2):
+                        if rms >= max(0.0024, noise_rms * 2.2):
                             capturing = True
                             cap_has_wake = False
                             cap_frames = list(pre_roll)
