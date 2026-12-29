@@ -28,7 +28,7 @@ from PySide6.QtWidgets import (
 from brain import Brain
 from chat_widgets import HistoryLineEdit, ReviewDialog
 import command_router
-from core import ROOT, listen, speak
+from core import ROOT, listen, speak, stop_speaking
 from desktop import ASSETS, Calculator, Chat
 from notch_visuals import (
     CLOSED_H,
@@ -249,6 +249,7 @@ class Notch(QWidget):
             self.show_progress("Paused. Choose Resume in menu to continue.")
 
     def stop_desktop_task(self):
+        stop_speaking()
         self._run_tracker.cancel()
         if self._active_turn_id:
             self.brain.memory.cancel_turn(self._active_turn_id, reason="Stopped.")
@@ -442,6 +443,8 @@ class Notch(QWidget):
             label = "Mic unavailable"
         if label == "Listening for Hey Gwen":
             label = "Mic on"
+        elif label == "Listening...":
+            label = "Listening…"
         elif label.startswith("Transcribing"):
             label = "Transcribing…"
         self.mic.setText(label)
@@ -475,6 +478,8 @@ class Notch(QWidget):
         self.mic.setToolTip(tip)
         if text.startswith("Transcribing"):
             self.body.set_state("thinking")
+        elif text == "Listening...":
+            self.body.set_state("listening")
         elif not active and self.body.ui_state == "listening":
             self.body.set_state("idle")
 
@@ -611,6 +616,7 @@ class Notch(QWidget):
     def run_command(self, text, spoken, *, chat_only=False):
         if self.thinking:
             return
+        stop_speaking()
         if self.chat.input.text() == self.suggestion:
             self.chat.input.clear()
         if self.entry.text() == self.suggestion:
@@ -811,6 +817,7 @@ class Notch(QWidget):
 
     def closeEvent(self, event):
         import safety_guard
+        stop_speaking()
         safety_guard.unregister_session_and_hotkey(int(self.winId()))
         self.body.anim.stop()
         self.stop_desktop_task()

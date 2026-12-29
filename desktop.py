@@ -185,6 +185,23 @@ class Chat(QWidget):
 
         self.more_menu.addSeparator()
         self.more_menu.addAction("AI mode and models", self.choose_mode)
+
+        voice_menu = self.more_menu.addMenu("Neural voice")
+        self._voice_actions = {}
+        import core as _core_voice
+        cur_voice = _core_voice.get_tts_voice()
+        for vkey, (vlabel, _vid) in _core_voice.TTS_VOICES.items():
+            vact = voice_menu.addAction(vlabel)
+            vact.setCheckable(True)
+            vact.setChecked(vkey == cur_voice)
+            vact.triggered.connect(lambda checked=False, k=vkey: self._select_tts_voice(k))
+            self._voice_actions[vkey] = vact
+        voice_menu.addSeparator()
+        self._stt_local_action = voice_menu.addAction("Force offline speech recognition")
+        self._stt_local_action.setCheckable(True)
+        self._stt_local_action.setChecked(_core_voice.get_stt_mode() == "local")
+        self._stt_local_action.triggered.connect(self._toggle_offline_stt)
+
         self.vision_action = self.more_menu.addAction("Screen vision (opt-in)")
         self.vision_action.setCheckable(True)
         import vision
@@ -601,7 +618,10 @@ class Chat(QWidget):
                 snaps = model_usage.refresh_all(probe_groq=probe_groq)
             except Exception:
                 snaps = model_usage.get_snapshots()
-            self.usage_ready.emit(snaps)
+            try:
+                self.usage_ready.emit(snaps)
+            except RuntimeError:
+                pass
 
         threading.Thread(target=_worker, daemon=True).start()
 
@@ -802,6 +822,22 @@ class Chat(QWidget):
         import vision
         self.vision_action.setChecked(vision.is_enabled())
         self.set_mic(getattr(self, "mic_status", "Mic off"))
+
+    def _select_tts_voice(self, voice_key):
+        import core as _core_voice
+        try:
+            chosen = _core_voice.set_tts_voice(voice_key)
+        except (ValueError, OSError):
+            return
+        for k, act in getattr(self, "_voice_actions", {}).items():
+            act.setChecked(k == chosen)
+
+    def _toggle_offline_stt(self, enabled):
+        import core as _core_voice
+        try:
+            _core_voice.set_stt_mode("local" if enabled else "auto")
+        except (ValueError, OSError):
+            self._stt_local_action.setChecked(_core_voice.get_stt_mode() == "local")
 
     def spotify_setup(self):
         import integrations

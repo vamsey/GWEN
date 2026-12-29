@@ -16,3 +16,4 @@ Pillow>=11
 monitorcontrol==4.2.0
 winrt-Windows.Devices.Radios==4!10.0.28000.3231
 websockets>=14,<18
+edge-tts==7.4.3
