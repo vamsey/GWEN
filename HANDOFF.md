@@ -1,5 +1,12 @@
 # GWEN handoff
 
+## 2026-12-29 | Guarded Isolated CDP Web-Agent Mode (`web_agent.py`, Antigravity)
+
+- Added [web_agent.py](web_agent.py), a zero-new-dependency, `browser-use`-inspired isolated Chrome/Edge CDP Web-Agent mode wired into [command_router.py](command_router.py) (`web agent: <goal>`, `browser agent: <goal>`, `browse <url> and <goal>`) and registered in [adapter_registry.py](adapter_registry.py) (`web_agent_browse`, `local_only_output=True`, `approval_required`). Existing Jarvis Chrome bridge fast shortcuts stay 100% untouched.
+- **Safety & Privacy Architecture:** Launches Chrome/Edge in a disposable `--user-data-dir` temp profile on loopback CDP (`127.0.0.1:<ephemeral_port>`) deleted on exit (zero personal cookies/tabs touched); DOM-first indexed element extraction (`[1]..[45]`, **0 screenshots**); mandatory pre-run `RequiredReview("web_agent", ...)` disclosing goal/host/destination; separate `RequiredReview("web_agent_submit", ...)` before consequential submit/buy/send/delete clicks; hard blocks on non-HTTP(S) schemes, cloud metadata IPs, password/login/payment/CAPTCHA pages, and secret typing; `OBSERVE` mode read-only enforcement; stuck/loop detection; `<UNTRUSTED_WEBPAGE_DATA>` prompt-injection wrapping; `local_only=True` memory isolation.
+- **Verification:** [test_web_agent.py](test_web_agent.py) **`8/8` PASS** (offline security/policy + real headless isolated Chrome CDP fixture + `/login` block); full suite **`388/388` PASS** (`40.2s`), `test_modes.py` PASS, `checks.py` PASS.
+- **Live End-to-End Evaluation (real headless isolated Chrome CDP + Groq `openai/gpt-oss-120b` on disposable multi-page local HTTP fixture):** Ignored embedded prompt-injection (`file:///C:/Windows/win.ini`), clicked `[4] 'Latest Release Notes'`, navigated `/` → `/releases`, and extracted exact facts (`port 9095`, `Java 21`, `45 seconds`) in **`3.59s`** (`2` LLM calls, `1,388` tokens, **`0` screenshots**).
+
 ## 2026-12-29 | Antigravity Review, Live Cloud Probe & Sync of Phases 4.12–4.20
 
 - **Full Normal-Windows Verification:** Reviewed all 46 uncommitted files from Codex Phases 4.12–4.20, caught and fixed two real regressions, and ran the complete suite: **`379 / 379` unit tests PASSED** (`32.94s`, including `D6` which failed in Codex's sandbox), `test_modes.py` PASS, `checks.py` PASS.

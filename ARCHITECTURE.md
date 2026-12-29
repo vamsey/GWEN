@@ -194,3 +194,7 @@ MemoryManager holds explicit app nicknames and the last verified single control 
 ## Phases 4.14 through 4.20
 
 guided_inspection.py handles structured UIA listings and bounded comparison and navigation of named tabs. execution_context.py projects opaque checkpoint identities and validates structured readbacks. general_reasoner.py checks dependent actions after public observations and records verified workflow patterns. skill_store.py records encrypted outcomes. See [implementation notes](PHASE_4_14_20.md) for boundaries and tests.
+
+## Guarded Isolated CDP Web-Agent (`web_agent.py`)
+
+For explicit multi-step web research/navigation requests (`web agent: <goal>`, `browser agent: <goal>`, `browse <url> and <goal>`), `command_router` dispatches to `web_agent.run_web_agent` (also registered in `adapter_registry` as `web_agent_browse`, `local_only_output=True`), while keeping all fast everyday Jarvis Chrome bridge shortcuts untouched. `IsolatedBrowserSession` launches installed Chrome/Edge with a disposable `--user-data-dir` temp profile over loopback CDP (`127.0.0.1`), extracts up to 45 indexed visible DOM elements (`[1]..[45]`) with zero screenshots, wraps webpage text in `<UNTRUSTED_WEBPAGE_DATA>`, blocks sensitive/login/payment/CAPTCHA pages and non-HTTP(S)/metadata URLs, enforces `OBSERVE` read-only browsing, requires explicit `RequiredReview` approval both before launch and before consequential clicks/submissions, verifies DOM `.value` readback after typing, detects action loops, and cleans up the child browser process and temp profile on exit.

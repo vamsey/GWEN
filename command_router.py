@@ -27,6 +27,7 @@ import planner
 import tool_bridge
 import tools_gwen
 import vision
+import web_agent
 import windows_agent
 import workflows
 import goal_engine
@@ -92,7 +93,7 @@ def allowed(route: Route) -> bool:
     """Fail closed before synchronous shortcuts and before worker dispatch."""
     if autonomous_agent.get_mode() != autonomous_agent.AgentMode.OBSERVE:
         return True
-    if route.kind in {"inspect_controls","compare_tabs","agent_mode", "clarify", "vision", "page_read", "goal", "memory_answer"}:
+    if route.kind in {"web_agent","inspect_controls","compare_tabs","agent_mode", "clarify", "vision", "page_read", "goal", "memory_answer"}:
         return True
     if route.kind == "skill":
         return bool(route.payload and route.payload[0] in {"list","suggest"})
@@ -266,6 +267,16 @@ def _classify(text: str, targets) -> Route:
     mode_req = autonomous_agent.route_mode_command(resolved)
     if mode_req:
         return Route(kind="agent_mode", text=resolved, payload=mode_req)
+
+    wa_req = web_agent.route_request(text)
+    if wa_req:
+        return Route(
+            kind="web_agent",
+            text=text,
+            payload=wa_req,
+            status_text="Preparing isolated web agent...",
+            cancellable=True,
+        )
 
     if goal_engine.requested(resolved) and not autonomous_agent.route_autonomous(resolved):
         return Route("goal", resolved, None, "Understanding the goal...", True)
@@ -470,7 +481,7 @@ def _dispatch(
             mem.complete_turn(turn_id, reply, route_kind=kind, provider="direct", local_only=True)
         return reply, ""
 
-    _LOCAL_ONLY_ROUTES = frozenset({"navigate_tab","inspect_controls","compare_tabs","music_source", "informal", "agent", "dev", "page_read", "vision", "memory_answer", "goal", "autonomous", "project_flow"})
+    _LOCAL_ONLY_ROUTES = frozenset({"web_agent","navigate_tab","inspect_controls","compare_tabs","music_source", "informal", "agent", "dev", "page_read", "vision", "memory_answer", "goal", "autonomous", "project_flow"})
     _LOCAL_ONLY_INTEGRATIONS = frozenset({"chrome_read", "chrome_tabs", "remember", "recall", "list_memories", "forget"})
     _LOCAL_ONLY_TOOLS = frozenset({"read_clipboard", "copy_to_clipboard", "read_notes", "take_note", "take_screenshot", "find_files"})
 
@@ -603,6 +614,30 @@ def _dispatch(
     if not delegated:
         cancel.action()
     try:
+        if kind == "web_agent":
+            from memory.schemas import TaskStatus
+            wa_payload = route.payload or {}
+            report = web_agent.run_web_agent(
+                wa_payload.get("goal", route.text),
+                start_url=wa_payload.get("start_url", ""),
+                approve=approve,
+                cancel=cancel,
+                progress=progress,
+            )
+            st_map = {
+                "completed": TaskStatus.COMPLETED,
+                "partial": TaskStatus.PARTIAL,
+                "cancelled": TaskStatus.CANCELLED,
+                "blocked": TaskStatus.FAILED,
+                "failed": TaskStatus.FAILED,
+            }
+            return _finalize(
+                report.format_reply(),
+                verified=report.verified,
+                status=st_map.get(report.status, TaskStatus.FAILED),
+                tool_name="web_agent_browse",
+                local_only=True,
+            )
         if kind == "project_flow":
             return _finalize(
                 workflows.run_project(

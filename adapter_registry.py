@@ -23,6 +23,7 @@ import reasoning_agent
 import tool_bridge
 import tools_gwen
 import vision
+import web_agent
 import windows_agent
 import workflows
 from app_registry import MIXER_APPS, PLANNER_TARGETS
@@ -256,6 +257,18 @@ def _build_adapters() -> dict[str, AdapterSpec]:
             reversible=True,
             local_only_output=True,
         ),
+        "web_agent_browse": AdapterSpec(
+            name="web_agent_browse",
+            domain="browser",
+            description="Run an isolated, approval-gated, DOM-first multi-step web agent (zero screenshots, clean profile).",
+            input_schema={"goal": {"type": "str", "max_len": 600}, "start_url": {"type": "str", "optional": True}},
+            permission_level="approval_required",
+            effects=("isolated_browser_cdp_session",),
+            readback_strategy="cdp_dom_and_value_readback",
+            cancellation_behavior="cooperative_pre_and_post_step_check",
+            reversible=False,
+            local_only_output=True,
+        ),
         # --- Developer domain ---
         "dev_project": AdapterSpec(
             name="dev_project",
@@ -341,6 +354,27 @@ def is_read_only_call(name: str, args: dict[str, Any]) -> bool:
         return False
     if spec.permission_level == "read_only":
         return True
+    if name == "web_agent_browse":
+        report = web_agent.run_web_agent(
+            str(a.get("goal") or ""),
+            start_url=str(a.get("start_url") or ""),
+            approve=approve,
+            cancel=cancel,
+            progress=progress,
+            max_steps=int(a.get("max_steps", web_agent.DEFAULT_MAX_STEPS)),
+            headless=bool(a.get("headless", True)),
+        )
+        return _done(
+            report.verified,
+            report.format_reply(),
+            readback={
+                "status": report.status,
+                "steps_executed": report.steps_executed,
+                "visited_urls": list(report.visited_urls),
+                "screenshots_taken": report.screenshots_taken,
+            },
+        )
+
     if name == "screen_vision":
         return True
     if name == "desktop_app" and args.get("action") in {"check", "list"}:
@@ -649,6 +683,27 @@ def invoke(
         report = integrations.run(task_tuple, box, approve, notify, cancel, progress)
         ok = bool(report) and not report.startswith(("No matching", "Memory unavailable"))
         return _done(ok, report)
+
+    if name == "web_agent_browse":
+        report = web_agent.run_web_agent(
+            str(a.get("goal") or ""),
+            start_url=str(a.get("start_url") or ""),
+            approve=approve,
+            cancel=cancel,
+            progress=progress,
+            max_steps=int(a.get("max_steps", web_agent.DEFAULT_MAX_STEPS)),
+            headless=bool(a.get("headless", True)),
+        )
+        return _done(
+            report.verified,
+            report.format_reply(),
+            readback={
+                "status": report.status,
+                "steps_executed": report.steps_executed,
+                "visited_urls": list(report.visited_urls),
+                "screenshots_taken": report.screenshots_taken,
+            },
+        )
 
     if name == "screen_vision":
         if a["scope"] == "display":
