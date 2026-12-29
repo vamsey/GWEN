@@ -40,7 +40,7 @@ DEFAULT_TTS_VOICE = "ava"
 _WHISPER_REQUIRED_FILES = ("config.json", "tokenizer.json", "vocabulary.txt", "model.bin")
 _SPEAK_STOP = threading.Event()
 _WAKE_PREFIX_RE = re.compile(
-    r"^(?:(?:hey|hi|okay|ok|yo|take|a|he|hay|haig|hake|hank)[, .-]+)?(?:gwen|guen|wen|when|gwyn|glenn|glen|quinn|gwin|win|nguyen|one|go in)\b[,.!? ]*",
+    r"^(?:(?:hey|hi|okay|ok|yo|take|a|he|hay|haig|hake|hank)[, .-]+)?(?:gwen|gwenn|guen|wen|when|gwyn|glenn|glen|quinn|gwin|win|nguyen|greg|grant|grand|graham|grin|ben|jen|pen|ken|one|go in)\b[,.!? ]*",
     re.I,
 )
 _VOSK_WAKE_PHRASES = (
@@ -688,6 +688,23 @@ def _play_pcm_interruptible(pcm, sr: int) -> None:
             out.write(pcm[pos : pos + step].reshape(-1, 1))
 
 
+def _frame_to_float32_mono(arr):
+    """Safely convert any PyAV audio frame ndarray (s16p/s32p/fltp) into normalized [-0.95, 0.95] float32 mono."""
+    import numpy as np
+
+    a = np.asarray(arr)
+    # Normalize integer PCM BEFORE any floating-point mean() promotion!
+    if np.issubdtype(a.dtype, np.integer):
+        info = np.iinfo(a.dtype)
+        scale = float(max(abs(info.min), info.max)) or 32768.0
+        a = a.astype(np.float32) / scale
+    else:
+        a = a.astype(np.float32)
+    if a.ndim == 2:
+        a = a.mean(axis=0) if a.shape[0] <= 8 else a.mean(axis=1)
+    return np.clip(a.astype(np.float32), -0.95, 0.95)
+
+
 async def _edge_stream_play(text: str, voice_id: str) -> bool:
     """Stream MP3 chunks from Edge Neural TTS and begin playing on the very first audio frame."""
     import av
@@ -708,10 +725,7 @@ async def _edge_stream_play(text: str, voice_id: str) -> bool:
                 if _SPEAK_STOP.is_set():
                     return
                 sr = int(frame.sample_rate or sr)
-                arr = frame.to_ndarray()
-                if arr.ndim == 2:
-                    arr = arr.mean(axis=0)
-                arr = arr.astype(np.float32)
+                arr = _frame_to_float32_mono(frame.to_ndarray())
                 if len(arr) == 0:
                     continue
                 if out_stream is None:

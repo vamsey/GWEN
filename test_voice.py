@@ -49,6 +49,17 @@ class VoicePipelineTests(unittest.TestCase):
         self.assertEqual(core._clean_transcript("Haig wen, opens patifi.", True), "open Spotify")
         self.assertEqual(core._clean_transcript("Hey Gwen, open krome and leet code", True), "open Chrome and LeetCode")
         self.assertEqual(core._clean_transcript("Hake when. Open note pad", True), "Open Notepad")
+        self.assertEqual(core._clean_transcript("Hey Greg.", True), "")
+        self.assertEqual(core._clean_transcript("Hey Grant, open Chrome", True), "open Chrome")
+
+    def test_frame_to_float32_mono_normalizes_int16_safely(self):
+        # Regression: PyAV mp3 CodecContext outputs s16p int16 (-32768..32767); must scale to [-1, 1]!
+        raw_s16 = np.array([[16384, -16384, 32767, -32768]], dtype=np.int16)
+        out = core._frame_to_float32_mono(raw_s16)
+        self.assertEqual(out.dtype, np.float32)
+        self.assertLessEqual(float(np.max(np.abs(out))), 0.95)
+        self.assertAlmostEqual(float(out[0]), 0.5, places=2)
+        self.assertAlmostEqual(float(out[1]), -0.5, places=2)
 
     def test_clean_for_speech_strips_urls_and_markdown(self):
         raw = "**Found it!** LeetCode Two Sum.\nOpened in browser: https://leetcode.com/problems/two-sum/\nVisited (1): https://leetcode.com"
