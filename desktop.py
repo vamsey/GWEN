@@ -1,4 +1,4 @@
-"""GWEN Antigravity-style 3-pane desktop workspace and Spider-Verse built-in fallback calculator."""
+"""GWEN clean minimalist 2-pane desktop workspace (Spider-Gwen Earth-65 editorial theme) and fallback calculator."""
 from decimal import Decimal, DecimalException
 import os
 import re
@@ -56,8 +56,41 @@ import model_usage
 ASSETS = ROOT / "assets"
 
 
+class _EditorialCanvas(QWidget):
+    """Main chat backdrop displaying the upright Spider-Gwen artwork with a clean editorial white wash."""
+
+    def __init__(self, pixmap: QPixmap, parent=None):
+        super().__init__(parent)
+        self._pix = pixmap
+
+    def set_pixmap(self, pixmap: QPixmap):
+        self._pix = pixmap
+        self.update()
+
+    def paintEvent(self, event):
+        p = QPainter(self)
+        p.fillRect(self.rect(), QColor("#FFFFFF"))
+        if not self._pix.isNull():
+            p.setRenderHint(QPainter.SmoothPixmapTransform)
+            w, h = self.width(), self.height()
+            scale = min(w / self._pix.width(), h / self._pix.height())
+            dw, dh = self._pix.width() * scale, self._pix.height() * scale
+            dx = (w - dw) * 0.5
+            dy = (h - dh) * 0.48
+            p.drawPixmap(QRectF(dx, dy, dw, dh), self._pix, QRectF(self._pix.rect()))
+        # Soft editorial white veil: keeps Spider-Gwen crisp in the center while guaranteeing effortless readability
+        veil = QLinearGradient(0, 0, 0, self.height())
+        veil.setColorAt(0.0, QColor(255, 255, 255, 195))
+        veil.setColorAt(0.18, QColor(255, 255, 255, 78))
+        veil.setColorAt(0.68, QColor(255, 255, 255, 86))
+        veil.setColorAt(0.86, QColor(255, 255, 255, 210))
+        veil.setColorAt(1.0, QColor(255, 255, 255, 245))
+        p.fillRect(self.rect(), veil)
+        p.end()
+
+
 class Chat(QWidget):
-    """Antigravity 3-pane Spider-Verse desktop workspace with live model usage & organized features."""
+    """Minimalist 2-pane workspace: collapsible Left Sidebar + clean Spider-Gwen Main Chat."""
 
     usage_ready = Signal(object)
 
@@ -65,8 +98,8 @@ class Chat(QWidget):
         super().__init__()
         self.n = n
         self.setWindowTitle("GWEN")
-        self.setMinimumSize(860, 560)
-        self.resize(1180, 720)
+        self.setMinimumSize(780, 540)
+        self.resize(1060, 690)
         self.setStyleSheet(CHAT_STYLE)
         self.sky = self._load_skyline()
         self.gwen_icon = QIcon(str(ASSETS / "gwen.ico"))
@@ -77,34 +110,30 @@ class Chat(QWidget):
         self._usage_refreshing = False
         self.usage_ready.connect(self._render_usage_cards)
 
-        outer = QVBoxLayout(self)
-        outer.setContentsMargins(0, 0, 0, 0)
-        outer.setSpacing(0)
-
-        # Shared actions/menus referenced across topbar, composer, and settings
         self._init_shared_actions()
-        outer.addWidget(self._build_topbar())
 
-        # 3-Pane Antigravity Body: Left Sidebar | Center Chat | Right Overview & Model Usage
-        body = QHBoxLayout()
-        body.setContentsMargins(0, 0, 0, 0)
-        body.setSpacing(0)
+        # Clean 2-Pane Layout: Left Sidebar | Main Chat Workspace (no right pane)
+        root = QHBoxLayout(self)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(0)
 
         self.left_sidebar = self._build_left_sidebar()
-        body.addWidget(self.left_sidebar)
+        root.addWidget(self.left_sidebar)
 
-        self.center_host = QWidget()
-        self.center_host.setAttribute(Qt.WA_TranslucentBackground)
-        center_outer = QVBoxLayout(self.center_host)
-        center_outer.setContentsMargins(0, 0, 0, 0)
-        center_outer.setSpacing(0)
+        self.center_host = _EditorialCanvas(self.sky)
+        right_col = QVBoxLayout(self.center_host)
+        right_col.setContentsMargins(0, 0, 0, 0)
+        right_col.setSpacing(0)
+        right_col.addWidget(self._build_topbar())
 
         center = QWidget()
-        center.setMaximumWidth(828)
+        center.setAttribute(Qt.WA_TranslucentBackground)
+        center.setMaximumWidth(780)
         center.setMinimumWidth(420)
-        center_outer.addWidget(center, 1, Qt.AlignHCenter)
+        right_col.addWidget(center, 1, Qt.AlignHCenter)
+
         layout = QVBoxLayout(center)
-        layout.setContentsMargins(22, 8, 22, 14)
+        layout.setContentsMargins(24, 10, 24, 14)
         layout.setSpacing(10)
 
         self._build_feed(layout)
@@ -112,23 +141,17 @@ class Chat(QWidget):
         self._build_composer(layout)
 
         self.status = QLabel()
-        self.status.setStyleSheet("color:#C9BFE0; font:500 11.5px 'Segoe UI'; background:transparent;")
+        self.status.setStyleSheet("color:#756F88; font:500 11.5px 'Segoe UI'; background:transparent;")
         layout.addWidget(self.status, 0, Qt.AlignCenter)
         self.center = center
 
-        body.addWidget(self.center_host, 1)
-
-        self.right_drawer = self._build_right_drawer()
-        body.addWidget(self.right_drawer)
-
-        outer.addLayout(body, 1)
+        root.addWidget(self.center_host, 1)
 
         self.partial = None
         self.set_mic(n.mic.text())
         self.refresh_resume_banner()
         self.refresh_sidebar_context()
         self._render_usage_cards(model_usage.get_snapshots())
-        # Quietly fetch free OpenRouter credits in background shortly after startup (zero tokens)
         QTimer.singleShot(800, lambda: self.refresh_usage_async(probe_groq=False))
 
     def _load_skyline(self):
@@ -140,7 +163,6 @@ class Chat(QWidget):
         return sky
 
     def _init_shared_actions(self):
-        """Create menu actions once so checks.py, gwen.py, topbar, and Settings stay in sync."""
         self.more_menu = QMenu(self)
         self.notch_button = self.more_menu.addAction("Close notch", self.toggle_notch)
         self.pause_task = self.more_menu.addAction("Pause task", self.n.toggle_pause)
@@ -153,7 +175,7 @@ class Chat(QWidget):
         for key, title in (
             ("observe", "Observe (read-only)"),
             ("assist", "Assist (guided actions)"),
-            ("agent", "Agent (approved plans)"),
+            ("agent", "Agent (autonomous plans)"),
         ):
             act = mode_menu.addAction(title)
             act.setCheckable(True)
@@ -161,7 +183,6 @@ class Chat(QWidget):
             self._mode_actions[key] = act
 
         self.more_menu.addSeparator()
-        self.more_menu.addAction("Hide chat", self.hide)
         self.more_menu.addAction("AI mode and models", self.choose_mode)
         self.vision_action = self.more_menu.addAction("Screen vision (opt-in)")
         self.vision_action.setCheckable(True)
@@ -175,52 +196,40 @@ class Chat(QWidget):
         self.confirm_everyday_action.setChecked(safety_guard.confirm_everyday_enabled())
         self.confirm_everyday_action.triggered.connect(self.toggle_confirm_everyday)
 
-        self.more_menu.addAction("Revoke vision & stop", lambda: self.n.emergency_stop_and_revoke("menu_revoke"))
-        self.more_menu.addAction("Check permissions", lambda: self.submit("check permissions"))
+        self.more_menu.addAction("Revoke vision && stop", lambda: self.n.emergency_stop_and_revoke("menu_revoke"))
+        self.more_menu.addSeparator()
         self.more_menu.addAction("Connect Spotify", self.spotify_setup)
         self.more_menu.addAction("Disconnect Spotify", lambda: self.submit("disconnect spotify"))
         self.more_menu.addAction("Chrome setup", self.chrome_setup)
-        self.more_menu.addAction("Saved memories", lambda: self.submit("list memories"))
-        self.more_menu.addAction("Saved skills", lambda: self.submit("list my skills"))
-        self.more_menu.addAction("Routines", lambda: self.submit("list routines"))
+        self.more_menu.addAction("Check permissions", lambda: self.submit("check permissions"))
         self.more_menu.addAction("Show commands", lambda: self.submit("Help"))
         self.more_menu.addSeparator()
+        self.more_menu.addAction("Hide chat", self.hide)
         self.more_menu.addAction("Quit GWEN", self.n.close)
 
     def _build_topbar(self):
         bar = QFrame(objectName="topbar")
-        bar.setFixedHeight(48)
+        bar.setFixedHeight(46)
         nav = QHBoxLayout(bar)
         nav.setContentsMargins(14, 0, 14, 0)
         nav.setSpacing(8)
 
-        mark = QLabel()
-        mark.setPixmap(self.gwen_icon.pixmap(26, 26))
-        nav.addWidget(mark)
-
         self.left_toggle = button("", self.toggle_left_sidebar, "iconbtn")
-        self.left_toggle.setIcon(line_icon("M4 5h16v14H4ZM9 5v14", "#D8CEEC"))
-        self.left_toggle.setToolTip("Toggle left sidebar")
+        self.left_toggle.setIcon(line_icon("M4 5h16v14H4ZM9 5v14", "#4A455C"))
+        self.left_toggle.setToolTip("Toggle sidebar")
         nav.addWidget(self.left_toggle)
 
-        nav.addSpacing(4)
         self.breadcrumb = QLabel("GWEN  /  New Conversation")
-        self.breadcrumb.setStyleSheet("color:#F2ECFF; font:600 13.5px 'Segoe UI'; background:transparent;")
+        self.breadcrumb.setStyleSheet("color:#1D1A2B; font:600 13px 'Segoe UI'; background:transparent;")
         nav.addWidget(self.breadcrumb)
         nav.addStretch()
 
-        self.open_ide_btn = button("Open IDE", lambda: self.submit("open my coding project in vs code"), "toppill")
-        self.open_ide_btn.setIcon(line_icon("M8 9l-3 3 3 3M16 9l3 3-3 3M13 6l-2 12", "#7CEEFF"))
-        self.open_ide_btn.setToolTip("Open saved coding project in IDE")
-        nav.addWidget(self.open_ide_btn)
-
-        self.right_toggle = button("", self.toggle_right_drawer, "iconbtn")
-        self.right_toggle.setIcon(line_icon("M4 5h16v14H4ZM15 5v14", "#D8CEEC"))
-        self.right_toggle.setToolTip("Toggle Overview & Model Usage panel")
-        nav.addWidget(self.right_toggle)
+        self.notch_control = button("Close notch", self.toggle_notch, "toppill")
+        self.notch_control.setIcon(line_icon("M7 8h10a4 4 0 0 1 0 8H7a4 4 0 0 1 0-8Z", "#F21E79"))
+        nav.addWidget(self.notch_control)
 
         more = QPushButton(objectName="more")
-        more.setIcon(line_icon("M5 12h.2M12 12h.2M19 12h.2", "#E2D8F4"))
+        more.setIcon(line_icon("M5 12h.2M12 12h.2M19 12h.2", "#4A455C"))
         more.setAccessibleName("More options")
         more.setCursor(Qt.PointingHandCursor)
         more.clicked.connect(
@@ -233,26 +242,39 @@ class Chat(QWidget):
 
     def _build_left_sidebar(self):
         panel = QFrame(objectName="sidebar")
-        panel.setFixedWidth(232)
+        panel.setFixedWidth(228)
         lay = QVBoxLayout(panel)
         lay.setContentsMargins(10, 12, 10, 10)
         lay.setSpacing(6)
 
+        # Clean brand row
+        brand_row = QHBoxLayout()
+        brand_row.setContentsMargins(4, 0, 4, 4)
+        brand_row.setSpacing(8)
+        mark = QLabel()
+        mark.setPixmap(self.gwen_icon.pixmap(24, 24))
+        brand_row.addWidget(mark)
+        brand_lbl = QLabel("GWEN")
+        brand_lbl.setStyleSheet("color:#161420; font:800 14px 'Segoe UI'; letter-spacing:1.4px; background:transparent;")
+        brand_row.addWidget(brand_lbl)
+        brand_row.addStretch()
+        lay.addLayout(brand_row)
+
         self.new = button("New Conversation", self.reset, "new")
-        self.new.setIcon(line_icon("M12 5v14M5 12h14", "#FF8FC2"))
+        self.new.setIcon(line_icon("M12 5v14M5 12h14", "#F21E79"))
         self.new.setShortcut("Ctrl+N")
         self.new.setToolTip("New Conversation (Ctrl+N)")
         lay.addWidget(self.new)
 
-        # Primary organized feature shortcuts (Antigravity-style top links)
-        for text, icon_path, color, slot in (
-            ("Web Agent", "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM3 12h18M12 3a14 14 0 0 1 0 18", "#37DDE5", self.prefill_web_agent),
-            ("Saved Skills", "M13 2L4 14h7l-1 8 9-12h-7Z", "#FFB86C", lambda: self.submit("list my skills")),
-            ("Routines", "M4 7h16M4 12h11M4 17h14", "#FF8CC8", lambda: self.submit("list routines")),
-            ("Memories", "M6 4h12v16l-6-4-6 4Z", "#B59BFF", lambda: self.submit("list memories")),
+        # Clean monochrome-icon feature links (zero clutter, zero emojis)
+        for text, icon_path, slot in (
+            ("Web Agent", "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM3 12h18", self.prefill_web_agent),
+            ("Screen Vision", "M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6ZM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z", self.prefill_vision),
+            ("Skills && Routines", "M13 2L4 14h7l-1 8 9-12h-7Z", self._show_skills_routines_menu),
+            ("Memories", "M6 4h12v16l-6-4-6 4Z", lambda: self.submit("list memories")),
         ):
             b = button(text, slot, "navbtn")
-            b.setIcon(line_icon(icon_path, color))
+            b.setIcon(line_icon(icon_path, "#5A556C"))
             lay.addWidget(b)
 
         # Scrollable Projects + Conversations area
@@ -265,20 +287,18 @@ class Chat(QWidget):
         inner = QWidget()
         inner.setStyleSheet("background: transparent;")
         s_lay = QVBoxLayout(inner)
-        s_lay.setContentsMargins(2, 6, 4, 6)
-        s_lay.setSpacing(4)
+        s_lay.setContentsMargins(2, 8, 2, 6)
+        s_lay.setSpacing(3)
 
-        proj_head = QLabel("PROJECTS", objectName="sechead")
-        s_lay.addWidget(proj_head)
-
-        self.proj_label = QLabel("  GWEN Workspace", objectName="projhdr")
+        s_lay.addWidget(QLabel("PROJECTS", objectName="sechead"))
+        self.proj_label = QLabel("GWEN Workspace", objectName="projhdr")
+        self.proj_label.setContentsMargins(8, 3, 4, 2)
         s_lay.addWidget(self.proj_label)
 
         for label, cmd in (
             ("Inspect Project", "inspect my coding project"),
-            ("Run Maven Tests", "run maven tests"),
-            ("Git Status && Branch", "git status"),
-            ("Open in VS Code", "open my coding project in vs code"),
+            ("Run Tests", "run maven tests"),
+            ("Open in IDE", "open my coding project in vs code"),
         ):
             sb = button(label, lambda checked=False, c=cmd: self.submit(c), "navsub")
             s_lay.addWidget(sb)
@@ -289,96 +309,65 @@ class Chat(QWidget):
         conv_row.addWidget(QLabel("CONVERSATIONS", objectName="sechead"))
         conv_row.addStretch()
         plus_conv = button("+", self.reset, "mini_refresh")
-        plus_conv.setToolTip("Start new conversation")
+        plus_conv.setToolTip("New conversation")
         conv_row.addWidget(plus_conv)
         s_lay.addLayout(conv_row)
 
         self.conv_list_layout = QVBoxLayout()
         self.conv_list_layout.setContentsMargins(0, 2, 0, 0)
-        self.conv_list_layout.setSpacing(3)
+        self.conv_list_layout.setSpacing(2)
         s_lay.addLayout(self.conv_list_layout)
         s_lay.addStretch(1)
 
         scroll.setWidget(inner)
         lay.addWidget(scroll, 1)
 
-        # Bottom Settings button (pinned just like Antigravity's left sidebar)
+        # Hairline divider + Compact Model Usage Remaining section (neatly tucked in left sidebar!)
+        sep = QFrame()
+        sep.setFixedHeight(1)
+        sep.setStyleSheet("background:#ECEAF2; border:none;")
+        lay.addWidget(sep)
+
+        u_hdr = QHBoxLayout()
+        u_hdr.setContentsMargins(4, 2, 2, 0)
+        u_hdr.addWidget(QLabel("MODEL USAGE", objectName="sechead"))
+        u_hdr.addStretch()
+        self.refresh_usage_btn = button("Refresh", lambda: self.refresh_usage_async(probe_groq=True), "mini_refresh")
+        self.refresh_usage_btn.setToolTip("Fetch live OpenRouter credits and Groq remaining requests")
+        u_hdr.addWidget(self.refresh_usage_btn)
+        lay.addLayout(u_hdr)
+
+        self.usage_cards_layout = QVBoxLayout()
+        self.usage_cards_layout.setContentsMargins(0, 0, 0, 2)
+        self.usage_cards_layout.setSpacing(2)
+        lay.addLayout(self.usage_cards_layout)
+
+        sep2 = QFrame()
+        sep2.setFixedHeight(1)
+        sep2.setStyleSheet("background:#ECEAF2; border:none;")
+        lay.addWidget(sep2)
+
+        # Bottom pinned Settings (just like Antigravity!)
         settings_btn = button("Settings", lambda: None, "navbtn")
-        settings_btn.setIcon(line_icon("M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.09a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.09a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z", "#C8BEDC"))
+        settings_btn.setIcon(line_icon("M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.09a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.09a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z", "#5A556C"))
         settings_btn.clicked.connect(
             lambda: self.more_menu.popup(settings_btn.mapToGlobal(QPoint(0, -self.more_menu.sizeHint().height() - 4)))
         )
         lay.addWidget(settings_btn)
         return panel
 
-    def _build_right_drawer(self):
-        drawer = QFrame(objectName="rightdrawer")
-        drawer.setFixedWidth(282)
-        outer_lay = QVBoxLayout(drawer)
-        outer_lay.setContentsMargins(10, 10, 10, 10)
-        outer_lay.setSpacing(10)
-
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setFrameShape(QFrame.NoFrame)
-        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        scroll.setStyleSheet("QScrollArea { background: transparent; border: none; }")
-        scroll.viewport().setStyleSheet("background: transparent;")
-        body = QWidget()
-        body.setStyleSheet("background: transparent;")
-        lay = QVBoxLayout(body)
-        lay.setContentsMargins(2, 2, 4, 6)
-        lay.setSpacing(10)
-
-        # 1. Overview Feature Card (Antigravity right-side Overview card)
-        ov_card = QFrame(objectName="sidecard")
-        ov_lay = QVBoxLayout(ov_card)
-        ov_lay.setContentsMargins(10, 10, 10, 10)
-        ov_lay.setSpacing(4)
-        ov_lay.addWidget(QLabel("OVERVIEW", objectName="sechead"))
-
-        self.notch_control = button("Close notch", self.toggle_notch, "navbtn")
-        self.notch_control.setIcon(line_icon("M7 8h10a4 4 0 0 1 0 8H7a4 4 0 0 1 0-8Z", "#FF8FC2"))
-        ov_lay.addWidget(self.notch_control)
-
-        for label, icon_path, color, slot in (
-            ("Browser / Web Agent", "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM3 12h18", "#37DDE5", self.prefill_web_agent),
-            ("Screen Vision", "M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6ZM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z", "#FF80BE", self.prefill_vision),
-            ("Spotify && Audio", "M9 18V5l12-2v13M6 18a3 3 0 1 1 0-6 3 3 0 0 1 0 6ZM18 16a3 3 0 1 1 0-6 3 3 0 0 1 0 6Z", "#7EE7C3", self.spotify_setup),
-            ("Chrome Bridge", "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20ZM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z", "#FFD07A", self.chrome_setup),
-            ("Permissions && Health", "M12 3l7 4v5c0 5-3.5 7.5-7 9-3.5-1.5-7-4-7-9V7l7-4Z", "#B9A7FF", lambda: self.submit("check permissions")),
-            ("All Commands", "M4 6l6 6-6 6M12 18h8", "#D0C6E6", lambda: self.submit("Help")),
-        ):
-            b = button(label, slot, "navbtn")
-            b.setIcon(line_icon(icon_path, color))
-            ov_lay.addWidget(b)
-        lay.addWidget(ov_card)
-
-        # 2. Model Usage Remaining Card (live per-model quotas + Refresh button)
-        usage_hdr = QHBoxLayout()
-        usage_hdr.setContentsMargins(2, 0, 2, 0)
-        usage_hdr.addWidget(QLabel("MODEL USAGE & QUOTAS", objectName="sechead"))
-        usage_hdr.addStretch()
-        self.refresh_usage_btn = button("Refresh", lambda: self.refresh_usage_async(probe_groq=True), "mini_refresh")
-        self.refresh_usage_btn.setToolTip("Fetch live OpenRouter credits and Groq rate limits")
-        usage_hdr.addWidget(self.refresh_usage_btn)
-        lay.addLayout(usage_hdr)
-
-        self.usage_cards_layout = QVBoxLayout()
-        self.usage_cards_layout.setContentsMargins(0, 0, 0, 0)
-        self.usage_cards_layout.setSpacing(6)
-        lay.addLayout(self.usage_cards_layout)
-
-        # 3. Compact Session Summary Footer
-        self.session_meta_label = QLabel()
-        self.session_meta_label.setStyleSheet("color:#9B91B4; font:500 11px 'Segoe UI'; background:transparent;")
-        self.session_meta_label.setWordWrap(True)
-        lay.addWidget(self.session_meta_label)
-        lay.addStretch(1)
-
-        scroll.setWidget(body)
-        outer_lay.addWidget(scroll, 1)
-        return drawer
+    def _show_skills_routines_menu(self):
+        menu = QMenu(self)
+        menu.addAction("List saved skills", lambda: self.submit("list my skills"))
+        menu.addAction("Save last task as a skill...", self._prefill_save_skill)
+        menu.addSeparator()
+        menu.addAction("List routines", lambda: self.submit("list routines"))
+        menu.addAction("Connect Spotify", self.spotify_setup)
+        menu.addAction("Chrome bridge setup", self.chrome_setup)
+        btn = self.sender()
+        pos = btn.mapToGlobal(QPoint(btn.width() + 4, 0)) if btn else self.mapToGlobal(QPoint(230, 160))
+        menu.exec(pos)
+        menu.deleteLater()
 
     def _build_feed(self, layout):
         self.scroll = QScrollArea()
@@ -396,29 +385,24 @@ class Chat(QWidget):
         self.intro = QWidget()
         hello = QVBoxLayout(self.intro)
         hello.setContentsMargins(0, 0, 0, 0)
-        hello.setSpacing(8)
+        hello.setSpacing(6)
         welcome = QLabel("Hey, I’m Gwen.")
-        welcome.setStyleSheet("font:700 32px 'Segoe UI';color:white;")
-        lift(welcome, 16, 3, QColor(10, 6, 22, 185))
+        welcome.setStyleSheet("font:700 30px 'Segoe UI'; color:#161420; background:transparent;")
         hello.addWidget(welcome)
 
         self.hint = QLabel()
-        self.hint.setStyleSheet("color:#F1EAF8; font:14px 'Segoe UI';")
-        lift(self.hint, 10, 2, QColor(10, 6, 22, 160))
+        self.hint.setStyleSheet("color:#4B465C; font:500 14px 'Segoe UI'; background:transparent;")
         hello.addWidget(self.hint)
         hello.addSpacing(8)
 
         suggestions = QHBoxLayout()
         suggestions.setSpacing(8)
-        for text, icon_path, slot in (
-            ("Web Agent", "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM3 12h18", self.prefill_web_agent),
-            ("Inspect Project", "M8 9l-3 3 3 3M16 9l3 3-3 3", lambda: self.submit("inspect my coding project")),
-            ("Saved Skills", "M13 2L4 14h7l-1 8 9-12h-7Z", lambda: self.submit("list my skills")),
-            ("Commands", "M4 6l6 6-6 6M12 18h8", lambda: self.submit("Help")),
+        for text, slot in (
+            ("Web Agent", self.prefill_web_agent),
+            ("Inspect Project", lambda: self.submit("inspect my coding project")),
+            ("Commands", lambda: self.submit("Help")),
         ):
-            chip = button(text, slot)
-            chip.setIcon(line_icon(icon_path))
-            suggestions.addWidget(chip)
+            suggestions.addWidget(button(text, slot))
         suggestions.addStretch()
         hello.addLayout(suggestions)
 
@@ -432,29 +416,28 @@ class Chat(QWidget):
         bar.rangeChanged.connect(lambda _, m: bar.setValue(m))
 
     def _build_resume_banner(self, layout):
-        """Sleek dismissible banner shown above the composer when an interrupted checkpoint exists."""
         self.resume_banner = QFrame()
         self.resume_banner.setObjectName("resumeBanner")
         self.resume_banner.setStyleSheet(
-            "QFrame#resumeBanner { background: rgba(24, 20, 46, 225); "
-            "border: 1px solid rgba(56, 224, 255, 140); border-radius: 14px; }"
+            "QFrame#resumeBanner { background: rgba(255, 255, 255, 244); "
+            "border: 1px solid #F2A8C9; border-radius: 12px; }"
         )
         brow = QHBoxLayout(self.resume_banner)
         brow.setContentsMargins(14, 7, 10, 7)
         brow.setSpacing(8)
         self.resume_label = QLabel()
-        self.resume_label.setStyleSheet("color:#ECF6FF; font:600 12.5px 'Segoe UI'; background:transparent;")
+        self.resume_label.setStyleSheet("color:#1E1A2E; font:600 12.5px 'Segoe UI'; background:transparent;")
         self.resume_label.setWordWrap(False)
         brow.addWidget(self.resume_label, 1)
         self.resume_btn = button("Resume", lambda: self.submit("resume interrupted task"))
         self.resume_btn.setStyleSheet(
-            "QPushButton { background:#FF2A7A; color:white; border:none; border-radius:10px; "
-            "padding:4px 12px; font:600 12px 'Segoe UI'; } QPushButton:hover { background:#FF4D91; }"
+            "QPushButton { background:#F21E79; color:white; border:none; border-radius:9px; "
+            "padding:4px 12px; min-height:24px; font:600 12px 'Segoe UI'; } QPushButton:hover { background:#D91367; }"
         )
         self.dismiss_resume_btn = button("Dismiss", self.dismiss_resume_banner)
         self.dismiss_resume_btn.setStyleSheet(
-            "QPushButton { background:rgba(255,255,255,22); color:#D7CCDF; border:none; border-radius:10px; "
-            "padding:4px 10px; font:500 12px 'Segoe UI'; } QPushButton:hover { background:rgba(255,255,255,40); }"
+            "QPushButton { background:#F2EFF7; color:#524D64; border:none; border-radius:9px; "
+            "padding:4px 10px; min-height:24px; font:500 12px 'Segoe UI'; } QPushButton:hover { background:#E6E2F0; }"
         )
         brow.addWidget(self.resume_btn)
         brow.addWidget(self.dismiss_resume_btn)
@@ -462,51 +445,50 @@ class Chat(QWidget):
         layout.addWidget(self.resume_banner)
 
     def _build_composer(self, layout):
-        """Antigravity-style 2-row floating composer dock (input on top; + / model / mode / mic / send below)."""
+        """Clean Antigravity-style floating white 2-row composer."""
         composer = QFrame(objectName="composer")
-        lift(composer, 22, 6, QColor(0, 0, 0, 120))
+        lift(composer, 22, 5, QColor(20, 16, 40, 26))
         box = QVBoxLayout(composer)
-        box.setContentsMargins(16, 10, 12, 10)
+        box.setContentsMargins(16, 11, 12, 9)
         box.setSpacing(8)
 
         self.input = HistoryLineEdit()
-        self.input.setPlaceholderText("Ask GWEN anything, or try 'web agent: ...'")
+        self.input.setPlaceholderText("Ask GWEN anything...")
         palette = self.input.palette()
-        palette.setColor(QPalette.PlaceholderText, QColor("#B4ABC8"))
+        palette.setColor(QPalette.PlaceholderText, QColor("#8F8AA3"))
         self.input.setPalette(palette)
         self.input.setMaxLength(450)
-        self.input.setMinimumHeight(28)
+        self.input.setMinimumHeight(26)
         self.input.returnPressed.connect(self.submit)
         box.addWidget(self.input)
 
-        # Bottom toolbar inside composer (matches Antigravity UX)
         controls = QHBoxLayout()
         controls.setContentsMargins(0, 0, 0, 0)
-        controls.setSpacing(6)
+        controls.setSpacing(5)
 
         plus_btn = button("+", self._show_quick_insert_menu, "dockicon")
-        plus_btn.setToolTip("Quick actions (Web Agent, Vision, Save Skill)")
+        plus_btn.setToolTip("Quick actions")
         controls.addWidget(plus_btn)
 
-        self.mode = button("Offline  ▾", self.choose_mode, "dockpill")
+        self.mode = button("Offline · Qwen  ▾", self.choose_mode, "dockpill")
         self.mode.setAccessibleName("AI mode and models")
         controls.addWidget(self.mode)
 
         self.quota_pill = QLabel()
-        self.quota_pill.setStyleSheet("color:#9FE8F5; font:600 11px 'Segoe UI'; background:transparent; padding-left:4px;")
+        self.quota_pill.setStyleSheet("color:#8A859D; font:500 11.5px 'Segoe UI'; background:transparent; padding-left:2px;")
         controls.addWidget(self.quota_pill)
 
         controls.addStretch()
 
         self.agent_mode_btn = button("Agent  ▾", self._show_agent_mode_menu, "dockpill")
-        self.agent_mode_btn.setIcon(line_icon("M12 3l7 4v5c0 5-3.5 7.5-7 9-3.5-1.5-7-4-7-9V7l7-4Z", "#7EE7C3"))
-        self.agent_mode_btn.setToolTip("Execution safety mode (Observe / Assist / Agent)")
+        self.agent_mode_btn.setIcon(line_icon("M12 3l7 4v5c0 5-3.5 7.5-7 9-3.5-1.5-7-4-7-9V7l7-4Z", "#5A556C"))
+        self.agent_mode_btn.setToolTip("Execution safety mode")
         controls.addWidget(self.agent_mode_btn)
         self.sync_agent_mode()
 
         self.stop_btn = button("Stop", self.n.stop_desktop_task, "stopbtn")
-        self.stop_btn.setIcon(line_icon("M7 7h10v10H7Z", "#FF94A4"))
-        self.stop_btn.setToolTip("Stop current desktop task")
+        self.stop_btn.setIcon(line_icon("M7 7h10v10H7Z", "#D91C47"))
+        self.stop_btn.setToolTip("Stop current task")
         self.stop_btn.hide()
         controls.addWidget(self.stop_btn)
 
@@ -515,9 +497,9 @@ class Chat(QWidget):
 
         self.send = button("", lambda: self.submit(), "go")
         self.send.setIcon(send_chat_arrow_icon())
-        self.send.setIconSize(QSize(16, 16))
+        self.send.setIconSize(QSize(15, 15))
         self.send.setAccessibleName("Send message")
-        self.send.setFixedSize(34, 34)
+        self.send.setFixedSize(32, 32)
         controls.addWidget(self.send)
 
         box.addLayout(controls)
@@ -531,9 +513,11 @@ class Chat(QWidget):
         menu.addSeparator()
         menu.addAction("Inspect coding project", lambda: self.submit("inspect my coding project"))
         menu.addAction("Summarize active Chrome tab", lambda: self.submit("summarize this chrome tab"))
+        menu.addAction("Connect Spotify", self.spotify_setup)
+        menu.addAction("Chrome bridge setup", self.chrome_setup)
         menu.addAction("Check permissions", lambda: self.submit("check permissions"))
         btn = self.sender()
-        pos = btn.mapToGlobal(QPoint(0, -menu.sizeHint().height() - 4)) if btn else self.mapToGlobal(QPoint(40, self.height() - 120))
+        pos = btn.mapToGlobal(QPoint(0, -menu.sizeHint().height() - 4)) if btn else self.mapToGlobal(QPoint(250, self.height() - 120))
         menu.exec(pos)
         menu.deleteLater()
 
@@ -574,10 +558,6 @@ class Chat(QWidget):
 
     def toggle_left_sidebar(self):
         self.left_sidebar.setVisible(not self.left_sidebar.isVisible())
-        QTimer.singleShot(0, self.fit_bubbles)
-
-    def toggle_right_drawer(self):
-        self.right_drawer.setVisible(not self.right_drawer.isVisible())
         QTimer.singleShot(0, self.fit_bubbles)
 
     def refresh_usage_async(self, *, probe_groq: bool = False):
@@ -629,11 +609,10 @@ class Chat(QWidget):
             self.usage_cards_layout.addWidget(card)
 
         if hasattr(self, "quota_pill"):
-            self.quota_pill.setText(active_headline if active_headline and "click Refresh" not in active_headline else "")
+            short = active_headline.replace("Unlimited · 100%", "Unlimited")
+            self.quota_pill.setText(short if short and "click Refresh" not in short else "")
 
     def refresh_sidebar_context(self):
-        """Refresh active project, conversation history list, and right-drawer session metadata."""
-        # Project name
         proj_name = "GWEN Workspace"
         try:
             mem = getattr(self.n.brain, "memory", None)
@@ -644,9 +623,8 @@ class Chat(QWidget):
         except Exception:
             pass
         if hasattr(self, "proj_label"):
-            self.proj_label.setText(f"  📁  {proj_name[:22]}")
+            self.proj_label.setText(proj_name[:22])
 
-        # Conversation list
         if hasattr(self, "conv_list_layout"):
             while self.conv_list_layout.count():
                 w = self.conv_list_layout.takeAt(0).widget()
@@ -654,36 +632,16 @@ class Chat(QWidget):
                     w.hide()
                     w.setParent(None)
                     w.deleteLater()
-            cur_btn = button(f"●  {self._current_title[:18]}", lambda: self.input.setFocus(), "convactive")
+            cur_btn = button(f"•  {self._current_title[:20]}", lambda: self.input.setFocus(), "convactive")
             cur_btn.setToolTip(self._current_title)
             self.conv_list_layout.addWidget(cur_btn)
             for title, ts in reversed(self._recent_conversations[-6:]):
-                old_btn = button(f"○  {title[:15]} · {ts}", lambda: self.input.setFocus(), "navsub")
+                old_btn = button(f"{title[:16]} · {ts}", lambda: self.input.setFocus(), "navsub")
                 old_btn.setToolTip(f"{title} ({ts})")
                 self.conv_list_layout.addWidget(old_btn)
 
-        # Breadcrumb
         if hasattr(self, "breadcrumb"):
-            self.breadcrumb.setText(f"GWEN  /  {self._current_title[:42]}")
-
-        # Session metadata footer
-        if hasattr(self, "session_meta_label"):
-            import autonomous_agent
-            skills_n = 0
-            mems_n = 0
-            try:
-                import skill_store
-                skills_n = len(skill_store.SkillStore().list_skills(include_revoked=False))
-            except Exception:
-                pass
-            try:
-                mem = getattr(self.n.brain, "memory", None)
-                if mem is not None:
-                    mems_n = len(mem.inspect_memories(include_legacy=True))
-            except Exception:
-                pass
-            mode_str = autonomous_agent.get_mode().value.title()
-            self.session_meta_label.setText(f"Mode: {mode_str}  ·  Skills: {skills_n}  ·  Memories: {mems_n}")
+            self.breadcrumb.setText(f"GWEN  /  {self._current_title[:44]}")
 
     def refresh_resume_banner(self):
         try:
@@ -712,28 +670,11 @@ class Chat(QWidget):
             pass
         self.resume_banner.hide()
 
-    def paintEvent(self, event):
-        p = QPainter(self)
-        p.fillRect(self.rect(), QColor("#110E21"))
-        if not self.sky.isNull():
-            p.setRenderHint(QPainter.SmoothPixmapTransform)
-            w, h = self.width(), self.height()
-            scale = max(w / self.sky.width(), h / self.sky.height())
-            sw, sh = w / scale, h / scale
-            source = QRectF((self.sky.width() - sw) * 0.5, (self.sky.height() - sh) * 0.18, sw, sh)
-            p.drawPixmap(QRectF(self.rect()), self.sky, source)
-        shade = QLinearGradient(0, 0, 0, self.height())
-        for y, alpha in [(0, 212), (0.20, 62), (0.42, 26), (0.62, 85), (0.82, 205), (1, 250)]:
-            shade.setColorAt(y, QColor(12, 10, 27, alpha))
-        p.fillRect(self.rect(), shade)
-        p.end()
-
     def set_task_active(self, active, cancellable=False):
         self.stop_task.setEnabled(active and cancellable)
         self.pause_task.setEnabled(active and cancellable)
         if not active:
             self.pause_task.setText("Pause task")
-            # Passively reflect any updated headers recorded during the completed turn
             self._render_usage_cards(model_usage.get_snapshots())
             self.refresh_sidebar_context()
         self.stop_btn.setVisible(active and cancellable)
@@ -748,12 +689,11 @@ class Chat(QWidget):
             act.setChecked(key == current)
         if hasattr(self, "agent_mode_btn"):
             labels = {"observe": "Observe  ▾", "assist": "Assist  ▾", "agent": "Agent  ▾"}
-            colors = {"observe": "#FFD07A", "assist": "#37DDE5", "agent": "#7EE7C3"}
+            colors = {"observe": "#C47509", "assist": "#0D94B8", "agent": "#0F8E6E"}
             self.agent_mode_btn.setText(labels.get(current, "Agent  ▾"))
             self.agent_mode_btn.setIcon(
-                line_icon("M12 3l7 4v5c0 5-3.5 7.5-7 9-3.5-1.5-7-4-7-9V7l7-4Z", colors.get(current, "#7EE7C3"))
+                line_icon("M12 3l7 4v5c0 5-3.5 7.5-7 9-3.5-1.5-7-4-7-9V7l7-4Z", colors.get(current, "#0F8E6E"))
             )
-        self.refresh_sidebar_context()
 
     def select_agent_mode(self, mode):
         import autonomous_agent
@@ -800,10 +740,10 @@ class Chat(QWidget):
         self.mic.setIcon(
             line_icon(
                 "M9 5a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0ZM5 10v1a7 7 0 0 0 14 0v-1M12 18v4",
-                "#71ECCA" if active else "#E2D8EE",
+                "#0F8E6E" if active else "#544F66",
             )
         )
-        self.mic.setStyleSheet("color:#71ECCA;" if active else "")
+        self.mic.setStyleSheet("color:#0F8E6E;" if active else "")
         self.hint.setText(
             "Say “Hey Gwen” or type a message." if active else "Type a message or turn on the mic to talk."
         )
@@ -812,7 +752,7 @@ class Chat(QWidget):
         cloud = provider in ai_settings.PROVIDERS
         mode_prefix = "Online" if cloud else {"ollama": "Ollama", "remote": "Remote"}.get(provider, "Offline")
         models = ai_settings.PROVIDERS[provider][0] if cloud else "Qwen"
-        self.mode.setIcon(line_icon("M12 9a3 3 0 1 1-.01 0", "#7EE7C3" if cloud else "#C7B5EF"))
+        self.mode.setIcon(line_icon("M12 9a3 3 0 1 1-.01 0", "#0F9D76" if cloud else "#8F8AA3"))
         self.mode.setText(f"{mode_prefix} · {models}  ▾")
         import safety_guard
         badge = safety_guard.vision_activity_badge()
@@ -972,8 +912,8 @@ class Chat(QWidget):
                 dialog = QInputDialog(self)
                 dialog.setWindowTitle(label)
                 dialog.setStyleSheet(
-                    "QInputDialog {background:#FFF9FC;} QLabel,QLineEdit,QPushButton {color:#20142E;} "
-                    "QLineEdit,QPushButton {background:white;border:1.3px solid #20142E;border-radius:10px;padding:8px;}"
+                    "QInputDialog {background:#FFFFFF;} QLabel,QLineEdit,QPushButton {color:#171522;} "
+                    "QLineEdit,QPushButton {background:white;border:1.2px solid #D6D3E3;border-radius:10px;padding:8px;}"
                 )
                 dialog.setLabelText(
                     f"{label} receives up to four prior chat exchanges and planning text. Charges may apply.\n"
@@ -1050,7 +990,6 @@ class Chat(QWidget):
             self.n.turn_off_notch()
 
     def closeEvent(self, event):
-        # The notch owns the assistant's lifetime. Closing chat only hides chat.
         event.ignore()
         self.hide()
 
@@ -1091,7 +1030,7 @@ class Chat(QWidget):
             self.fit_bubbles()
             self.send.setEnabled(True)
             self.new.setEnabled(True)
-            self.input.setPlaceholderText("Ask GWEN anything, or try 'web agent: ...'")
+            self.input.setPlaceholderText("Ask GWEN anything...")
             self._render_usage_cards(model_usage.get_snapshots())
             return
         self.intro.hide()
@@ -1114,7 +1053,7 @@ class Chat(QWidget):
         self.fit_bubbles()
         self.send.setEnabled(not user)
         self.new.setEnabled(not user)
-        self.input.setPlaceholderText("Thinking…" if user else "Ask GWEN anything, or try 'web agent: ...'")
+        self.input.setPlaceholderText("Thinking…" if user else "Ask GWEN anything...")
         if self.feed.count() > 104:
             self.feed.takeAt(3).widget().deleteLater()
         if not user:
@@ -1123,7 +1062,7 @@ class Chat(QWidget):
     def resizeEvent(self, event):
         super().resizeEvent(event)
         avail = self.center_host.width() if hasattr(self, "center_host") else (self.width() - 36)
-        self.center.setFixedWidth(min(828, max(360, avail - 16)))
+        self.center.setFixedWidth(min(780, max(360, avail - 16)))
         QTimer.singleShot(0, self.fit_bubbles)
 
     def fit_bubbles(self):
