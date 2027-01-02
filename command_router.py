@@ -111,13 +111,21 @@ OBSERVE_NOTICE = "Observe mode allows inspection only. Switch to Assist or Agent
 
 
 def classify(text: str, targets) -> Route:
-    if (len(text) <= 350 and not contains_secret(text) and not looks_like_injection(text)
-            and not agent_tasks.has_hard_block(text)):
+    safe_short = len(text) <= 350 and not contains_secret(text) and not looks_like_injection(text)
+    idiom = informal_language.control_idiom(text) if safe_short else None
+    if safe_short and (idiom or not agent_tasks.has_hard_block(text)):
         inspection = guided_inspection.request(text)
         if inspection:
             route = Route(inspection[0], text, inspection[1], "Checking selected sources locally...", True)
             return route if allowed(route) else Route("clarify",text,OBSERVE_NOTICE)
-        meaning = informal_language.interpret(text, getattr(targets, "memory", None))
+        position = browser_control.video_position(text, recent_youtube=True)
+        if position:
+            if not browser_control.video_position(text) and (
+                    not hasattr(targets, "target") or targets.target("app") != "youtube"):
+                return Route("clarify", text, "Which list do you mean? You can say 'play the first video on YouTube'.")
+            route = Route("visible_video", text, position, "Checking YouTube videos...", True)
+            return route if allowed(route) else Route("clarify", text, OBSERVE_NOTICE)
+        meaning = idiom or informal_language.interpret(text, getattr(targets, "memory", None))
         if meaning:
             if meaning.question:
                 return Route("clarify", text, meaning.question)
@@ -160,6 +168,13 @@ def _needs_interpretation(text, route):
             return False
     elif route.kind == "integration":
         if route.payload[0][0] not in {"spotify_play", "chrome_video"}:
+            return False
+        # Unambiguous single-clause "play <song> on spotify" executes directly without cloud LLM burn.
+        if (
+            route.payload[0][0] == "spotify_play"
+            and re.fullmatch(r"(?:please )?play [a-z0-9 '&.,-]{1,80} on spotify", cmd)
+            and not re.search(r"\b(?:and then|then|also|if|unless|except|without|instead)\b", cmd)
+        ):
             return False
     elif route.kind == "desktop":
         task, planned = route.payload
@@ -363,7 +378,8 @@ def _classify(text: str, targets) -> Route:
 
     diagnostic = resolved_norm in DIAGNOSTIC_COMMANDS
     is_planner_req = planner.requested(resolved)
-    tool_cmd = None if is_planner_req else tool_bridge.route(resolved)
+    # "Find out whether..." is a question, never a filename search.
+    tool_cmd = None if is_planner_req or resolved_norm.startswith("find out ") else tool_bridge.route(resolved)
     if tool_cmd or diagnostic:
         return Route(
             kind="tool",
@@ -485,7 +501,7 @@ def _dispatch(
     _LOCAL_ONLY_INTEGRATIONS = frozenset({"chrome_read", "chrome_tabs", "remember", "recall", "list_memories", "forget"})
     _LOCAL_ONLY_TOOLS = frozenset({"read_clipboard", "copy_to_clipboard", "read_notes", "take_note", "take_screenshot", "find_files"})
 
-    initial_local_only = kind in _LOCAL_ONLY_ROUTES
+    initial_local_only = kind in _LOCAL_ONLY_ROUTES or kind == "visible_video"
     task_id = None
     if mem is not None and kind != "brain":
         task = mem.start_task(
@@ -647,7 +663,7 @@ def _dispatch(
                 tool_name="project_flow",
                 local_only=True,
             )
-        if kind in {"inspect_controls","compare_tabs","navigate_tab"}:
+        if kind in {"inspect_controls","compare_tabs","navigate_tab","visible_video"}:
             if kind == "inspect_controls":
                 ok, reply = guided_inspection.controls(*route.payload, cancel)
             else:
@@ -658,7 +674,12 @@ def _dispatch(
                 bridge = chrome_bridge.get(box.cfg)
                 if not bridge or not bridge.connected:
                     return _finalize("Chrome is disconnected.", local_only=True)
-                if kind == "navigate_tab":
+                if kind == "visible_video":
+                    ok, reply = run_scope.dispatch("visible_video", {"index":route.payload[0]},
+                        lambda: browser_control.play_visible_video(bridge, *route.payload, cancel))
+                    if ok:
+                        targets.record("youtube", True)
+                elif kind == "navigate_tab":
                     ok, reply = run_scope.dispatch("chrome_tab", {"name":route.payload[0]},
                         lambda: guided_inspection.navigate(bridge, *route.payload, cancel))
                 else:

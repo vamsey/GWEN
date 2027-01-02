@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QMenu,
     QPushButton,
     QScrollArea,
     QSizePolicy,
@@ -340,13 +341,16 @@ class ComicAvatarSmall(QWidget):
 class ComicBubble(QWidget):
     """Themed speech bubble: Miles Morales suit (user) or Spider-Gwen suit (assistant)."""
 
-    def __init__(self, text, user=False, parent=None, timestamp=None):
+    def __init__(self, text, user=False, parent=None, timestamp=None, on_copy_conversation=None, on_copy_from_here=None, on_copy_selection=None):
         super().__init__(parent)
         self.user = user
         self.pad_shadow_r = 4
         self.pad_shadow_b = 5
         self.tail_w = 8
         self.timestamp = timestamp if timestamp is not None else time.strftime("%#I:%M %p")
+        self._on_copy_conversation = on_copy_conversation
+        self._on_copy_from_here = on_copy_from_here
+        self._on_copy_selection = on_copy_selection
         self.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Preferred)
         self._copied_timer = QTimer(self)
         self._copied_timer.setSingleShot(True)
@@ -363,7 +367,9 @@ class ComicBubble(QWidget):
         self.label.setObjectName("message")
         self.label.setTextFormat(Qt.PlainText)
         self.label.setWordWrap(True)
-        self.label.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.label.setTextInteractionFlags(Qt.TextSelectableByMouse | Qt.TextSelectableByKeyboard)
+        self.label.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.label.customContextMenuRequested.connect(self._show_context_menu)
         if user:
             self.label.setStyleSheet("color:#FFF9FB; font:600 14.5px 'Segoe UI'; background:transparent;")
         else:
@@ -374,6 +380,7 @@ class ComicBubble(QWidget):
         meta.setContentsMargins(0, 0, 0, 0)
         meta.setSpacing(8)
         self.time_label = QLabel(self.timestamp)
+        self.time_label.setFixedHeight(20)
         self.time_label.setStyleSheet(
             "color:rgba(255,216,228,145); font:500 10.5px 'Segoe UI'; background:transparent;"
             if user
@@ -386,6 +393,10 @@ class ComicBubble(QWidget):
         self.copy_btn.setObjectName("copy_msg")
         self.copy_btn.setCursor(Qt.PointingHandCursor)
         self.copy_btn.setFixedHeight(20)
+        # Retain exact geometry when hidden so hovering NEVER changes bubble height or triggers scroll jumps!
+        sp = self.copy_btn.sizePolicy()
+        sp.setRetainSizeWhenHidden(True)
+        self.copy_btn.setSizePolicy(sp)
         self.copy_btn.setToolTip("Copy message")
         self.copy_btn.setStyleSheet(
             "QPushButton {background:rgba(255,255,255,24); color:#FFE3EC; border:1px solid rgba(255,140,165,90);"
@@ -400,6 +411,35 @@ class ComicBubble(QWidget):
         self.copy_btn.hide()
         meta.addWidget(self.copy_btn)
         layout.addLayout(meta)
+
+    def _show_context_menu(self, pos):
+        menu = QMenu(self)
+        sel = self.label.selectedText()
+        def _copy_sel():
+            if self._on_copy_selection and self._on_copy_selection():
+                return
+            if sel:
+                QApplication.clipboard().setText(sel)
+        act_sel = menu.addAction("Copy selection", _copy_sel)
+        act_sel.setEnabled(bool(sel))
+        menu.addAction(
+            "Select all in message",
+            lambda: self.label.setSelection(0, len(self.label.text())),
+        )
+        menu.addAction("Copy this message", self.copy_text)
+        if self._on_copy_from_here or self._on_copy_conversation:
+            menu.addSeparator()
+        if self._on_copy_from_here:
+            menu.addAction("Copy from here to bottom", lambda: self._on_copy_from_here(self))
+        if self._on_copy_conversation:
+            menu.addAction("Copy whole conversation", self._on_copy_conversation)
+        menu.exec(self.label.mapToGlobal(pos))
+        menu.deleteLater()
+
+    def mouseDoubleClickEvent(self, event):
+        if self.label.text():
+            self.label.setSelection(0, len(self.label.text()))
+        super().mouseDoubleClickEvent(event)
 
     def copy_text(self):
         QApplication.clipboard().setText(self.label.text())

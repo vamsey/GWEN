@@ -13,6 +13,22 @@ import core
 
 
 class VoicePipelineTests(unittest.TestCase):
+    def test_gwen_alone_and_one_shot(self):
+        wake = core.Wake()
+        self.assertEqual(wake.parse("Gwen", 1), "")
+        self.assertEqual(wake.parse("open Chrome", 2), "open chrome")
+        self.assertEqual(wake.parse("Gwen, open Chrome", 3), "open chrome")
+        self.assertTrue(core._partial_has_wake("gwen open chrome"))
+        self.assertFalse(core._partial_has_wake("tell me about Gwen"))
+        self.assertFalse(core._partial_has_wake("Gwendolyn"))
+        self.assertEqual(core._clean_transcript("Gwen, open Chrome.", True), "open Chrome")
+        self.assertEqual(core._follow_up_text("Gwen, open Chrome"), "open Chrome")
+        rec = unittest.mock.Mock()
+        rec.AcceptWaveform.return_value = False
+        rec.PartialResult.return_value = '{"partial":"gwen"}'
+        self.assertTrue(core._interrupt_requested(rec, b"", "Opening Chrome"))
+        self.assertFalse(core._interrupt_requested(rec, b"", "My name is Gwen."))
+
     def test_wake_word_variants_and_timeout(self):
         w = core.Wake()
         self.assertIsNone(w.parse("open settings", 0))
@@ -22,6 +38,12 @@ class VoicePipelineTests(unittest.TestCase):
         self.assertEqual(w.parse("hey gwyn open spotify", 4), "open spotify")
         self.assertEqual(w.parse("okay gwen", 5), "")
         self.assertIsNone(w.parse("open settings", 13))
+
+    def test_headset_wake_mishearings(self):
+        self.assertEqual(core._clean_transcript("When, what time is it?", True), "what time is it?")
+        self.assertEqual(core._clean_transcript("Go and set the volume to 37%.", True), "set the volume to 37%")
+        self.assertEqual(core._clean_transcript("When is lunch?", True), "When is lunch?")
+        self.assertEqual(core._clean_transcript("Go and open Chrome", False), "Go and open Chrome")
 
     def test_partial_wake_detection(self):
         self.assertTrue(core._partial_has_wake("hey gwen"))
@@ -78,7 +100,7 @@ class VoicePipelineTests(unittest.TestCase):
             rec.AcceptWaveform(w.readframes(w.getnframes()))
             self.assertEqual(json.loads(rec.FinalResult())["text"], "hey gwen open settings")
 
-    def test_speak_uses_edge_neural_and_falls_back_cleanly(self):
+    def test_speak_never_replays_a_failed_stream(self):
         busy = threading.Event()
         busy.set()
         statuses = []
@@ -92,20 +114,19 @@ class VoicePipelineTests(unittest.TestCase):
             mock_sapi.assert_not_called()
             self.assertFalse(busy.is_set())
 
-        # 2. If Edge Neural raises (e.g. offline), falls back smoothly to SAPI female voice
+        # 2. A late timeout must not replay the response through SAPI.
         busy.set()
-        with patch.object(core, "_speak_edge_neural", side_effect=RuntimeError("offline")), \
+        with patch.object(core, "_speak_edge_neural", side_effect=TimeoutError("late stream failure")), \
              patch.object(core, "_speak_sapi_fallback") as mock_sapi, \
              patch.object(core, "get_tts_voice", return_value="ava"):
             core.speak("Chrome is open.", busy, statuses.append)
-            mock_sapi.assert_called_once_with("Chrome is open.")
+            mock_sapi.assert_not_called()
             self.assertFalse(busy.is_set())
 
-    def test_transcribe_uses_groq_whisper_when_available_and_falls_back_locally(self):
-        t = np.linspace(0, 0.8, 12800, dtype=np.float32)
-        pcm = (0.3 * np.sin(2 * np.pi * 300 * t) * 32767).astype("<i2").tobytes()
-        with patch.object(core, "_transcribe_groq", return_value="Hey Gwen, open Chrome"):
-            self.assertEqual(core.transcribe(pcm, 16000, True), "open Chrome")
+    def test_live_command_normalization(self):
+        with patch("core.Session") as session:
+            session.return_value.finish.return_value = "Hey Gwen, open Chrome"
+            self.assertEqual(core.transcribe(b"audio", 16000, True), "open Chrome")
 
     def test_soft_agc_boosts_quiet_frames_without_clipping(self):
         t = np.linspace(0, 0.1, 1600, dtype=np.float32)
@@ -120,6 +141,40 @@ class VoicePipelineTests(unittest.TestCase):
             ok = core._speak_edge_neural("Chrome is open.", "en-US-AvaNeural")
             self.assertTrue(ok)
             mock_play.assert_called_once()
+
+    def test_live_silero_vad_ignores_clicks_and_detects_real_speech(self):
+        vad = core._LiveSileroVAD()
+        self.assertEqual(vad.kind, "silero")
+        silence = np.zeros(3200, dtype="<i2").tobytes()
+        self.assertLess(vad.prob(silence, 16000), 0.15)
+
+        vad.reset()
+        click = np.zeros(3200, dtype=np.float32)
+        click[800:840] = 0.6 * np.random.default_rng(1).standard_normal(40)
+        self.assertLess(vad.prob((click * 32767).astype("<i2").tobytes(), 16000), 0.15)
+
+        sample = core.ROOT / ".runtime/voice0.wav"
+        if sample.exists():
+            vad.reset()
+            with wave.open(str(sample)) as w:
+                sr = w.getframerate()
+                raw = w.readframes(w.getnframes())
+            step = (sr // 10) * 2
+            probs = [vad.prob(raw[p : p + step], sr) for p in range(0, len(raw), step)]
+            self.assertGreater(max(probs), 0.70)
+
+    def test_trim_trailing_silence_keeps_short_pad(self):
+        frames = [bytes([i]) * 10 for i in range(10)]
+        trimmed = core._trim_trailing_silence(frames, silence_frames=6, pad_frames=2)
+        self.assertEqual(len(trimmed), 60)  # dropped 4 excess silent frames, kept 6
+
+    def test_fade_out_tail_ramps_smoothly_to_zero(self):
+        chunk = np.ones(2400, dtype=np.float32) * 0.8
+        tail = core._fade_out_tail(chunk, 24000)
+        self.assertIsNotNone(tail)
+        self.assertEqual(tail.shape, (1200, 1))  # 50ms at 24kHz
+        self.assertAlmostEqual(float(tail[0, 0]), 0.8, places=3)
+        self.assertAlmostEqual(float(tail[-1, 0]), 0.0, places=5)
 
 
 if __name__ == "__main__":

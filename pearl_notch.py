@@ -153,14 +153,14 @@ def style(n):
         if n.pearl
         else "color:#D81E6E; font-family:'Segoe UI'; font-size:12px; font-weight:600; background:transparent;"
     )
-    n.mic.setStyleSheet("")
     sheet = PEARL_STYLE if n.pearl else n.classic_style
     n.setStyleSheet(sheet)
     n.body.setStyleSheet(sheet)
     import notch_visuals as nv
     # Minimalist white surface uses crisp dark-ink icons and clean hot-pink Spider-Gwen crest
     n.closeButton.setIcon(nv.hide_notch_icon(light=False))
-    n.symbol.setIcon(nv.mic_icon(n.body.mic_active, light=False))
+    n.sync_speaker()
+    n.mic.setIcon(nv.mic_icon(n.body.mic_active, light=False))
     n.mini_crest.setPixmap(nv.crest_pixmap(28, light=False))
     sync_meter(n.body)
 
@@ -197,13 +197,12 @@ def layout(n, progress):
     n.dot.setGeometry(w - 27, y + 4, 20, 20)
     n.dot.setVisible(not full)
 
-    n.symbol.setGeometry(WIDTH - 75, 9, 28, 28)
+    n.speaker.setGeometry(WIDTH - 75, 9, 28, 28)
     n.closeButton.setGeometry(WIDTH - 40, 9, 28, 28)
-    label_w = min(132, n.mic.fontMetrics().horizontalAdvance(n.mic.text()) + 28)
-    n.mic.setGeometry(WIDTH - 79 - label_w, 9, label_w, 28)
+    n.mic.setGeometry(WIDTH - 110, 9, 28, 28)
     n.entry.setGeometry(12, composer, WIDTH - 24, 42)
     n.send.setGeometry(WIDTH - 48, composer + 6, 30, 30)
-    for widget in (n.symbol, n.closeButton, n.mic, n.entry, n.send, n.reply):
+    for widget in (n.speaker, n.closeButton, n.mic, n.entry, n.send, n.reply):
         widget.setVisible(full)
     n.transcript.setVisible(full and bool(n.transcript.text()))
     b.update()

@@ -30,7 +30,7 @@ n.update_mic("Listening for Hey Gwen")
 assert n.dot.isVisible() and n.dot.active
 n.display(True)
 n.shape(1.)
-assert n.symbol.isVisible() and not n.dot.isVisible()
+assert n.speaker.isVisible() and n.mic.isVisible() and not n.dot.isVisible()
 n.closeButton.click()
 assert n.isHidden() and not n.timer.isActive()
 n.chat.reveal()
@@ -58,7 +58,8 @@ if sample.exists():
         assert json.loads(r.FinalResult())["text"] == "hey gwen open settings"
     print("Audio check passed")
 
-from core import transcribe
+from core import UnaddressedSpeech, transcribe
+from gemini_turn import Reply
 from tools_gwen import local,shortcuts
 from brain import Brain
 import time
@@ -68,7 +69,8 @@ for i, expected in enumerate(["discord","spotify","time","notepad","capital"]):
         continue
     with wave.open(str(sample)) as w:
         data=w.readframes(w.getnframes())
-        text=transcribe(data,w.getframerate(),True)
+        result=transcribe(data,w.getframerate(),True)
+        text=result.heard if isinstance(result,Reply) else result
         print(text)
         assert expected in text.lower()
         if i<4:
@@ -111,7 +113,10 @@ assert desktop.identify("Progman", "explorer.exe", "Program Manager") is None
 assert desktop.identify("Chrome_WidgetWin_1", None, "Private title") is None
 assert desktop.parse("delete files") is None
 assert desktop.parse("open calculator") is None
-assert transcribe(bytes(32000),16000,True) == ""
+try:
+    assert transcribe(bytes(32000),16000,True) == ""
+except UnaddressedSpeech:
+    pass
 if desktop.PYTHON.exists() and desktop.INSPECTOR.exists():
     n = Notch(False)
     n.show()

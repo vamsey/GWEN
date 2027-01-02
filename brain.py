@@ -147,8 +147,8 @@ class Brain:
             task_kind=self._classify_llm_task(user),
             provider="local",
         )
-        task = ("You are Gwen, a friendly offline desktop assistant. Give a short, direct answer in English. "
-                "Use one sentence under 30 words. You cannot perform actions, access live information or see the screen. Never claim you did.")
+        from personality import OFFLINE_PROMPT
+        task = OFFLINE_PROMPT
         ctx_block = eng.render_system_context()
         if ctx_block:
             task = task + " Context: " + ctx_block[:240]

@@ -711,6 +711,8 @@ def validate_plan(
         if not re.fullmatch(r"[A-Za-z0-9_-]{1,24}", sid) or sid in seen_ids:
             raise ValueError(f"Invalid or duplicate step id: {sid}")
         tool = str(item.get("tool") or "").strip()
+        if tool == "web_agent_browse" and not web_agent.route_request(user_text):
+            return ReasonedPlan(mode="clarify", message="Enable Web Agent to run an isolated browser task.")
         if tool not in TOOL_SPECS or adapter_registry.get_adapter(tool) is None:
             raise ValueError(f"Unknown or disallowed tool: {tool}")
         spec = TOOL_SPECS[tool]
@@ -1027,9 +1029,14 @@ def available_tools():
             and (not observe or spec.read_only or name in mixed)}
 
 
+def _planning_tools():
+    # Explicit web-agent requests already have their own reviewed route.
+    return {name: spec for name, spec in available_tools().items() if name != "web_agent_browse"}
+
+
 def _tool_catalog_prompt() -> str:
     lines = []
-    for name, spec in available_tools().items():
+    for name, spec in _planning_tools().items():
         ro = " [read-only]" if spec.read_only else ""
         lines.append(f"- {name}{ro}: {spec.description} args={spec.schema_hint}")
     return "\n".join(lines)
@@ -1128,7 +1135,7 @@ def _call_cloud_json(
             **opts,
         }
         # Critics never receive tools. Only planning may propose function calls.
-        catalog = available_tools() if system_prompt.startswith("GWEN Windows 11 LLM-First") else {}
+        catalog = _planning_tools() if system_prompt.startswith("GWEN Windows 11 LLM-First") else {}
         if catalog:
             utterance = user_payload.rsplit("User request: ",1)[-1]
             # After a missing desktop target, request a single ordered array.
@@ -1155,9 +1162,10 @@ def _call_cloud_json(
             cancel=cancel,
             provider_id=pid,
         )
-        if catalog and resp.status_code == 400 and any(
-                tag in (resp.text or "").lower() for tag in ("unsupported tools", "tools are not supported",
-                                                              "does not support tools", "tool_choice", "tool_use_failed")):
+        if catalog and resp.status_code == 400 and re.search(
+            r"\b(?:tools?|tool_choice|tool_calls?|tool_use_failed|function[ _-]calling|functions?)\b",
+            (resp.text or "")[:1500], re.I,
+        ):
             # Transport compatibility retry only before any function was accepted.
             if scope:
                 scope.model()
@@ -1248,7 +1256,7 @@ def propose_plan(
             text,
             task_kind=LLMTaskKind.GOAL_PLANNING,
             provider=provider_id,
-            available_tools=list(available_tools()),
+            available_tools=list(_planning_tools()),
         )
         sys_ctx = eng.render_system_context()
         if sys_ctx:
@@ -1440,7 +1448,7 @@ def evaluate_progress(
         # Descriptions were supplied at planning time. A compact, current
         # argument catalog leaves room for the evidence and another observation.
         brief = _EVAL_SYSTEM_PROMPT.split("allowed tool schemas:", 1)[0] + "allowed tool schemas:\n"
-        brief += "\n".join(f"{n} {spec.schema_hint}" for n,spec in agent_protocol.planning_catalog(available_tools(),user_text).items())
+        brief += "\n".join(f"{n} {spec.schema_hint}" for n,spec in agent_protocol.planning_catalog(_planning_tools(),user_text).items())
         raw = _call_cloud_json(brief, payload, cancel=cancel, timeout=18)
         status = str(raw.get("status", "done")).strip().lower()
         msg = str(raw.get("message", "") or "").strip()[:300]
@@ -1626,7 +1634,9 @@ def _observe_target(targets, step: TypedAction, report: str) -> None:
         targets.observed("media_control", a, step.label, report)
     elif t == "spotify_play":
         targets.record("spotify", True)
-    elif t in {"chrome_youtube_tab", "youtube_search_play", "chrome_video"}:
+    elif t == "chrome_video":
+        targets.record("youtube" if a.get("youtube") else "chrome", True)
+    elif t in {"chrome_youtube_tab", "youtube_search_play"}:
         targets.record("youtube", True)
     elif t == "chrome_tab":
         targets.observed("tab", a, step.label, report)
@@ -2381,6 +2391,24 @@ def reason_and_execute(
                 "\n".join([*reports, "Stopped after dispatch. The full goal remains unverified."]),
                 TaskStatus.PARTIAL))
         return _finish_outcome(reasoning_agent.Outcome("Stopped.", TaskStatus.CANCELLED))
+    except requests.HTTPError as exc:
+        code = getattr(getattr(exc, "response", None), "status_code", None)
+        logging.warning("General reasoner stopped (HTTPError %s)", code)
+        if dispatched or _resume_pkg is not None:
+            return reasoning_agent.Outcome(
+                "Execution was interrupted. An action may have completed. I did not retry.",
+                TaskStatus.PARTIAL)
+        pid = os.getenv("GWEN_PROVIDER", "local")
+        label = ai_settings.PROVIDERS.get(pid, (pid,))[0]
+        if code == 402:
+            msg = f"{label} has insufficient credits (HTTP 402). Switch models (e.g. Groq or Offline) and try again."
+        elif code == 401:
+            msg = f"{label} rejected the saved API key (HTTP 401). Update it under AI mode and models."
+        elif code in {500, 502, 503, 504}:
+            msg = f"{label} is temporarily unavailable (HTTP {code}). Try again or switch models."
+        else:
+            msg = f"{label} request failed (HTTP {code or 'error'}). No actions ran."
+        return reasoning_agent.Outcome(msg, TaskStatus.FAILED)
     except Exception as exc:
         logging.warning("General reasoner stopped (%s)", type(exc).__name__)
         if dispatched or _resume_pkg is not None:

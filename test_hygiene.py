@@ -32,17 +32,6 @@ class HygieneAndArchitectureTests(unittest.TestCase):
         with patch.object(Path, "is_dir", side_effect=PermissionError("Access denied")):
             self.assertEqual(tools_gwen.shortcuts(), {})
 
-    def test_whisper_model_ready_validation(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            folder = Path(tmp)
-            self.assertFalse(core._whisper_model_ready(folder))
-            for name in ("config.json", "tokenizer.json", "vocabulary.txt"):
-                (folder / name).write_text("{}", encoding="utf-8")
-            (folder / "model.bin").write_bytes(b"")
-            self.assertFalse(core._whisper_model_ready(folder))
-            (folder / "model.bin").write_bytes(b"weights")
-            self.assertTrue(core._whisper_model_ready(folder))
-
     def test_scoped_block_allows_media_titles_and_blocks_dangerous_intents(self):
         box = tool_bridge.registry()
         stop = threading.Event()
@@ -93,7 +82,10 @@ class HygieneAndArchitectureTests(unittest.TestCase):
         self.assertTrue(routine_route.cancellable)
 
         self.assertEqual(command_router.classify("check permissions", targets).kind, "tool")
-        self.assertEqual(command_router.classify("maximize chrome", targets).kind, "tool")
+        window = command_router.classify("maximize chrome", targets)
+        self.assertEqual(window.kind, "informal")
+        self.assertEqual([(s.tool, s.args) for s in window.payload.steps],
+                         [("window_action", {"action": "maximize", "app": "chrome"})])
         self.assertEqual(command_router.classify("what's playing", targets).kind, "media")
         self.assertEqual(command_router.classify("what apps are open", targets).kind, "desktop")
         self.assertEqual(command_router.classify("what is the capital of France?", targets).kind, "local_or_brain")

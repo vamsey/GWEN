@@ -5,15 +5,17 @@ import re
 import threading
 import time
 
-from PySide6.QtCore import QPoint, QPointF, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import (
     QColor,
     QIcon,
+    QKeySequence,
     QLinearGradient,
     QPainter,
     QPalette,
     QPixmap,
     QRadialGradient,
+    QShortcut,
     QTransform,
 )
 from PySide6.QtWidgets import (
@@ -93,6 +95,8 @@ class Chat(QWidget):
     """Minimalist 2-pane workspace: collapsible Left Sidebar + clean Spider-Gwen Main Chat."""
 
     usage_ready = Signal(object)
+    dictation_status = Signal(object, str)
+    dictation_result = Signal(object, str, str)
 
     def __init__(self, n):
         super().__init__()
@@ -108,6 +112,17 @@ class Chat(QWidget):
         self._recent_conversations: list[tuple[str, str]] = []
         self._current_title = "New Conversation"
         self._web_agent_mode = False
+        self._stick_to_bottom = True
+        self._multi_bubbles: list[ComicBubble] = []
+        self._drag_anchor_bubble: ComicBubble | None = None
+        self._drag_multi_active = False
+        self._copy_chat_timer = QTimer(self)
+        self._copy_chat_timer.setSingleShot(True)
+        self._copy_chat_timer.timeout.connect(self._reset_copy_chat_btn)
+        self.recording = None
+        self._spoken_draft = False
+        self.dictation_status.connect(self._show_recording)
+        self.dictation_result.connect(self._finish_recording)
         self._usage_refreshing = False
         self.usage_ready.connect(self._render_usage_cards)
 
@@ -149,7 +164,7 @@ class Chat(QWidget):
         root.addWidget(self.center_host, 1)
 
         self.partial = None
-        self.set_mic(n.mic.text())
+        self.set_mic(n.mic_status)
         self.refresh_resume_banner()
         self.refresh_sidebar_context()
         self._render_usage_cards(model_usage.get_snapshots())
@@ -186,7 +201,8 @@ class Chat(QWidget):
         self.more_menu.addSeparator()
         self.more_menu.addAction("AI mode and models", self.choose_mode)
 
-        voice_menu = self.more_menu.addMenu("Neural voice")
+        voice_menu = self.more_menu.addMenu("Voice · Gemini Live")
+        voice_menu.addAction("Voice for task results").setEnabled(False)
         self._voice_actions = {}
         import core as _core_voice
         cur_voice = _core_voice.get_tts_voice()
@@ -197,10 +213,11 @@ class Chat(QWidget):
             vact.triggered.connect(lambda checked=False, k=vkey: self._select_tts_voice(k))
             self._voice_actions[vkey] = vact
         voice_menu.addSeparator()
-        self._stt_local_action = voice_menu.addAction("Force offline speech recognition")
-        self._stt_local_action.setCheckable(True)
-        self._stt_local_action.setChecked(_core_voice.get_stt_mode() == "local")
-        self._stt_local_action.triggered.connect(self._toggle_offline_stt)
+        follow_action = voice_menu.addAction("Listen for follow-ups for 8 seconds")
+        follow_action.setCheckable(True)
+        follow_action.setChecked(self.n.follow_up_enabled)
+        follow_action.triggered.connect(self.n.set_follow_up)
+        voice_menu.addAction("Gemini Live · voice studio and key…", self.n.open_voice_studio)
 
         mic_menu = voice_menu.addMenu("Microphone input")
         self._mic_actions = {}
@@ -252,6 +269,13 @@ class Chat(QWidget):
         self.breadcrumb.setStyleSheet("color:#1D1A2B; font:600 13px 'Segoe UI'; background:transparent;")
         nav.addWidget(self.breadcrumb)
         nav.addStretch()
+
+        self.copy_chat_btn = button("Copy chat", self.copy_conversation, "toppill")
+        self.copy_chat_btn.setIcon(line_icon("M9 9h10v10H9ZM5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1", "#5A556C"))
+        self.copy_chat_btn.setToolTip("Copy whole conversation (Ctrl+Shift+C)")
+        nav.addWidget(self.copy_chat_btn)
+        self._copy_chat_shortcut = QShortcut(QKeySequence("Ctrl+Shift+C"), self)
+        self._copy_chat_shortcut.activated.connect(self.copy_conversation)
 
         self.notch_control = button("Close notch", self.toggle_notch, "toppill")
         self.notch_control.setIcon(line_icon("M7 8h10a4 4 0 0 1 0 8H7a4 4 0 0 1 0-8Z", "#F21E79"))
@@ -442,10 +466,216 @@ class Chat(QWidget):
         self.feed.addStretch(0)
         self.scroll.setWidget(content)
         content.setAutoFillBackground(False)
+        self.feed_content = content
+        self.scroll.viewport().installEventFilter(self)
+        content.installEventFilter(self)
         layout.addWidget(self.scroll, 1)
 
+        # Floating jump-to-bottom pill button (shown only when scrolled up)
+        self.scroll_bottom_btn = button("↓", self.scroll_to_bottom)
+        self.scroll_bottom_btn.setParent(self.scroll.viewport())
+        self.scroll_bottom_btn.setFixedSize(34, 34)
+        self.scroll_bottom_btn.setToolTip("Scroll to bottom")
+        self.scroll_bottom_btn.setStyleSheet(
+            "QPushButton { background:rgba(255,255,255,245); color:#171522; border:1px solid #DFDCE9; "
+            "border-radius:17px; font:700 15px 'Segoe UI'; padding:0; }"
+            "QPushButton:hover { background:#FFF0F6; color:#F21E79; border-color:#F21E79; }"
+        )
+        self.scroll_bottom_btn.hide()
+
         bar = self.scroll.verticalScrollBar()
-        bar.rangeChanged.connect(lambda _, m: bar.setValue(m))
+        bar.valueChanged.connect(self._on_scroll_value_changed)
+        bar.rangeChanged.connect(self._on_scroll_range_changed)
+
+    def _position_scroll_bottom_btn(self):
+        if not hasattr(self, "scroll_bottom_btn"):
+            return
+        vp = self.scroll.viewport()
+        x = max(8, (vp.width() - self.scroll_bottom_btn.width()) // 2)
+        y = max(8, vp.height() - self.scroll_bottom_btn.height() - 10)
+        self.scroll_bottom_btn.move(x, y)
+
+    def _on_scroll_value_changed(self, value):
+        bar = self.scroll.verticalScrollBar()
+        near_bottom = value >= max(0, bar.maximum() - 28)
+        self._stick_to_bottom = near_bottom
+        if hasattr(self, "scroll_bottom_btn"):
+            self._position_scroll_bottom_btn()
+            self.scroll_bottom_btn.setVisible(bar.maximum() > 40 and not near_bottom)
+
+    def _on_scroll_range_changed(self, _min, maximum):
+        bar = self.scroll.verticalScrollBar()
+        if self._stick_to_bottom:
+            bar.setValue(maximum)
+        if hasattr(self, "scroll_bottom_btn"):
+            self._position_scroll_bottom_btn()
+            self.scroll_bottom_btn.setVisible(maximum > 40 and bar.value() < maximum - 28)
+
+    def scroll_to_bottom(self):
+        self._stick_to_bottom = True
+        bar = self.scroll.verticalScrollBar()
+        bar.setValue(bar.maximum())
+        if hasattr(self, "scroll_bottom_btn"):
+            self.scroll_bottom_btn.hide()
+
+    def _all_bubbles(self) -> list[ComicBubble]:
+        out: list[ComicBubble] = []
+        for i in range(3, self.feed.count()):
+            w = self.feed.itemAt(i).widget()
+            if not w:
+                continue
+            b = w.findChild(ComicBubble)
+            if b is not None:
+                out.append(b)
+        return out
+
+    def _clear_multi_selection(self, keep=None):
+        for b in self._all_bubbles():
+            if b is not keep:
+                b.label.setSelection(0, 0)
+        self._multi_bubbles = []
+
+    def _bubble_y_span(self, bubble: ComicBubble) -> tuple[int, int]:
+        top_pt = bubble.mapTo(self.feed_content, QPoint(0, 0))
+        return top_pt.y(), top_pt.y() + bubble.height()
+
+    def _nearest_bubble_index(self, bubbles: list[ComicBubble], y: int) -> int:
+        best_i, best_d = 0, 10**9
+        for i, b in enumerate(bubbles):
+            top, bot = self._bubble_y_span(b)
+            if top <= y <= bot:
+                return i
+            d = min(abs(y - top), abs(y - bot))
+            if d < best_d:
+                best_d, best_i = d, i
+        return best_i
+
+    def _apply_multi_selection(self, gpos: QPoint):
+        bubbles = self._all_bubbles()
+        if not bubbles or self._drag_anchor_bubble not in bubbles:
+            return
+        y = self.feed_content.mapFromGlobal(gpos).y()
+        start_i = bubbles.index(self._drag_anchor_bubble)
+        end_i = self._nearest_bubble_index(bubbles, y)
+        lo, hi = min(start_i, end_i), max(start_i, end_i)
+        selected: list[ComicBubble] = []
+        for i, b in enumerate(bubbles):
+            if lo <= i <= hi:
+                txt = b.label.text()
+                b.label.setSelection(0, len(txt))
+                selected.append(b)
+            else:
+                b.label.setSelection(0, 0)
+        self._multi_bubbles = selected
+        # Smooth edge auto-scroll while dragging near viewport top/bottom
+        vp = self.scroll.viewport()
+        vp_y = vp.mapFromGlobal(gpos).y()
+        bar = self.scroll.verticalScrollBar()
+        if vp_y < 28:
+            bar.setValue(max(0, bar.value() - 22))
+        elif vp_y > vp.height() - 28:
+            bar.setValue(min(bar.maximum(), bar.value() + 22))
+
+    def copy_selected_bubbles(self) -> bool:
+        """Copy all currently highlighted bubbles (cross-bubble drag selection) to clipboard."""
+        chosen = [b for b in self._multi_bubbles if b.label.selectedText()]
+        if len(chosen) < 2:
+            return False
+        parts = []
+        for b in chosen:
+            txt = b.label.selectedText().strip() or b.label.text().strip()
+            if txt:
+                parts.append(f"{'You' if b.user else 'GWEN'}: {txt}")
+        if not parts:
+            return False
+        QApplication.clipboard().setText("\n\n".join(parts))
+        if hasattr(self, "copy_chat_btn"):
+            self.copy_chat_btn.setText("Copied ✓")
+            self._copy_chat_timer.start(1400)
+        return True
+
+    def eventFilter(self, obj, event):
+        et = event.type()
+        if et == QEvent.MouseButtonPress and event.button() == Qt.LeftButton:
+            gpos = event.globalPosition().toPoint()
+            # Identify which bubble (if any) started this drag
+            if isinstance(obj, ComicBubble):
+                anchor = obj
+            elif isinstance(obj, QLabel) and isinstance(obj.parent(), ComicBubble):
+                anchor = obj.parent()
+            else:
+                anchor = None
+            if anchor is None and obj in (self.scroll.viewport(), self.feed_content):
+                bubbles = self._all_bubbles()
+                if bubbles:
+                    y = self.feed_content.mapFromGlobal(gpos).y()
+                    anchor = bubbles[self._nearest_bubble_index(bubbles, y)]
+            self._clear_multi_selection(keep=anchor)
+            self._drag_anchor_bubble = anchor
+            self._drag_multi_active = False
+            return False
+
+        if et == QEvent.MouseMove and (event.buttons() & Qt.LeftButton) and self._drag_anchor_bubble is not None:
+            gpos = event.globalPosition().toPoint()
+            y = self.feed_content.mapFromGlobal(gpos).y()
+            top, bot = self._bubble_y_span(self._drag_anchor_bubble)
+            if self._drag_multi_active or y < top - 4 or y > bot + 4:
+                self._drag_multi_active = True
+                self._apply_multi_selection(gpos)
+                return True
+            return False
+
+        if et == QEvent.MouseButtonRelease and event.button() == Qt.LeftButton:
+            was_multi = self._drag_multi_active
+            self._drag_anchor_bubble = None
+            self._drag_multi_active = False
+            if was_multi:
+                return True
+            return False
+
+        if et == QEvent.KeyPress and event.matches(QKeySequence.Copy):
+            if self.copy_selected_bubbles():
+                return True
+        return super().eventFilter(obj, event)
+
+    def keyPressEvent(self, event):
+        if event.matches(QKeySequence.Copy) and self.copy_selected_bubbles():
+            return
+        super().keyPressEvent(event)
+
+    def _collect_conversation_text(self, start_bubble=None) -> str:
+        parts = []
+        started = start_bubble is None
+        for i in range(3, self.feed.count()):
+            w = self.feed.itemAt(i).widget()
+            if not w:
+                continue
+            bubble = w.findChild(ComicBubble)
+            if not bubble:
+                continue
+            if not started:
+                if bubble is start_bubble:
+                    started = True
+                else:
+                    continue
+            msg = bubble.label.text().strip()
+            if msg:
+                speaker = "You" if bubble.user else "GWEN"
+                parts.append(f"{speaker}: {msg}")
+        return "\n\n".join(parts)
+
+    def copy_conversation(self, *, start_bubble=None):
+        transcript = self._collect_conversation_text(start_bubble=start_bubble)
+        if not transcript:
+            return
+        QApplication.clipboard().setText(transcript)
+        if hasattr(self, "copy_chat_btn"):
+            self.copy_chat_btn.setText("Copied ✓")
+            self._copy_chat_timer.start(1500)
+
+    def _reset_copy_chat_btn(self):
+        if hasattr(self, "copy_chat_btn"):
+            self.copy_chat_btn.setText("Copy chat")
 
     def _build_resume_banner(self, layout):
         self.resume_banner = QFrame()
@@ -489,10 +719,26 @@ class Chat(QWidget):
         palette = self.input.palette()
         palette.setColor(QPalette.PlaceholderText, QColor("#8F8AA3"))
         self.input.setPalette(palette)
-        self.input.setMaxLength(450)
+        self.input.setMaxLength(32767)
         self.input.setMinimumHeight(26)
         self.input.returnPressed.connect(self.submit)
-        box.addWidget(self.input)
+        draft = QHBoxLayout()
+        draft.addWidget(self.input, 1)
+        self.dictate = button("Dictate", self.toggle_dictation, "dockpill")
+        self.dictate.setShortcut("Ctrl+Shift+D")
+        self.dictate.setToolTip("Dictate an editable message (Ctrl+Shift+D). Finish sends audio to Google Gemini Live.")
+        draft.addWidget(self.dictate)
+        self.discard = button("Cancel", self.cancel_dictation, "dockpill")
+        self.discard.setShortcut("Esc")
+        self.discard.hide()
+        draft.addWidget(self.discard)
+        box.addLayout(draft)
+        self.voice_note = QLabel()
+        self.voice_note.setStyleSheet("color:#534767; font:500 12px 'Segoe UI';")
+        self.voice_note.setWordWrap(True)
+        self.voice_note.hide()
+        box.addWidget(self.voice_note)
+        self.input.textChanged.connect(self._draft_changed)
 
         controls = QHBoxLayout()
         controls.setContentsMargins(0, 0, 0, 0)
@@ -542,6 +788,103 @@ class Chat(QWidget):
 
         box.addLayout(controls)
         layout.addWidget(composer)
+
+    def _draft_changed(self, text):
+        if not text.strip():
+            self._spoken_draft = False
+        if not self.recording:
+            self.voice_note.hide()
+
+    def toggle_dictation(self):
+        import core
+        if self.recording:
+            self.recording.done.set()
+            self.dictate.setEnabled(False)
+            return
+        if self.n.thinking:
+            self.voice_note.setText("Wait until GWEN finishes the task, then try again.")
+            self.voice_note.show()
+            return
+        if self.n.busy.is_set():
+            core.stop_speaking()
+        session = self.recording = core.Dictation()
+        self._show_recording(session, "Starting microphone...")
+        self.discard.show()
+        self.mic.setEnabled(False)
+        self.send.setEnabled(False)
+        previous = self.n.worker
+        self._resume_wake = bool(previous and previous.is_alive() and not self.n.stop.is_set())
+        if self._resume_wake:
+            self.n.follow_up.cancel()
+            self.n.stop.set()
+            self.n.update_mic("Mic off")
+
+        def capture():
+            text = error = ""
+            try:
+                deadline = time.monotonic() + 3
+                while self.n.busy.is_set() and not session.cancelled.wait(0.05):
+                    if time.monotonic() >= deadline:
+                        raise RuntimeError("Audio playback is still active")
+                if previous and previous.is_alive():
+                    previous.join(3)
+                    if previous.is_alive():
+                        raise RuntimeError("Microphone busy")
+                if not session.cancelled.is_set():
+                    text = session.record(lambda state: self.dictation_status.emit(session, state))
+            except Exception:
+                error = "Dictation failed. Check microphone, Gemini key and connection."
+            self.dictation_result.emit(session, text, error)
+
+        threading.Thread(target=capture, daemon=True).start()
+
+    def _show_recording(self, session, state):
+        if self.recording is not session or session.cancelled.is_set():
+            return
+        live = state.startswith("Recording")
+        self.dictate.setText("Finish" if live else state)
+        self.dictate.setEnabled(live and not session.done.is_set())
+        self.voice_note.setText(state + "  ·  Speak freely, then click Finish." if live else state)
+        self.voice_note.show()
+
+    def cancel_dictation(self):
+        if self.recording:
+            self.recording.cancel()
+            self.voice_note.setText("Discarding recording...")
+            self.dictate.setEnabled(False)
+
+    def _finish_recording(self, session, text, error):
+        if self.recording is not session:
+            return
+        self.recording = None
+        self.dictate.setText("Dictate")
+        self.dictate.setEnabled(True)
+        self.discard.hide()
+        self.mic.setEnabled(True)
+        self.send.setEnabled(not self.n.thinking)
+        if self._resume_wake and not self.n.closing:
+            self.n.toggle()
+        if session.cancelled.is_set():
+            self.voice_note.hide()
+            return
+        if text:
+            current = self.input.text()
+            draft = current + (" " if current and not current[-1].isspace() else "") + text
+            if len(draft.encode("utf-16-le")) // 2 > self.input.maxLength():
+                QMessageBox.information(self, "Draft full", text)
+                self.voice_note.hide()
+                return
+            self.input.setText(draft)
+            self._spoken_draft = True
+            self.input.setFocus()
+            self.voice_note.setText("Gemini Live · Review your words, then press Enter for a spoken reply.")
+        else:
+            self.voice_note.setText(error or "No speech detected. Try again or check the selected microphone.")
+        self.voice_note.show()
+
+    def hideEvent(self, event):
+        self.cancel_dictation()
+        super().hideEvent(event)
 
     def _show_quick_insert_menu(self):
         menu = QMenu(self)
@@ -794,8 +1137,14 @@ class Chat(QWidget):
 
     def set_mic(self, text):
         active = text.startswith(("Listening", "Transcribing"))
-        self.mic.setText("Mic on" if active else "Mic off")
-        self.mic.setToolTip("Mute microphone" if active else "Enable microphone")
+        self.mic.setText("Follow-up · 8s" if text == "Listening for follow-up" else
+                         "Wake on" if active else "Wake off")
+        tip = 'Say "hold on" to interrupt a reply. Click to mute.' if active else "Enable hands-free listening for Gwen"
+        tip += "\nActivated voice and finished dictation use Google Gemini Live."
+        if text.startswith("Gemini Live failed"):
+            tip = text + ". Open Voice studio to update the Gemini key."
+            self.mic.setText("Gemini error")
+        self.mic.setToolTip(tip)
         self.mic.setIcon(
             line_icon(
                 "M9 5a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0ZM5 10v1a7 7 0 0 0 14 0v-1M12 18v4",
@@ -804,7 +1153,7 @@ class Chat(QWidget):
         )
         self.mic.setStyleSheet("color:#0F8E6E;" if active else "")
         self.hint.setText(
-            "Say “Hey Gwen” or type a message." if active else "Type a message or turn on the mic to talk."
+            "Say “Gwen”, dictate, or type a message." if active else "Click Dictate to speak without a wake word."
         )
         self.mic_status = text
         provider = os.getenv("GWEN_PROVIDER", "local")
@@ -818,6 +1167,8 @@ class Chat(QWidget):
         status_text = models if text in ("Mic off", "Mic on") else models + "   ·   " + text
         if badge:
             status_text += "   ·   " + badge
+        if active:
+            status_text += "   ·   Gemini Live"
         self.status.setText(status_text)
         self._render_usage_cards(model_usage.get_snapshots())
 
@@ -842,13 +1193,6 @@ class Chat(QWidget):
             return
         for k, act in getattr(self, "_voice_actions", {}).items():
             act.setChecked(k == chosen)
-
-    def _toggle_offline_stt(self, enabled):
-        import core as _core_voice
-        try:
-            _core_voice.set_stt_mode("local" if enabled else "auto")
-        except (ValueError, OSError):
-            self._stt_local_action.setChecked(_core_voice.get_stt_mode() == "local")
 
     def _select_mic_device(self, name):
         import core as _core_voice
@@ -1090,6 +1434,7 @@ class Chat(QWidget):
         self._render_usage_cards(model_usage.get_snapshots())
 
     def reset(self):
+        self.cancel_dictation()
         if self.n.thinking:
             return
         if self._current_title != "New Conversation" and self.feed.count() > 3:
@@ -1128,8 +1473,17 @@ class Chat(QWidget):
         row = QHBoxLayout(row_widget)
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(6)
-        bubble = ComicBubble(text, user=user)
+        bubble = ComicBubble(
+            text,
+            user=user,
+            on_copy_conversation=self.copy_conversation,
+            on_copy_from_here=lambda b: self.copy_conversation(start_bubble=b),
+            on_copy_selection=self.copy_selected_bubbles,
+        )
+        bubble.installEventFilter(self)
+        bubble.label.installEventFilter(self)
         if user:
+            self._stick_to_bottom = True
             row.addStretch()
             row.addWidget(bubble)
         else:
@@ -1151,6 +1505,7 @@ class Chat(QWidget):
         super().resizeEvent(event)
         avail = self.center_host.width() if hasattr(self, "center_host") else (self.width() - 36)
         self.center.setFixedWidth(min(780, max(360, avail - 16)))
+        self._position_scroll_bottom_btn()
         QTimer.singleShot(0, self.fit_bubbles)
 
     def fit_bubbles(self):
@@ -1174,8 +1529,9 @@ class Chat(QWidget):
 
     def submit(self, command=None):
         text = command or self.input.text().strip()
-        if not text or self.n.thinking:
+        if not text or self.n.thinking or self.recording:
             return
+        spoken = self._spoken_draft and not command
         if not command:
             # Never send an empty "web agent:" prefix as a wasted chat message; toggle mode instead.
             if re.fullmatch(r"(?:web|browser)\s+agent\s*:?", text, re.I):
@@ -1188,7 +1544,7 @@ class Chat(QWidget):
                 import web_agent
                 if web_agent.route_request(text) is None:
                     text = f"web agent: {text}"
-        self.n.run_command(text, False, chat_only=True)
+        self.n.run_command(text, spoken, chat_only=True)
 
 
 class Calculator(QWidget):

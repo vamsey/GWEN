@@ -52,7 +52,7 @@ class Targets:
         elif tool=="tab":
             self.record("youtube" if args["name"] in ("youtube","you tube") else "chrome",True)
         elif tool=="window_action":
-            self.record(args.get("name"))
+            self.record(args.get("app") or args.get("name"))
 
     def resolve(self,text):
         cmd=re.sub(r"^(?:now |and |then )+","",normalize(text))

@@ -28,7 +28,7 @@ from PySide6.QtWidgets import (
 from brain import Brain
 from chat_widgets import HistoryLineEdit, ReviewDialog
 import command_router
-from core import ROOT, listen, speak, stop_speaking
+from core import ROOT, FollowUp, listen, speak, stop_speaking
 from desktop import ASSETS, Calculator, Chat
 from notch_visuals import (
     CLOSED_H,
@@ -123,14 +123,20 @@ class Notch(QWidget):
         self.dot = MicLight(self.body)
         self.dot.setGeometry(148, 9, 20, 20)
 
-        self.symbol = QPushButton(self.body, objectName="iconbtn")
-        self.symbol.setIconSize(QSize(15, 15))
-        self.symbol.setCursor(Qt.PointingHandCursor)
-        self.symbol.clicked.connect(self.toggle)
-
-        self.mic = QPushButton("Starting mic…", self.body, objectName="micpill")
+        self.mic = QPushButton(self.body, objectName="iconbtn")
+        self.mic.setIconSize(QSize(16, 16))
         self.mic.clicked.connect(self.toggle)
-        self.mic.setToolTip("Turn local voice activation on or off")
+        self.mic_status = "Starting mic"
+        self.speaker = QPushButton(self.body, objectName="iconbtn")
+        self.speaker.setIconSize(QSize(17, 17))
+        self.speaker.setCheckable(True)
+        self.speaker.setCursor(Qt.PointingHandCursor)
+        self.speaker.clicked.connect(self.toggle_speaker)
+        self.silent_file = ROOT / ".runtime" / "mute-replies"
+        self.silent = threading.Event()
+        if self.silent_file.exists():
+            self.silent.set()
+        self.sync_speaker()
 
         self.closeButton = QPushButton(self.body, objectName="hidebtn")
         self.closeButton.setIcon(hide_notch_icon())
@@ -177,6 +183,13 @@ class Notch(QWidget):
         self.suggestion = None
         self.thinking = False
         self.worker = None
+        self.voice_panel = None
+        self.research_panel = None
+        self.follow_up = FollowUp()
+        self.follow_up_file = ROOT / ".runtime/no-follow-ups"
+        self.follow_up_enabled = not self.follow_up_file.exists()
+        self._hands_free_token = None
+        self.closing = False
         self.busy = threading.Event()
         self.hold = 0
         self.ignore_hover = False
@@ -203,6 +216,9 @@ class Notch(QWidget):
             self.body.set_state("idle")
 
     def emergency_stop_and_revoke(self, reason="user_revoke"):
+        self.stop_extras()
+        self.follow_up.cancel()
+        self.chat.cancel_dictation()
         import safety_guard
         self._run_tracker.cancel()
         if self._active_turn_id:
@@ -249,6 +265,8 @@ class Notch(QWidget):
             self.show_progress("Paused. Choose Resume in menu to continue.")
 
     def stop_desktop_task(self):
+        self.follow_up.cancel()
+        self.chat.cancel_dictation()
         stop_speaking()
         self._run_tracker.cancel()
         if self._active_turn_id:
@@ -271,6 +289,8 @@ class Notch(QWidget):
         self.menu.addAction("Revoke vision & stop (Ctrl+Alt+F12)", lambda: self.emergency_stop_and_revoke("tray_revoke"))
         self.menu.addAction("Show notch", self.restore_notch)
         self.tray_mic = self.menu.addAction("Microphone", self.toggle)
+        self.menu.addAction("Voice studio…", self.open_voice_studio)
+        self.menu.addAction("Background research…", self.open_research)
         self.theme = self.menu.addAction("Use Pearl notch V2")
         self.theme.setCheckable(True)
         self.theme.setChecked(self.pearl)
@@ -370,10 +390,8 @@ class Notch(QWidget):
         self.dot.setGeometry(pw - 26, y + 3, 20, 20)
         self.dot.setVisible(not self.expanded)
 
-        mic_label = self.mic.text()
-        mic_w = min(184, max(72, self.mic.fontMetrics().horizontalAdvance(mic_label) + 26))
-        self.mic.setGeometry(EXPANDED_W - 80 - mic_w, y + 1, mic_w, 24)
-        self.symbol.setGeometry(EXPANDED_W - 72, y, 26, 26)
+        self.mic.setGeometry(EXPANDED_W - 104, y, 26, 26)
+        self.speaker.setGeometry(EXPANDED_W - 72, y, 26, 26)
         self.closeButton.setGeometry(EXPANDED_W - 40, y, 26, 26)
 
         self.entry.setGeometry(14, 48, EXPANDED_W - 28, 44)
@@ -384,7 +402,7 @@ class Notch(QWidget):
         self.body.show_tail = bool(self.transcript.text()) or self.reply.text() != ""
         self.reply.setGeometry(30, bubble_top + 9, inner_w, reply_h)
 
-        for widget in (self.mic, self.symbol, self.closeButton, self.entry, self.send, self.reply, self.transcript):
+        for widget in (self.mic, self.speaker, self.closeButton, self.entry, self.send, self.reply, self.transcript):
             widget.setVisible(self.expanded)
         self.body.update()
         self.update()
@@ -435,19 +453,49 @@ class Notch(QWidget):
             ):
                 self.display(False)
 
+    def sync_speaker(self):
+        from chat_widgets import line_icon
+        enabled = not self.silent.is_set()
+        self.speaker.setChecked(enabled)
+        cone = "M2 9H6L11 5V19L6 15H2Z "
+        mark = "M15 9Q18 12 15 15M18 5Q25 12 18 19" if enabled else "M15 9L21 15M21 9L15 15"
+        self.speaker.setIcon(line_icon(cone + mark, "#F21E79" if enabled else "#544F66"))
+        tip = "Mute GWEN's replies" if enabled else "Enable spoken replies"
+        self.speaker.setToolTip(tip)
+        self.speaker.setAccessibleName(tip)
+
+    def toggle_speaker(self, enabled):
+        if enabled:
+            self.silent.clear()
+        else:
+            self.silent.set()
+            stop_speaking()
+        self.sync_speaker()
+        try:
+            if enabled:
+                self.silent_file.unlink(missing_ok=True)
+            else:
+                self.silent_file.parent.mkdir(exist_ok=True)
+                self.silent_file.touch()
+        except OSError:
+            self.tray.showMessage("GWEN", "Speaker setting changed for this session only.")
+
     def update_mic(self, text):
         logging.info("Voice status %s", text)
         active = text.startswith(("Listening", "Transcribing"))
         label = "Mic off" if text.startswith("Mic off") else text
         if "unavailable" in label:
             label = "Mic unavailable"
-        if label == "Listening for Hey Gwen":
+        if label == "Listening for Gwen":
             label = "Mic on"
+        elif label == "Listening for follow-up":
+            label = "Follow-up · 8s"
+            self.hold = time.monotonic() + 8
         elif label == "Listening...":
             label = "Listening…"
         elif label.startswith("Transcribing"):
             label = "Transcribing…"
-        self.mic.setText(label)
+        self.mic_status = text
         if hasattr(self, "progress"):
             self.shape(self.progress)
         self.chat.set_mic(text)
@@ -461,10 +509,9 @@ class Notch(QWidget):
         self.dot.setToolTip(text)
         self.tray.setToolTip("GWEN - " + label)
         self.tray_mic.setText(tip)
-        self.symbol.setIcon(mic_icon(active, light=False))
-        self.symbol.setToolTip(tip)
-        self.symbol.setAccessibleName(tip)
-        self.symbol.setStyleSheet(
+        self.mic.setIcon(mic_icon(active, light=False))
+        self.mic.setAccessibleName(tip)
+        self.mic.setStyleSheet(
             (
                 "QPushButton{background:#FFF0F6;border:1px solid #F21E79;border-radius:14px;padding:0;}"
                 "QPushButton:hover{background:#FFE2EE;border-color:#D8156B;}"
@@ -475,15 +522,72 @@ class Notch(QWidget):
             if active
             else ""
         )
-        self.mic.setToolTip(tip)
+        self.mic.setToolTip(label + " - " + tip)
         if text.startswith("Transcribing"):
             self.body.set_state("thinking")
-        elif text == "Listening...":
+        elif text in ("Listening...", "Listening for follow-up"):
             self.body.set_state("listening")
+        elif text == "Listening for Gwen" and not self.thinking and self.body.ui_state in ("listening", "thinking"):
+            self.body.set_state("idle")
         elif not active and self.body.ui_state == "listening":
             self.body.set_state("idle")
 
+    def set_follow_up(self, enabled):
+        self.follow_up.cancel()
+        self.follow_up_enabled = enabled
+        if enabled:
+            self.follow_up_file.unlink(missing_ok=True)
+        else:
+            self.follow_up_file.parent.mkdir(exist_ok=True)
+            self.follow_up_file.touch()
+
+    def stop_extras(self):
+        if self.voice_panel:
+            self.voice_panel.restore_mic = False
+            self.voice_panel.reject()
+        if self.research_panel:
+            self.research_panel.pause()
+
+    def open_research(self):
+        from source_worker import ResearchPanel
+        if self.research_panel is None:
+            self.research_panel = ResearchPanel(self)
+        self.research_panel.show()
+        self.research_panel.raise_()
+        self.research_panel.activateWindow()
+
+    def open_voice_studio(self):
+        if self.voice_panel or self.chat.recording or self.busy.is_set() or self.thinking:
+            self.tray.showMessage("GWEN", "Finish the current task or recording first.")
+            return
+        from voice_panel import VoicePanel
+        restore = self.worker and self.worker.is_alive() and not self.stop.is_set()
+        if self.worker and self.worker.is_alive():
+            self.follow_up.cancel()
+            self.stop.set()
+            self.worker.join(.45)
+            if self.worker.is_alive():
+                self.tray.showMessage("GWEN", "Microphone is busy. Try again after transcription.")
+                if restore:
+                    QTimer.singleShot(250, self.retry_mic)
+                return
+        self.update_mic("Mic off")
+        self.voice_panel = VoicePanel(self)
+        try:
+            self.voice_panel.exec()
+        finally:
+            restore = restore and self.voice_panel.restore_mic
+            self.voice_panel.deleteLater()
+            self.voice_panel = None
+            if restore and not self.closing:
+                self.toggle()
+
     def toggle(self):
+        if self.voice_panel:
+            return
+        if self.closing or self.chat.recording:
+            return
+        self.follow_up.cancel()
         if self.worker and self.worker.is_alive():
             if self.stop.is_set():
                 QTimer.singleShot(180, self.retry_mic)
@@ -503,6 +607,7 @@ class Notch(QWidget):
                 self.busy,
                 lambda text: None if stop.is_set() else self.status.emit(text),
                 self.heard.emit,
+                self.follow_up,
             ),
             daemon=True,
         )
@@ -523,6 +628,17 @@ class Notch(QWidget):
         if self.stop.is_set() or self.busy.is_set() or self.thinking:
             return
         in_chat = self.chat.isActiveWindow() and not self.chat.isMinimized()
+        from gemini_turn import Reply
+        if isinstance(text, Reply):
+            self.follow_up.cancel()
+            self._hands_free_token = self.follow_up.token if self.follow_up_enabled else None
+            self.chat_only = in_chat or self.isHidden()
+            self.chat.add(text.heard, True)
+            if not self.chat_only:
+                self.display(True)
+                self.transcript.setText(text.heard)
+            self.finish(text.text or "Voice reply", "", True, native_audio=text.pcm)
+            return
         if text is None:
             retry = "I didn't catch that. Please repeat your command."
             if in_chat:
@@ -541,17 +657,17 @@ class Notch(QWidget):
             self.display(True)
             self.body.set_state("listening")
             self.hold = time.monotonic() + 7
-            self.transcript.setText("Hey Gwen")
+            self.transcript.setText("Gwen")
             QTimer.singleShot(7100, self.timeout)
             self.reply.setText("Listening…")
             self.shape(self.progress)
         else:
-            self.run_command(text, True, chat_only=in_chat or self.isHidden())
+            self.run_command(text, True, chat_only=in_chat or self.isHidden(), hands_free=True)
 
     def timeout(self):
-        if self.transcript.text() == "Hey Gwen" and time.monotonic() >= self.hold - 0.5:
+        if self.transcript.text() == "Gwen" and time.monotonic() >= self.hold - 0.5:
             self.body.set_state("idle")
-            self.reply.setText("Say Hey Gwen to start again.")
+            self.reply.setText("Say Gwen to start again.")
             self.shape(self.progress)
 
     def _progress_if_current(self, token, text):
@@ -613,9 +729,11 @@ class Notch(QWidget):
                 return False
         return answer["approved"] and not stop.is_set()
 
-    def run_command(self, text, spoken, *, chat_only=False):
+    def run_command(self, text, spoken, *, chat_only=False, hands_free=False):
         if self.thinking:
             return
+        self.follow_up.cancel()
+        self._hands_free_token = self.follow_up.token if hands_free and self.follow_up_enabled else None
         stop_speaking()
         if self.chat.input.text() == self.suggestion:
             self.chat.input.clear()
@@ -772,7 +890,7 @@ class Notch(QWidget):
         self._active_turn_id = None
         self.finish(message, "", spoken)
 
-    def finish(self, message, action, spoken):
+    def finish(self, message, action, spoken, *, native_audio=None):
         self._run_tracker.cancel(self._active_run_id)
         self.thinking = False
         self.agent_pause.clear()
@@ -791,6 +909,11 @@ class Notch(QWidget):
             else:
                 message = "Try typing " + action + "."
         self.chat.add(message)
+        if spoken and self.silent.is_set():
+            spoken = False
+            token, self._hands_free_token = self._hands_free_token, None
+            if token is not None and not self.stop.is_set():
+                self.follow_up.arm(token)
         lowered = message.lower()
         is_error = any(
             k in lowered
@@ -808,14 +931,22 @@ class Notch(QWidget):
                 self.shape(self.progress)
         if spoken:
             self.busy.set()
+            token = self._hands_free_token
+            self._hands_free_token = None
 
             def speak_and_reset():
-                speak(message, self.busy, self.status.emit)
+                completed = speak(message, self.busy, self.status.emit, native_audio=native_audio,
+                                  muted=self.silent)
                 self.ui_state_changed.emit("error" if is_error else "idle")
+                if completed and token is not None and not self.stop.is_set():
+                    self.follow_up.arm(token)
 
             threading.Thread(target=speak_and_reset, daemon=True).start()
 
     def closeEvent(self, event):
+        self.closing = True
+        self.stop_extras()
+        self.chat.cancel_dictation()
         import safety_guard
         stop_speaking()
         safety_guard.unregister_session_and_hotkey(int(self.winId()))

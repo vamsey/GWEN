@@ -178,10 +178,8 @@ class ChatAgent:
         self.allowed={t["name"] for t in tools}
         provider=os.getenv("GWEN_PROVIDER","groq")
         _,model,url,_=PROVIDERS[provider]
-        base_prompt = (
-            "You are Gwen. Answer briefly in plain English. Call a provided tool only for an explicit "
-            "matching request. Never claim to have operated the desktop."
-        )
+        from personality import conversation_prompt
+        base_prompt = conversation_prompt(chat_only=chat_only)
         if context_block:
             base_prompt += (
                 "\n\nRelevant session & verified memory context "
@@ -233,7 +231,7 @@ class ChatAgent:
             try:
                 turn = p.step(on_text=on_text, cancel=self.cancel, approve=self.approve)
             except llm_resilience.RateLimitError:
-                return "Groq is temporarily rate-limited right now. Wait a few seconds and try again, or switch models in the menu."
+                return "I hit a rate limit. Try again shortly or switch models in the menu."
             if self.cancel.is_set():return "Stopped."
             if not turn.tool_calls:
                 return turn.text.strip()
@@ -264,5 +262,5 @@ class ChatAgent:
         try:
             turn = p.step(use_tools=False, on_text=on_text, cancel=self.cancel, approve=self.approve)
         except llm_resilience.RateLimitError:
-            return "Groq is temporarily rate-limited right now. Wait a few seconds and try again, or switch models in the menu."
+            return "I hit a rate limit. Try again shortly or switch models in the menu."
         return turn.text.strip() or "I couldn’t get an answer."

@@ -406,7 +406,11 @@ class IsolatedBrowserSession:
         self._msg_id: int = 0
 
     def __enter__(self) -> IsolatedBrowserSession:
-        self.start()
+        try:
+            self.start()
+        except Exception:
+            self.close()
+            raise
         return self
 
     def __exit__(self, *exc_info) -> None:
@@ -447,7 +451,7 @@ class IsolatedBrowserSession:
         ws_url = ""
         while time.monotonic() < deadline:
             if self._proc.poll() is not None:
-                raise WebAgentError("Isolated browser exited unexpectedly before CDP became ready.")
+                raise WebAgentError(f"Isolated browser exited before CDP became ready (exit {self._proc.returncode}).")
             try:
                 resp = requests.get(f"http://127.0.0.1:{self._port}/json/list", timeout=1.5)
                 if resp.status_code == 200:

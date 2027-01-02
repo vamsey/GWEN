@@ -72,9 +72,13 @@ def duration(raw):
     half = re.fullmatch(r"half (?:an? )?(hour|minute)", raw)
     if half:
         return 1800 if half[1] == "hour" else 30
-    mixed = re.fullmatch(r"(an?|one) (minute|hour) and a half", raw)
+    mixed = re.fullmatch(r"(.+?) (?:and a half (minutes?|hours?)|(minutes?|hours?) and a half)", raw)
     if mixed:
-        return 5400 if mixed[2] == "hour" else 90
+        count = number(mixed[1])
+        if count is None or count < 1:
+            return None
+        seconds = (count * 2 + 1) * (1800 if (mixed[2] or mixed[3]).startswith("hour") else 30)
+        return seconds if seconds <= 86400 else None
     parts = re.split(r"(?:(?<=hours)|(?<=hour)|(?<=hrs)|(?<=hr)|(?<=minutes)|(?<=minute)|(?<=min)|(?<=mins)) (?:and )?", raw)
     seconds = 0
     previous = 86400

@@ -56,15 +56,15 @@ def normalize(text):
     return re.sub(r"(?: (?:please|for me|right now|thanks|on my (?:laptop|computer|pc)))+$", "",cmd)
 
 def local(text, launch=os.startfile):
+    from personality import quick_reply
     cmd = normalize(text)
-    if cmd in ("hello","hi","hey gwen","gwen","hello gwen"):
-        return "Hi! How can I help?"
+    reply = quick_reply(cmd)
+    if reply:
+        return reply
     if cmd in ("time","what time is it","what is the time","what's the time","tell me the time","tell me what time it is","what time is it now","what is the current time"):
         return time.strftime("It's %#I:%M %p.")
     if cmd in ("date","what day is it","what's the date","what is today's date","what is the date today","today's date"):
         return time.strftime("Today is %A, %B %#d.")
-    if cmd in ("help","what can you do"):
-        return "Try open Discord, search YouTube for jazz, play After Hours, or ask a question."
     if re.fullmatch(r"(?:change|switch|set)(?: my| the)? (?:wallpaper|background)",cmd):
         cmd = "open wallpaper"
     if re.fullmatch(r"(?:switch|change|set|turn on|enable).* (?:light|dark) (?:mode|theme)",cmd):

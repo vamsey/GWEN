@@ -35,13 +35,11 @@ If a suggested command appears, click the text field and press Enter to run it.
 Some direct commands launch immediately. Linked Spotify supports playback.
 Wallpaper opens settings. Supported theme changes ask for approval.
 
-Vosk listens locally. Whisper base.en transcribes after wake detection, with tiny.en as an installation fallback.
+Vosk listens locally for Gwen. Gemini Live processes activated voice turns and finished dictation using the key saved in Voice studio. The 8-second follow-up window can be disabled in Voice. Without a key or connection, use typed commands.
 For unclear commands, repeat the command within seven seconds of the retry prompt.
-GWEN keeps up to 12 seconds of recent microphone input in memory for recognition.
-The app does not save recordings or transcript history to disk. Search requests
-go to the selected service. Qwen2.5 0.5B Instruct Q4_K_M runs locally and
-remembers the previous Q&A in memory. Answers may be inaccurate. AI shortcuts
-come from a fixed menu. AI text is never treated as a shell command.
+Hands-free chat uses Gemini's native audio. A desktop request sends the Gemini input transcript to GWEN's usual router for approval and verification. Task results still use the selected system or neural voice. Dictation sends audio only after Finish and inserts an editable draft. Local chat mode does not make speech offline.
+
+Silero speech detection can use a standalone silero_vad_v6.onnx model in .runtime (input, h, c format). When absent the listener uses adaptive energy detection.
 
 Click the notch mask to restore chat. Closing chat keeps the notch running. Use Quit GWEN to exit. A built-in calculator opens when Windows Calculator is unavailable.
 
@@ -50,12 +48,9 @@ Click the notch mask to restore chat. Closing chat keeps the notch running. Use 
     py -3.12 -m venv .venv
     .\.venv\Scripts\python.exe -m pip install -r requirements.txt
     .\.venv\Scripts\python.exe -m pip install --only-binary llama-cpp-python --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cpu llama-cpp-python==0.3.2
-    New-Item -ItemType Directory -Force .runtime\whisper
+    New-Item -ItemType Directory -Force .runtime
     curl.exe -fL https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip -o .runtime\model.zip
     tar.exe -xf .runtime\model.zip -C .runtime
-    foreach($name in 'config.json','tokenizer.json','vocabulary.txt','model.bin'){curl.exe -fL "https://huggingface.co/Systran/faster-whisper-tiny.en/resolve/main/$name" -o ".runtime\whisper\$name"}
-    New-Item -ItemType Directory -Force .runtime\whisper-base.en
-    foreach($name in 'config.json','tokenizer.json','vocabulary.txt','model.bin'){curl.exe -fL "https://huggingface.co/Systran/faster-whisper-base.en/resolve/3d3d5dee26484f91867d81cb899cfcf72b96be6c/$name" -o ".runtime\whisper-base.en\$name"}
     .\.venv\Scripts\python.exe setup_jarvis.py
     .\.venv\Scripts\python.exe setup_ufo.py
     .\.venv\Scripts\python.exe setup_planner.py

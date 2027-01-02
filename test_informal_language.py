@@ -84,6 +84,43 @@ class InformalTests(unittest.TestCase):
         self.assertEqual(self.send("strt timr 3 mins"), [("timer_start",{"seconds":180})])
         self.assertEqual(self.send("opn chorme wait no spotfy"), [("desktop_app",{"action":"open","app":"spotify"})])
 
+    def test_everyday_chains_without_planning_calls(self):
+        self.assertEqual(self.send("Gwen, open Chrome and Notepad, then minimize Notepad."), [
+            ("desktop_app", {"action":"open","app":"chrome"}),
+            ("desktop_app", {"action":"open","app":"notepad"}),
+            ("window_action", {"action":"minimize","app":"notepad"})])
+        self.assertEqual(self.send("opn spotfy then set its volume to twenty seven percent and minimize it"), [
+            ("desktop_app", {"action":"open","app":"spotify"}),
+            ("app_volume", {"action":"set","app":"spotify","percent":27}),
+            ("window_action", {"action":"minimize","app":"spotify"})])
+        self.assertEqual(self.send("chrome kholo aur notepad kholo phir notepad minimize karo")[-1],
+            ("window_action", {"action":"minimize","app":"notepad"}))
+        self.assertEqual(self.send("open paint then start a timer for two and a half minutes")[-1],
+                         ("timer_start", {"seconds":150}))
+
+    def test_unverified_prerequisite_stops_chain(self):
+        self.run_step.return_value = gr.StepEvidence(False, "Not open.")
+        self.assertEqual(self.send("open chrome then maximize it"), [
+            ("desktop_app", {"action":"open","app":"chrome"})])
+
+    def test_everyday_idioms(self):
+        for text, tool, action in [
+            ("Take Chrome off mute", "app_volume", "unmute"),
+            ("Remove Chrome's mute setting", "app_volume", "unmute"),
+            ("Send Notepad to the task bar", "window_action", "minimize"),
+            ("Find out if Notepad is up", "desktop_app", "check"),
+            ("Chrome ko mute karo", "app_volume", "mute"),
+            ("Find my current speaker percentage", "system_volume", "get")]:
+            with self.subTest(text=text):
+                [(name, args)] = self.send(text)
+                self.assertEqual((name, args["action"]), (tool, action))
+        for text in ("send notepad to Sam", "remove Chrome", "don't send Chrome to the taskbar",
+                     "send Chrome to the taskbar then delete my files", "if chrome is open mute it"):
+            self.assertIsNone(language.control_idiom(text))
+        self.mode.return_value = gr.aa.AgentMode.OBSERVE
+        self.assertEqual(r.classify("send chrome to the taskbar", self.targets).kind, "clarify")
+        self.assertEqual(r.classify("remove chrome's mute setting", self.targets).kind, "clarify")
+
     def test_no_new_action_on_unsafe_or_ambiguous_input(self):
         for text in ["dont opn chorme", "dnt opn spotfy", "how do i opn chorme", "opn chorme if tests pass",
                      "remember opn spotfy", "type opn notpad", "opn chorme nd delete files",

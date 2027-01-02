@@ -213,6 +213,11 @@ def propose(text,box,cancel,*,memory=None):
     except ValueError:
         if len(parts)>LIMIT or re.search(r"\b(?:recall|memories|remember|clipboard|password|secret|routine|project)\b",cmd):
             raise
+        # The coordinator already handles unknown clauses with the active cloud
+        # reasoner. Avoid launching a second planner before that fallback.
+        import general_reasoner
+        if general_reasoner.is_available():
+            raise
     if cancel.is_set():
         raise InterruptedError
     ask_kw = {"cross_app": True}

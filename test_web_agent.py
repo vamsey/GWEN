@@ -339,6 +339,10 @@ class WebAgentPolicyTests(unittest.TestCase):
         import general_reasoner as gr
 
         self.assertIn("web_agent_browse", gr.TOOL_SPECS)
+        self.assertNotIn("web_agent_browse", gr._tool_catalog_prompt())
+        plan = gr.validate_plan({"mode":"execute","steps":[{"tool":"web_agent_browse",
+                                "args":{"goal":"open youtube"}}]}, "open youtube")
+        self.assertEqual(plan.mode, "clarify")
         self.assertFalse(ar.is_read_only_call("web_agent_browse", {"goal": "open leetcode"}))
         cat = agent_protocol.planning_catalog(
             gr.available_tools(),

@@ -59,7 +59,7 @@ class NotchThemes(unittest.TestCase):
             self.assertEqual(n.entry.text(), "draft")
             n.motion.stop()
             n.shape(1.)
-            for control in (n.entry, n.send, n.symbol, n.closeButton, n.mic):
+            for control in (n.entry, n.send, n.speaker, n.closeButton, n.mic):
                 self.assertTrue(control.isVisible())
                 self.assertTrue(n.body.rect().contains(control.geometry()))
             self.assertFalse(n.reply.geometry().intersects(n.entry.geometry()))
@@ -67,6 +67,30 @@ class NotchThemes(unittest.TestCase):
         QTest.qWait(260)
         self.assertTrue(n.dot.isVisible())
         self.assertFalse(n.entry.isVisible())
+
+    def test_speaker_mutes_only_gwen_and_preserves_text(self):
+        n = self.n
+        n.display(True)
+        n.motion.stop()
+        n.shape(1.)
+        self.assertFalse(n.mic.geometry().intersects(n.speaker.geometry()))
+        self.assertTrue(n.speaker.isChecked())
+        mic_status = n.mic_status
+        with patch("gwen.stop_speaking") as stop, patch("gwen.speak") as speak:
+            n.speaker.click()
+            stop.assert_called_once()
+            self.assertTrue(n.silent_file.exists())
+            self.assertEqual(n.mic_status, mic_status)
+            n.finish("Silent reply", "", True, native_audio=b"audio")
+            speak.assert_not_called()
+            self.assertFalse(n.busy.is_set())
+            self.assertEqual(n.reply.text(), "Silent reply")
+            n.theme.trigger()
+            n.update_mic("Listening for Gwen")
+            self.assertFalse(n.speaker.isChecked())
+            n.speaker.click()
+            self.assertFalse(n.silent_file.exists())
+            self.assertFalse(n.silent.is_set())
 
     def test_classic_listening_clears_waveform(self):
         n = self.n

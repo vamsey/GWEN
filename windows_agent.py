@@ -112,31 +112,41 @@ def execute(task, cancel, timeout=12):
         return "I couldn't check Windows. Check the UFO installation."
 
 
-def inspect_window(hwnd, cancel, timeout=10):
+def inspect_window(hwnd, cancel, timeout=10, *, youtube_page=None):
     """Run read-only UFO UIA control/text extraction for one hwnd in the isolated worker."""
     if cancel.is_set():
         return {"ok": False, "source": "ufo_uia", "error": "Stopped.", "uncertainty": "high"}
     try:
+        operation = ["inspect", str(int(hwnd))]
+        if youtube_page:
+            digest = hashlib.sha256(youtube_page.encode()).hexdigest()
+            operation = ["youtube_links", f"{int(hwnd)}:{digest}"]
         with subprocess.Popen(
-            [str(PYTHON), str(ROOT / "windows_agent.py"), "inspect", str(int(hwnd))],
+            [str(PYTHON), str(ROOT / "windows_agent.py"), *operation],
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
             creationflags=subprocess.CREATE_NO_WINDOW,
         ) as proc:
             deadline = time.monotonic() + timeout
-            while proc.poll() is None:
-                if cancel.wait(.05) or time.monotonic() >= deadline:
+            # A full pipe blocks the child before it can exit. Drain it while waiting.
+            while True:
+                if cancel.is_set() or time.monotonic() >= deadline:
                     proc.kill()
-                    proc.wait()
+                    proc.communicate()
                     return {
                         "ok": False,
                         "source": "ufo_uia",
                         "error": "Stopped." if cancel.is_set() else "UI inspection timed out.",
                         "uncertainty": "high",
                     }
+                try:
+                    output, _ = proc.communicate(timeout=.1)
+                    break
+                except subprocess.TimeoutExpired:
+                    continue
             if proc.returncode:
                 raise RuntimeError("UFO inspect worker failed")
-            return json.loads(proc.stdout.read())
+            return json.loads(output)
     except (OSError, RuntimeError, ValueError, KeyError):
         logging.exception("UFO UIA inspection unavailable")
         return {"ok": False, "source": "ufo_uia", "error": "UI inspection unavailable.", "uncertainty": "high"}
@@ -396,10 +406,58 @@ def _inspect_window_uia(inspector, module, hwnd):
     }
 
 
+def _youtube_links(request):
+    """Read only watch IDs from the exact visible Chrome document selected by the bridge."""
+    import psutil
+    from pywinauto.controls.uiawrapper import UIAWrapper
+    from pywinauto.uia_element_info import UIAElementInfo
+    from urllib.parse import urlsplit, parse_qs
+    from pywinauto.uia_defines import NoPatternInterfaceError
+
+    hwnd, expected = request.split(":")
+    window = UIAWrapper(UIAElementInfo(handle_or_elem=int(hwnd)))
+    if (not window.is_visible() or ctypes.windll.user32.IsIconic(int(hwnd))
+            or psutil.Process(window.process_id()).name().lower() != "chrome.exe"):
+        return {"ok": False}
+
+    def url(element):
+        try:
+            value = element.iface_value.CurrentValue
+            if value:
+                return value
+        except (AttributeError, COMError, RuntimeError, NoPatternInterfaceError):
+            pass
+        try:
+            return element.legacy_properties().get("Value") or ""
+        except (AttributeError, COMError, RuntimeError, NoPatternInterfaceError):
+            return ""
+
+    docs = [doc for doc in window.descendants(control_type="Document")
+            if doc.is_visible() and hashlib.sha256(url(doc).encode()).hexdigest() == expected]
+    if len(docs) != 1:
+        return {"ok": False}
+    ids = []
+    for link in docs[0].descendants(control_type="Hyperlink")[:200]:
+        if not link.is_visible():
+            continue
+        parsed = urlsplit(url(link))
+        if (parsed.scheme != "https" or parsed.netloc not in {"www.youtube.com","youtube.com","m.youtube.com"}
+                or parsed.path != "/watch"):
+            continue
+        video = parse_qs(parsed.query).get("v", [""])[0]
+        if re.fullmatch(r"[a-zA-Z0-9_-]{11}", video) and video not in ids:
+            ids.append(video)
+            if len(ids) == 5:
+                break
+    return {"ok": True, "ids": ids}
+
+
 def desktop_task(verb, name):
     import psutil
     from pywinauto.controls.hwndwrapper import InvalidWindowHandle
     import pywinauto  # Initializes the Windows COM bindings required by UFO.
+    if verb == "youtube_links":
+        return _youtube_links(name)
     # Load only Microsoft's inspector, avoiding unrelated screenshot and ML imports.
     source = INSPECTOR.read_text(encoding="utf8")
     if hashlib.sha256(source.encode()).hexdigest() != DIGEST:

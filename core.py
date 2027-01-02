@@ -1,28 +1,23 @@
-"""GWEN Voice Core — Local Wake Word, Hybrid Fast Whisper STT, and Edge Neural TTS."""
+"""GWEN Voice Core — Local Wake Word, Gemini Live audio, and Edge Neural TTS."""
 from __future__ import annotations
 
 import asyncio
 from collections import deque
-from functools import lru_cache
-import io
 import json
 import logging
 import os
-from pathlib import Path
 import queue
 import re
 import subprocess
 import threading
 import time
-import wave
 
-import requests
 
+from gemini_turn import Session, Reply
 from tools_gwen import ROOT, clean, execute
 
 MODEL = ROOT / ".runtime" / "vosk-model-small-en-us-0.15"
 _VOICE_PREF_FILE = ROOT / ".runtime" / "tts-voice"
-_STT_MODE_FILE = ROOT / ".runtime" / "stt-mode"
 _MIC_DEV_FILE = ROOT / ".runtime" / "mic-device"
 _TTS_CACHE_MAX = 64
 _TTS_CACHE: dict[tuple[str, str], tuple[object, int]] = {}
@@ -37,13 +32,16 @@ TTS_VOICES: dict[str, tuple[str, str]] = {
 }
 DEFAULT_TTS_VOICE = "ava"
 
-_WHISPER_REQUIRED_FILES = ("config.json", "tokenizer.json", "vocabulary.txt", "model.bin")
 _SPEAK_STOP = threading.Event()
+_SPOKEN_REPLY = ""
+_INTERRUPTS = ("gwen", "hey gwen", "hey glenn", "hey quinn", "hey gwyn", "hold on", "stop talking")
 _WAKE_PREFIX_RE = re.compile(
-    r"^(?:(?:hey|hi|okay|ok|yo|take|a|he|hay|haig|hake|hank)[, .-]+)?(?:gwen|gwenn|guen|wen|when|gwyn|glenn|glen|quinn|gwin|win|nguyen|greg|grant|grand|graham|grin|ben|jen|pen|ken|one|go in)\b[,.!? ]*",
+    r"^(?:gwen|(?:hey|hi|okay|ok|yo|take|a|he|hay|haig|hake|hank)[, .!?-]+"
+    r"(?:gwen|gwenn|guen|wen|when|gwyn|glenn|glen|quinn|gwin|win|nguyen|greg|grant|grand|graham|grin|grim|ben|jen|pen|ken|one|go in))\b[,.!? ]*",
     re.I,
 )
 _VOSK_WAKE_PHRASES = (
+    "gwen",
     "hey gwen",
     "hi gwen",
     "okay gwen",
@@ -55,16 +53,7 @@ _VOSK_WAKE_PHRASES = (
     "hey wen",
     "hay gwen",
 )
-# Neutral proper-noun spelling guide ONLY (never example commands!)
-_GROQ_NOUN_PROMPT = (
-    "Gwen, Chrome, Spotify, YouTube, Netflix, LeetCode, Discord, IntelliJ, "
-    "VS Code, Notepad, Calculator, GitHub, Maven, Gradle, Spring Boot."
-)
 
-
-# ---------------------------------------------------------------------------
-# Voice & STT Preferences
-# ---------------------------------------------------------------------------
 
 def get_tts_voice() -> str:
     try:
@@ -83,26 +72,6 @@ def set_tts_voice(voice_key: str) -> str:
     _VOICE_PREF_FILE.parent.mkdir(parents=True, exist_ok=True)
     _VOICE_PREF_FILE.write_text(key, encoding="utf-8")
     return key
-
-
-def get_stt_mode() -> str:
-    """'auto' uses Groq whisper-large-v3-turbo when online + local fallback; 'local' forces offline."""
-    try:
-        val = _STT_MODE_FILE.read_text(encoding="utf-8").strip().lower()
-        if val in {"auto", "local"}:
-            return val
-    except OSError:
-        pass
-    return "auto"
-
-
-def set_stt_mode(mode: str) -> str:
-    val = (mode or "").strip().lower()
-    if val not in {"auto", "local"}:
-        raise ValueError(f"Unknown STT mode: {mode}")
-    _STT_MODE_FILE.parent.mkdir(parents=True, exist_ok=True)
-    _STT_MODE_FILE.write_text(val, encoding="utf-8")
-    return val
 
 
 def list_input_devices() -> list[tuple[int, str]]:
@@ -172,6 +141,7 @@ def recognizer(rate):
     SetLogLevel(-1)
     model = Model(str(MODEL))
     grammar = [
+        "gwen",
         "hey gwen",
         "hi gwen",
         "okay gwen",
@@ -179,6 +149,8 @@ def recognizer(rate):
         "hey quinn",
         "hey gwyn",
         "hey when",
+        "hold on",
+        "stop talking",
         "open settings notepad note pad calculator spotify chrome file explorer",
         "open wallpaper themes you tube visual studio code paint",
         "change my wallpaper",
@@ -223,44 +195,7 @@ class Wake:
 
 
 # ---------------------------------------------------------------------------
-# Audio Conditioning & Hybrid Whisper STT
-# ---------------------------------------------------------------------------
-
-def _whisper_model_ready(folder):
-    try:
-        return (
-            all((folder / name).is_file() for name in _WHISPER_REQUIRED_FILES)
-            and (folder / "model.bin").stat().st_size > 0
-        )
-    except OSError:
-        return False
-
-
-@lru_cache(maxsize=1)
-def whisper():
-    from faster_whisper import WhisperModel
-
-    threads = min(6, max(3, (os.cpu_count() or 4) // 2))
-    enhanced = ROOT / ".runtime/whisper-base.en"
-    if _whisper_model_ready(enhanced):
-        try:
-            return WhisperModel(
-                str(enhanced),
-                device="cpu",
-                compute_type="int8",
-                cpu_threads=threads,
-                local_files_only=True,
-            )
-        except Exception:
-            logging.exception("Could not load Whisper base.en")
-    return WhisperModel(
-        str(ROOT / ".runtime/whisper"),
-        device="cpu",
-        compute_type="int8",
-        cpu_threads=threads,
-        local_files_only=True,
-    )
-
+# Audio conditioning
 
 def _prepare_audio(data: bytes, rate: int):
     """Convert raw int16 mono PCM -> conditioned 16kHz float32 audio (DC removal + safe gain)."""
@@ -280,22 +215,14 @@ def _prepare_audio(data: bytes, rate: int):
         gain = min(14.0, 0.82 / peak)
         x = np.clip(x * gain, -1.0, 1.0)
     if rate != 16000:
-        idx = np.arange(0, len(x), rate / 16000.0)
-        x = np.interp(idx, np.arange(len(x)), x).astype(np.float32)
+        # Filter before downsampling so high-frequency noise cannot fold into speech.
+        import av
+        frame = av.AudioFrame.from_ndarray(x.reshape(1, -1), format="flt", layout="mono")
+        frame.sample_rate = rate
+        converter = av.AudioResampler(format="flt", layout="mono", rate=16000)
+        frames = converter.resample(frame) + converter.resample(None)
+        x = np.concatenate([part.to_ndarray().ravel() for part in frames])
     return x
-
-
-def _pcm_float_to_wav_bytes(x) -> bytes:
-    import numpy as np
-
-    pcm16 = np.clip(x * 32767.0, -32768, 32767).astype("<i2")
-    buf = io.BytesIO()
-    with wave.open(buf, "wb") as wf:
-        wf.setnchannels(1)
-        wf.setsampwidth(2)
-        wf.setframerate(16000)
-        wf.writeframes(pcm16.tobytes())
-    return buf.getvalue()
 
 
 def _clean_transcript(line: str, has_wake: bool) -> str:
@@ -303,8 +230,16 @@ def _clean_transcript(line: str, has_wake: bool) -> str:
     if not text:
         return ""
     if has_wake:
+        # The headset can render a confirmed "Gwen" as "When," or "Go and".
+        # Restrict these ambiguous forms to a following command or question.
+        text = re.sub(
+            r"^(?:when[,!.?]\s+|go and[, ]+)(?=(?:what|who|where|why|how|open|launch|"
+            r"start|set|play|pause|close|search|show|turn|check|minimize|switch)\b)",
+            "", text, flags=re.I,
+        )
+        # Only strip aliases after a greeting. "When is ..." and "Greg" can be real content.
         text = _WAKE_PREFIX_RE.sub("", text).strip()
-    # Safe proper-noun & phonetic cleanup for frequent Whisper mishearings
+    # Normalize common app names in commands only.
     replacements = (
         (r"\b(?:spatifia|spotifiy|spotty\s*fi|patifi)\b", "Spotify"),
         (r"\bopens\s+Spotify\b", "open Spotify"),
@@ -323,85 +258,31 @@ def _clean_transcript(line: str, has_wake: bool) -> str:
     return text.strip(" ,.-")
 
 
-def _transcribe_groq(x) -> str | None:
-    """Fast cloud transcription via Groq whisper-large-v3-turbo (separate Whisper quota, ~0.3s)."""
-    if get_stt_mode() == "local":
-        return None
-    if os.getenv("GWEN_PROVIDER", "local") == "local" or os.getenv("GWEN_TESTING") == "1":
-        return None
+class UnaddressedSpeech(Exception):
+    """Local detector fired, but the independent transcript did not address GWEN."""
+
+
+def transcribe(data, rate, has_wake, *, dictate=False, session=None, cancelled=None):
+    live = session or Session(cancelled or threading.Event(), dictate=dictate)
     try:
-        import ai_settings
+        response = live.finish(data, rate)
+        if dictate:
+            return response
+        source = response.heard if isinstance(response, Reply) else response
+        if has_wake and not re.match(
+            r"^(?:(?:hey|hi|okay|ok|yo)[, .!?-]+)?(?:gwen|gwenn|guen|gwyn|gwin)\b",
+            source.strip(), re.I,
+        ):
+            # No reply, action or follow-up for unrelated speech or an empty transcript.
+            raise UnaddressedSpeech
+        if isinstance(response, Reply):
+            user = _clean_transcript(response.heard, has_wake)
+            return Reply(user, response.text, response.pcm) if user else ""
+        return _clean_transcript(response, has_wake)
+    finally:
+        if session is None:
+            live.close()
 
-        api_key = ai_settings.read("groq")
-    except Exception:
-        return None
-    if not api_key:
-        return None
-
-    wav_bytes = _pcm_float_to_wav_bytes(x)
-    try:
-        resp = requests.post(
-            "https://api.groq.com/openai/v1/audio/transcriptions",
-            headers={"Authorization": f"Bearer {api_key}"},
-            files={"file": ("speech.wav", wav_bytes, "audio/wav")},
-            data={
-                "model": "whisper-large-v3-turbo",
-                "language": "en",
-                "temperature": "0",
-                "prompt": _GROQ_NOUN_PROMPT,
-                "response_format": "verbose_json",
-            },
-            timeout=(4, 10),
-        )
-        if resp.status_code != 200:
-            logging.debug("Groq Whisper HTTP %s; falling back to local Whisper.", resp.status_code)
-            return None
-        payload = resp.json()
-        segs = payload.get("segments") or []
-        if segs and all(float(s.get("no_speech_prob", 0.0)) > 0.82 for s in segs):
-            return ""
-        text = str(payload.get("text") or "").strip()
-        # Guard against rare prompt-echo hallucination on silent audio
-        if text and text.lower() in _GROQ_NOUN_PROMPT.lower():
-            return ""
-        return text
-    except Exception as exc:
-        logging.debug("Groq Whisper unavailable (%s); using local Whisper.", type(exc).__name__)
-        return None
-
-
-def transcribe(data, rate, has_wake, *, prefer_cloud: bool | None = None):
-    x = _prepare_audio(data, rate)
-    if x is None:
-        return ""
-
-    # 1. Fast high-accuracy Groq whisper-large-v3-turbo when online (separate Whisper quota)
-    if prefer_cloud is not False:
-        cloud_text = _transcribe_groq(x)
-        if cloud_text is not None:
-            return _clean_transcript(cloud_text, has_wake)
-
-    # 2. Local offline faster-whisper with Silero VAD filtering
-    parts, _ = whisper().transcribe(
-        x,
-        language="en",
-        beam_size=2,
-        temperature=0,
-        condition_on_previous_text=False,
-        without_timestamps=True,
-        vad_filter=True,
-        vad_parameters={"min_silence_duration_ms": 400, "speech_pad_ms": 240, "threshold": 0.40},
-    )
-    segments = list(parts)
-    if not segments or any(s.avg_logprob < -1.05 or s.no_speech_prob > 0.78 for s in segments):
-        return ""
-    line = " ".join(s.text.strip() for s in segments).strip()
-    return _clean_transcript(line, has_wake)
-
-
-# ---------------------------------------------------------------------------
-# Instant Wake + Unclipped Adaptive-VAD Speech Capture Loop
-# ---------------------------------------------------------------------------
 
 def _frame_rms(chunk: bytes) -> float:
     import numpy as np
@@ -427,49 +308,217 @@ def _boost_for_vosk(chunk: bytes, gain: float) -> bytes:
     return boosted.tobytes()
 
 
+class _LiveSileroVAD:
+    """Stateful streaming neural Silero VAD via a standalone ONNX model (zero PyTorch).
+
+    Distinguishes real human speech from keyboard clicks, fan noise, and quiet syllable dips.
+    Gracefully falls back to adaptive RMS energy if ONNX Silero VAD cannot be loaded.
+    """
+
+    def __init__(self) -> None:
+        self._session = None
+        self.kind = "energy"
+        try:
+            import onnxruntime as ort
+            opts = ort.SessionOptions()
+            opts.inter_op_num_threads = opts.intra_op_num_threads = 1
+            self._session = ort.InferenceSession(str(ROOT / ".runtime/silero_vad_v6.onnx"),
+                                                 opts, providers=["CPUExecutionProvider"])
+            self.kind = "silero"
+        except Exception as exc:
+            logging.debug("Live Silero VAD unavailable (%s); using adaptive RMS.", type(exc).__name__)
+        self.reset()
+
+    def reset(self) -> None:
+        import numpy as np
+
+        self._h = np.zeros((1, 1, 128), dtype=np.float32)
+        self._c = np.zeros((1, 1, 128), dtype=np.float32)
+        self._ctx = np.zeros((1, 64), dtype=np.float32)
+        self._buf = np.empty(0, dtype=np.float32)
+
+    def prob(self, chunk: bytes, rate: int, *, rms: float = 0.0, noise_rms: float = 0.001) -> float:
+        """Return max speech probability in [0.0, 1.0] for one raw int16 PCM chunk."""
+        if not chunk:
+            return 0.0
+        if self._session is None:
+            return 1.0 if rms >= max(0.0022, noise_rms * 2.1) else 0.0
+        import numpy as np
+
+        x = np.frombuffer(chunk, dtype="<i2").astype(np.float32) / 32768.0
+        if x.size == 0:
+            return 0.0
+        x = x - float(np.mean(x))
+        if rate != 16000:
+            idx = np.arange(0, len(x), rate / 16000.0)
+            x = np.interp(idx, np.arange(len(x)), x).astype(np.float32)
+        self._buf = np.concatenate([self._buf, x])
+        best = 0.0
+        while len(self._buf) >= 512:
+            win = self._buf[:512]
+            self._buf = self._buf[512:]
+            inp = np.concatenate([self._ctx[0], win]).reshape(1, 576)
+            self._ctx = win[-64:].reshape(1, 64)
+            out, self._h, self._c = self._session.run(
+                None, {"input": inp, "h": self._h, "c": self._c}
+            )
+            p = float(out.ravel()[0])
+            if p > best:
+                best = p
+        return best
+
+
+def _trim_trailing_silence(frames: list[bytes], silence_frames: int, *, pad_frames: int = 2) -> bytes:
+    """Keep a short pause at the end of a captured phrase."""
+    if not frames:
+        return b""
+    drop = max(0, int(silence_frames) - max(0, int(pad_frames)))
+    keep = len(frames) - drop
+    return b"".join(frames[:keep] if keep > 0 else frames)
+
+
 def _partial_has_wake(partial_text: str) -> bool:
     cleaned = clean(partial_text)
     if not cleaned:
         return False
-    return any(cleaned == p or cleaned.startswith(p + " ") or (" " + p) in cleaned for p in _VOSK_WAKE_PHRASES)
+    return _strip_vosk_wake(cleaned)[0]
 
 
-def listen(stop, busy, status, heard):
+def _input_settings(sd):
+    dev_idx = _resolve_input_device_index()
+    # Always prefer the mic's native default_samplerate (44100/48000Hz):
+    # Bluetooth headsets (like realme Buds T310) often deliver near-zero silence
+    # when forced to 16000Hz through Windows MME, while native rate delivers full audio.
+    dev_info = sd.query_devices(dev_idx if dev_idx is not None else sd.default.device[0], kind="input")
+    native_rate = int(dev_info.get("default_samplerate") or 16000)
+    rate = native_rate
+    try:
+        sd.check_input_settings(device=dev_idx, samplerate=rate, channels=1, dtype="int16")
+    except sd.PortAudioError:
+        rate = 16000
+        sd.check_input_settings(device=dev_idx, samplerate=rate, channels=1, dtype="int16")
+
+    return dev_idx, rate
+
+
+class Dictation:
+    """One user-delimited recording. Never routes a command or saves microphone audio."""
+    def __init__(self):
+        self.done = threading.Event()
+        self.cancelled = threading.Event()
+
+    def cancel(self):
+        self.cancelled.set()
+        self.done.set()
+
+    def record(self, status, limit=120):
+        import sounddevice as sd
+
+        device, rate = _input_settings(sd)
+        block = rate // 20
+        frames = []
+        with sd.RawInputStream(device=device, samplerate=rate, channels=1,
+                               dtype="int16", blocksize=block) as stream:
+            status("Recording")
+            while not self.done.is_set() and len(frames) < 20 * limit:
+                data, overflow = stream.read(block)
+                if overflow:
+                    raise RuntimeError("Audio dropped. Please dictate again.")
+                frames.append(bytes(data))
+                if len(frames) % 20 == 0:
+                    status(f"Recording {len(frames)//20}s / {limit}s")
+        if self.cancelled.is_set():
+            return ""
+        status("Transcribing")
+        if self.cancelled.is_set():
+            return ""
+        text = transcribe(b"".join(frames), rate, False, dictate=True, cancelled=self.cancelled)
+        return "" if self.cancelled.is_set() else text
+
+
+class FollowUp:
+    """One opportunity to speak after a hands-free reply, tied to the initiating turn."""
+    def __init__(self):
+        self._lock = threading.Lock()
+        self.token = object()
+        self.until = 0.0
+
+    def cancel(self, expected=None):
+        with self._lock:
+            if expected is not None and self.token is not expected:
+                return False
+            self.token = object()
+            self.until = 0.0
+            return True
+
+    def arm(self, token):
+        with self._lock:
+            if token is self.token:
+                self.until = time.monotonic() + 8.0
+
+    def pending(self, now):
+        with self._lock:
+            return self.token if now < self.until else None
+
+
+def _follow_up_text(text):
+    # Repeating the wake word is optional. Never treat a dismissal as a desktop task.
+    text = re.sub(r"^(?:gwen|(?:hey|hi|okay|ok)[, .!?-]+(?:gwen|greg|graham|glenn|quinn))\b[,.!? ]*",
+                  "", text or "", flags=re.I).strip()
+    if re.fullmatch(r"(?:stop listening|go to sleep gwen|thanks|thank you|that's all|that is all|"
+                    r"ok(?:ay+)?|never mind|nevermind|bye|goodbye)(?:[, ]+gwen)?[.!?]*", text, re.I):
+        return ""
+    return text
+
+
+def _interrupt_requested(rec, data, reply):
+    """Local-only playback control. Never route overlapping speech as a command."""
+    if rec.AcceptWaveform(data):
+        words = json.loads(rec.Result()).get("text", "")
+    else:
+        words = json.loads(rec.PartialResult()).get("partial", "")
+    if not words:
+        return False
+    heard = " " + clean(words) + " "
+    spoken = " " + re.sub(r"[^a-z]+", " ", reply.lower()).strip() + " "
+    for phrase in _INTERRUPTS:
+        if f" {phrase} " not in heard:
+            continue
+        if phrase == "gwen" and not heard.startswith(" gwen "):
+            continue
+        if phrase.startswith("hey ") and any(f" {p} " in spoken for p in _VOSK_WAKE_PHRASES):
+            continue
+        if f" {phrase} " not in spoken:
+            return True
+    return False
+
+
+def listen(stop, busy, status, heard, follow_up=None):
     for attempt in range(3):
         if stop.is_set():
             return
+        session = Session(stop)
         try:
             import sounddevice as sd
 
-            dev_idx = _resolve_input_device_index()
-            # Always prefer the mic's native default_samplerate (44100/48000Hz):
-            # Bluetooth headsets (like realme Buds T310) often deliver near-zero silence
-            # when forced to 16000Hz through Windows MME, while native rate delivers full audio.
-            dev_info = sd.query_devices(dev_idx if dev_idx is not None else sd.default.device[0], kind="input")
-            native_rate = int(dev_info.get("default_samplerate") or 16000)
-            rate = native_rate
-            try:
-                sd.check_input_settings(device=dev_idx, samplerate=rate, channels=1, dtype="int16")
-            except sd.PortAudioError:
-                rate = 16000
-                sd.check_input_settings(device=dev_idx, samplerate=rate, channels=1, dtype="int16")
-
+            dev_idx, rate = _input_settings(sd)
             block = max(160, rate // 10)  # 100ms frames
             rec = recognizer(rate)
+            import personal_wake
+            personal = personal_wake.load()
+            vad = _LiveSileroVAD()
             wake = Wake()
-            buf: queue.Queue[bytes | None] = queue.Queue(50)
+            buf = queue.Queue(50)
             pre_roll: deque[bytes] = deque(maxlen=14)  # 1.4s pre-roll so first syllable is NEVER clipped
 
-            # Pre-warm local Whisper only if offline/local mode; otherwise load lazily on demand
-            loading: threading.Thread | None = None
-            if get_stt_mode() == "local" or os.getenv("GWEN_PROVIDER", "local") == "local":
-                loading = threading.Thread(target=whisper, daemon=True)
-                loading.start()
+            # Keep only this Vosk utterance for delayed final detections.
+            utterance = deque(maxlen=300)
 
             def feed(data, frames, timing, flags):
                 if not buf.full():
-                    buf.put(None if busy.is_set() else bytes(data))
+                    buf.put((busy.is_set(), bytes(data)))
 
+            playback = interrupted = False
             noise_rms = 0.0005
             ema_gain = 1.0
             capturing = False
@@ -478,13 +527,24 @@ def listen(stop, busy, status, heard):
             cap_started = 0.0
             cap_heard_speech = False
             cap_last_voice = 0.0
+            cap_voiced = 0
+            cap_silence_frames = 0
+            conversation = None
+            voice_frames = 0
+            awaiting_playback = 0.0
 
             def _reset_capture():
                 nonlocal capturing, cap_has_wake, cap_frames, cap_heard_speech
+                nonlocal cap_voiced, cap_silence_frames
                 capturing = False
                 cap_has_wake = False
                 cap_frames = []
                 cap_heard_speech = False
+                cap_voiced = 0
+                cap_silence_frames = 0
+                if session.turn:
+                    session.close()
+                vad.reset()
 
             with sd.RawInputStream(
                 device=dev_idx,
@@ -494,133 +554,269 @@ def listen(stop, busy, status, heard):
                 blocksize=block,
                 callback=feed,
             ):
-                status("Listening for Hey Gwen")
+                status("Listening for Gwen")
                 while not stop.is_set():
                     try:
-                        data = buf.get(timeout=2.0)
+                        during_reply, data = buf.get(timeout=0.2)
                     except queue.Empty:
                         continue
-                    if data is None or busy.is_set():
-                        rec.Reset()
-                        pre_roll.clear()
-                        wake.until = 0
-                        _reset_capture()
+                    if during_reply or busy.is_set():
+                        awaiting_playback = 0.0
+                        if not playback:
+                            playback = True
+                            interrupted = False
+                            conversation = None
+                            rec.Reset()
+                            utterance.clear()
+                            pre_roll.clear()
+                            wake.until = 0
+                            _reset_capture()
+                        if (during_reply and busy.is_set() and not _SPEAK_STOP.is_set()
+                                and _interrupt_requested(rec, _boost_for_vosk(data, ema_gain), _SPOKEN_REPLY)):
+                            interrupted = True
+                            stop_speaking()
                         continue
+                    if playback:
+                        playback = False
+                        rec.Reset()
+                        if interrupted:
+                            if follow_up is not None:
+                                follow_up.cancel()
+                            wake.until = time.monotonic() + 7.0
+                            status("Listening...")
+                            heard("")
 
                     now = time.monotonic()
+                    if wake.until and now >= wake.until and not capturing:
+                        wake.until = 0
+                        status("Listening for Gwen")
+                    if follow_up is not None:
+                        pending = follow_up.pending(now)
+                        if conversation is not None and (
+                            conversation is not follow_up.token or (not capturing and pending is None)
+                        ):
+                            conversation = None
+                            _reset_capture()
+                            pre_roll.clear()
+                            rec.Reset()
+                            status("Listening for Gwen")
+                        if conversation is None and pending is not None:
+                            conversation = pending
+                            voice_frames = 0
+                            wake.until = 0
+                            _reset_capture()
+                            pre_roll.clear()
+                            utterance.clear()
+                            rec.Reset()
+                            status("Listening for follow-up")
                     rms = _frame_rms(data)
                     # Smooth EMA gain (zero frame-to-frame steps that would distort Vosk MFCCs!)
                     target_gain = min(3.0, max(1.0, 0.025 / max(rms, 0.008))) if rms > max(0.0012, noise_rms * 1.5) else ema_gain
                     ema_gain = 0.88 * ema_gain + 0.12 * target_gain
                     vosk_data = _boost_for_vosk(data, ema_gain)
 
-                    # --- Active Unclipped Utterance Recording Mode ---
+                    # Stream only an activated utterance. Passive frames stay local.
                     if capturing:
+                        if not session.turn:
+                            session.feed(b"".join(cap_frames), rate)
+                        session.feed(data, rate)
                         cap_frames.append(data)
-                        speech_thresh = max(0.0022, noise_rms * 2.1)
-                        if rms >= speech_thresh:
+                        speech_prob = vad.prob(vosk_data, rate, rms=rms, noise_rms=noise_rms)
+                        strong_energy = rms >= max(0.018, noise_rms * 5.0)
+                        is_voiced = (
+                            (speech_prob >= 0.34 or strong_energy)
+                            if vad.kind == "silero"
+                            else (rms >= max(0.0022, noise_rms * 2.1))
+                        )
+                        if is_voiced:
                             cap_heard_speech = True
                             cap_last_voice = now
+                            cap_voiced += 1
+                            cap_silence_frames = 0
+                        else:
+                            cap_silence_frames += 1
 
                         elapsed = now - cap_started
                         silence_for = (now - cap_last_voice) if cap_heard_speech else elapsed
-                        # Snappy 0.50s post-speech silence cutoff (350ms faster than before!)
+                        # Short-utterance grace: brief phrases (<1.2s voiced) get 1.05s pause tolerance;
+                        # complete commands (>1.2s voiced) finish crisply at 0.80s of neural silence.
+                        silence_limit = 1.05 if cap_voiced < 12 else 0.80
+
                         done_speaking = (
-                            (cap_heard_speech and silence_for >= 0.50 and elapsed >= 0.50)
+                            # A floating point boundary (e.g. 3.0 - 2.2) must not cost another 100 ms frame.
+                            (cap_heard_speech and silence_for + 1e-6 >= silence_limit and elapsed >= 0.50)
                             or (not cap_heard_speech and elapsed >= 3.5)
-                            or elapsed >= 12.0
+                            or elapsed >= 30.0
                         )
                         if not done_speaking:
                             continue
 
-                        audio = b"".join(cap_frames)
+                        audio = _trim_trailing_silence(cap_frames, cap_silence_frames, pad_frames=2)
                         had_wake = cap_has_wake
-                        _reset_capture()
+                        capturing = False
+                        cap_has_wake = False
+                        cap_frames = []
+                        cap_heard_speech = False
+                        cap_voiced = 0
+                        cap_silence_frames = 0
+                        vad.reset()
                         rec.Reset()
+                        utterance.clear()
                         pre_roll.clear()
 
                         status("Transcribing...")
                         phrase = None
+                        if conversation is not None and (
+                            stop.is_set() or conversation is not follow_up.token
+                        ):
+                            session.close()
+                            continue
                         try:
-                            if loading is not None and loading.is_alive():
-                                loading.join(timeout=15)
-                            out = transcribe(audio, rate, had_wake)
-                            phrase = out or None
+                            phrase = transcribe(audio, rate, had_wake, session=session) or None
+                            if isinstance(phrase, Reply):
+                                awaiting_playback = time.monotonic() + 1
+                        except UnaddressedSpeech:
+                            session.close()
+                            wake.until = 0
+                            status("Listening for Gwen")
+                            continue
                         except Exception:
-                            logging.exception("Voice transcription")
-                        status("Listening for Hey Gwen")
+                            session.close()
+                            if conversation is not None:
+                                follow_up.cancel(conversation)
+                                conversation = None
+                            status("Gemini Live failed - check key or connection")
+                            continue
+                        status("Listening for Gwen")
 
+                        if conversation is not None:
+                            current = follow_up.cancel(conversation)
+                            conversation = None
+                            if current:
+                                if isinstance(phrase, Reply):
+                                    if not _follow_up_text(phrase.heard):
+                                        session.close()
+                                        continue
+                                else:
+                                    phrase = _follow_up_text(phrase)
+                                if phrase and not stop.is_set() and not busy.is_set():
+                                    heard(phrase)
+                            continue
                         if not stop.is_set() and not busy.is_set():
                             if phrase is None:
-                                # User probably said just "Hey Gwen" with a pause -> keep 7s follow-up window!
+                                # User probably said just "Gwen" with a pause -> keep 7s follow-up window!
                                 wake.until = time.monotonic() + 7.0
-                                heard(None)
+                                heard("" if had_wake else None)
                             else:
                                 wake.until = 0.0
                                 heard(phrase)
                         continue
 
+                    # Retain conversational context only during the explicit follow-up window.
+                    if conversation is None and session.ws is not None and now >= awaiting_playback:
+                        session.close()
                     # --- Passive Offline Wake-Word Listening ---
                     pre_roll.append(data)
+                    if conversation is not None:
+                        # Neural Silero VAD rejects keyboard clicks & coughs during the 8s follow-up window;
+                        # sustained strong energy (2+ frames) acts as a safety net for muffled Bluetooth HFP mics.
+                        p_fu = vad.prob(vosk_data, rate, rms=rms, noise_rms=noise_rms)
+                        voiced_now = (
+                            (p_fu >= 0.42 or rms >= max(0.018, noise_rms * 5.0))
+                            if vad.kind == "silero"
+                            else (rms >= max(0.0024, noise_rms * 2.2))
+                        )
+                        voice_frames = voice_frames + 1 if voiced_now else 0
+                        if voice_frames >= 2:
+                            capturing = True
+                            cap_has_wake = False
+                            cap_frames = list(pre_roll)
+                            cap_started = cap_last_voice = now
+                            cap_heard_speech = True
+                            cap_voiced = 2
+                            cap_silence_frames = 0
+                            status("Listening...")
+                        continue
                     if rms < max(0.012, noise_rms * 2.0):
                         noise_rms = 0.92 * noise_rms + 0.08 * rms
 
-                    # If inside the 7-second follow-up window after "Hey Gwen", start capture on first voice!
+                    # If inside the 7-second follow-up window after "Gwen", start capture on neural speech!
                     if now < wake.until:
-                        if rms >= max(0.0024, noise_rms * 2.2):
+                        p_wk = vad.prob(vosk_data, rate, rms=rms, noise_rms=noise_rms)
+                        if (
+                            (p_wk >= 0.42 or rms >= max(0.018, noise_rms * 5.0))
+                            if vad.kind == "silero"
+                            else (rms >= max(0.0024, noise_rms * 2.2))
+                        ):
                             capturing = True
                             cap_has_wake = False
                             cap_frames = list(pre_roll)
                             cap_started = now
                             cap_heard_speech = True
                             cap_last_voice = now
+                            cap_voiced = 1
+                            cap_silence_frames = 0
                             status("Listening...")
                         continue
 
                     # Instant wake detection via Vosk streaming partial OR final result (on soft-AGC audio!)
+                    if utterance or rms >= max(0.0012, noise_rms * 1.5):
+                        if not utterance:
+                            utterance.extend(pre_roll)
+                        else:
+                            utterance.append(data)
                     final_hit = rec.AcceptWaveform(vosk_data)
                     if final_hit:
-                        raw = json.loads(rec.Result()).get("text", "")
+                        result = json.loads(rec.Result())
+                        raw = result.get("text", "")
+                        words = result.get("result") or []
+                        # Exclude unrelated background audio before the detected wake phrase.
+                        duration = words[-1]["end"] - words[0]["start"] if words else 0
+                        keep = int(duration * 10) + 14
+                        final_audio = list(utterance or pre_roll)[-keep:]
+                        utterance.clear()
+                        pre_roll.clear()
                         if raw:
                             res = wake.parse(raw, now)
                             if res is not None:
-                                if res == "":
-                                    # Just "Hey Gwen" -> chime & open 7s capture window immediately
-                                    rec.Reset()
-                                    pre_roll.clear()
-                                    if not stop.is_set() and not busy.is_set():
-                                        heard(None)
-                                else:
-                                    # Complete one-shot utterance captured cleanly in pre_roll + current audio
-                                    audio = b"".join(pre_roll)
-                                    rec.Reset()
-                                    pre_roll.clear()
-                                    status("Transcribing...")
-                                    phrase = None
-                                    try:
-                                        if loading is not None and loading.is_alive():
-                                            loading.join(timeout=15)
-                                        phrase = transcribe(audio, rate, True) or None
-                                    except Exception:
-                                        logging.exception("Voice transcription")
-                                    status("Listening for Hey Gwen")
-                                    if not stop.is_set() and not busy.is_set():
-                                        if phrase is None:
-                                            wake.until = time.monotonic() + 7.0
-                                            heard(None)
-                                        else:
-                                            heard(phrase)
+                                # Verify even a standalone wake word before opening the next turn.
+                                rec.Reset()
+                                wake.until = 0
+                                status("Transcribing...")
+                                try:
+                                    phrase = transcribe(b"".join(final_audio), rate, True, session=session)
+                                except UnaddressedSpeech:
+                                    session.close()
+                                    status("Listening for Gwen")
+                                    continue
+                                except Exception:
+                                    session.close()
+                                    status("Gemini Live failed - check key or connection")
+                                    continue
+                                status("Listening for Gwen")
+                                if not stop.is_set() and not busy.is_set():
+                                    if isinstance(phrase, Reply):
+                                        awaiting_playback = time.monotonic() + 1
+                                    if not phrase:
+                                        wake.until = time.monotonic() + 7.0
+                                    heard(phrase)
                     else:
                         partial = json.loads(rec.PartialResult()).get("partial", "")
-                        if _partial_has_wake(partial):
-                            # Triggered immediately mid-sentence! Switch to unclipped VAD capture
-                            # keeping the full pre_roll (including "Hey Gwen ...") so ZERO words are lost.
+                        if _partial_has_wake(partial) or (
+                            personal is not None and len(pre_roll) >= 4
+                            and rms >= max(.0015, noise_rms * 1.6)
+                            and personal.heard(pre_roll, rate)
+                        ):
+                            # Keep the beginning of the wake phrase for command cleanup.
                             capturing = True
                             cap_has_wake = True
                             cap_frames = list(pre_roll)
                             cap_started = now
                             cap_heard_speech = True
                             cap_last_voice = now
+                            cap_voiced = 1
+                            cap_silence_frames = 0
+                            vad.reset()
                             rec.Reset()
                             status("Listening...")
             return
@@ -629,6 +825,8 @@ def listen(stop, busy, status, heard):
             if attempt < 2:
                 status("Reconnecting microphone...")
                 stop.wait(1)
+        finally:
+            session.close()
     status("Mic unavailable - Click to retry")
 
 
@@ -675,17 +873,32 @@ def _tts_cache_put(voice_id: str, text: str, pcm, sr: int) -> None:
         _TTS_CACHE[key] = (pcm, sr)
 
 
+def _fade_out_tail(chunk, sr: int):
+    """Apply a smooth 50ms linear fade-out ramp so interrupting TTS never pops or clicks."""
+    import numpy as np
+
+    if chunk is None or len(chunk) == 0:
+        return None
+    fade_n = min(len(chunk), max(64, int(sr * 0.05)))
+    ramp = np.linspace(1.0, 0.0, fade_n, dtype=np.float32)
+    return (np.asarray(chunk[:fade_n], dtype=np.float32) * ramp).reshape(-1, 1)
+
+
 def _play_pcm_interruptible(pcm, sr: int) -> None:
     import sounddevice as sd
 
     if pcm is None or len(pcm) == 0 or _SPEAK_STOP.is_set():
         return
-    step = max(256, sr // 10)  # 100ms interruptible slices
+    step = max(256, sr // 20)  # 50ms interruptible slices for snappy fade-out barge-in
     with sd.OutputStream(samplerate=sr, channels=1, dtype="float32") as out:
         for pos in range(0, len(pcm), step):
+            chunk = pcm[pos : pos + step]
             if _SPEAK_STOP.is_set():
+                tail = _fade_out_tail(chunk, sr)
+                if tail is not None:
+                    out.write(tail)
                 break
-            out.write(pcm[pos : pos + step].reshape(-1, 1))
+            out.write(chunk.reshape(-1, 1))
 
 
 def _frame_to_float32_mono(arr):
@@ -718,26 +931,45 @@ async def _edge_stream_play(text: str, voice_id: str) -> bool:
     all_pcm = []
     played_any = False
 
+    faded_out = False
+
     def _emit_frames(packets):
-        nonlocal out_stream, sr, played_any
+        nonlocal out_stream, sr, played_any, faded_out
         for pkt in packets:
             for frame in codec.decode(pkt):
-                if _SPEAK_STOP.is_set():
-                    return
                 sr = int(frame.sample_rate or sr)
                 arr = _frame_to_float32_mono(frame.to_ndarray())
                 if len(arr) == 0:
                     continue
+                if _SPEAK_STOP.is_set():
+                    if out_stream is not None and not faded_out:
+                        tail = _fade_out_tail(arr, sr)
+                        if tail is not None:
+                            out_stream.write(tail)
+                        faded_out = True
+                    return
                 if out_stream is None:
                     out_stream = sd.OutputStream(samplerate=sr, channels=1, dtype="float32")
                     out_stream.start()
-                out_stream.write(arr.reshape(-1, 1))
+                step = max(256, sr // 20)  # 50ms sub-chunks for smooth <=50ms fade-out on interrupt
+                for pos in range(0, len(arr), step):
+                    sub = arr[pos : pos + step]
+                    if _SPEAK_STOP.is_set():
+                        if not faded_out:
+                            tail = _fade_out_tail(sub, sr)
+                            if tail is not None:
+                                out_stream.write(tail)
+                            faded_out = True
+                        return
+                    out_stream.write(sub.reshape(-1, 1))
                 played_any = True
                 if len(text) <= 160:
                     all_pcm.append(arr)
 
     try:
-        comm = edge_tts.Communicate(text, voice=voice_id, rate="+8%")
+        # Bound stalled network reads without timing out healthy audio playback.
+        comm = edge_tts.Communicate(text, voice=voice_id, rate="+8%",
+                                    connect_timeout=8, receive_timeout=14)
         async for chunk in comm.stream():
             if _SPEAK_STOP.is_set():
                 return True
@@ -748,7 +980,10 @@ async def _edge_stream_play(text: str, voice_id: str) -> bool:
     finally:
         if out_stream is not None:
             try:
-                out_stream.stop()
+                if _SPEAK_STOP.is_set() and not faded_out:
+                    out_stream.abort()
+                else:
+                    out_stream.stop()
                 out_stream.close()
             except Exception:
                 pass
@@ -756,6 +991,21 @@ async def _edge_stream_play(text: str, voice_id: str) -> bool:
     if played_any and all_pcm and not _SPEAK_STOP.is_set():
         _tts_cache_put(voice_id, text, np.concatenate(all_pcm), sr)
     return played_any or _SPEAK_STOP.is_set()
+
+
+async def _interruptible_edge(text, voice_id):
+    # A network stream may be waiting for its next chunk when the user interrupts.
+    task = asyncio.create_task(_edge_stream_play(text, voice_id))
+    try:
+        while not task.done():
+            if _SPEAK_STOP.is_set():
+                return True
+            await asyncio.wait([task], timeout=0.05)
+        return task.result()
+    finally:
+        if not task.done():
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
 
 
 def _speak_edge_neural(text: str, voice_id: str) -> bool:
@@ -767,7 +1017,7 @@ def _speak_edge_neural(text: str, voice_id: str) -> bool:
         return True
     loop = asyncio.new_event_loop()
     try:
-        return loop.run_until_complete(asyncio.wait_for(_edge_stream_play(text, voice_id), timeout=14.0))
+        return loop.run_until_complete(_interruptible_edge(text, voice_id))
     finally:
         loop.close()
 
@@ -781,7 +1031,7 @@ def _speak_sapi_fallback(text: str) -> None:
     $s.Speak($env:GWEN_RESPONSE)
     $s.Dispose()
     """
-    subprocess.run(
+    with subprocess.Popen(
         [
             os.path.join(os.environ["SystemRoot"], "System32", "WindowsPowerShell", "v1.0", "powershell.exe"),
             "-NoProfile",
@@ -791,31 +1041,49 @@ def _speak_sapi_fallback(text: str) -> None:
         ],
         env=dict(os.environ, GWEN_RESPONSE=text),
         creationflags=subprocess.CREATE_NO_WINDOW,
-        check=True,
-        timeout=20,
-    )
+    ) as player:
+        deadline = time.monotonic() + 20
+        while player.poll() is None:
+            if _SPEAK_STOP.wait(0.05):
+                player.terminate()
+                return
+            if time.monotonic() >= deadline:
+                player.terminate()
+                raise TimeoutError("SAPI playback timed out")
+        if player.returncode:
+            raise RuntimeError("SAPI playback failed")
 
 
-def speak(text, busy, status):
+def speak(text, busy, status, *, native_audio=None, muted=None):
+    global _SPOKEN_REPLY
     _SPEAK_STOP.clear()
-    spoken_text = _clean_for_speech(text)
+    if muted is not None and muted.is_set():
+        busy.clear()
+        return False
+    spoken_text = text if native_audio else _clean_for_speech(text)
+    _SPOKEN_REPLY = spoken_text
     if not spoken_text:
         busy.clear()
-        return
+        return False
     try:
+        if native_audio:
+            import numpy as np
+            pcm = np.frombuffer(native_audio, dtype="<i2").astype(np.float32) / 32768
+            _play_pcm_interruptible(pcm, 24000)
+            return not _SPEAK_STOP.is_set()
         voice_key = get_tts_voice()
         _, voice_id = TTS_VOICES.get(voice_key, TTS_VOICES[DEFAULT_TTS_VOICE])
-        spoke_ok = False
-        if voice_id != "sapi":
-            try:
-                spoke_ok = _speak_edge_neural(spoken_text, voice_id)
-            except Exception as exc:
-                logging.debug("Edge Neural TTS unavailable (%s); falling back to Windows voice.", type(exc).__name__)
-        if not spoke_ok and not _SPEAK_STOP.is_set():
+        # A stream failure may follow audible playback. Never repeat it with another voice.
+        if voice_id == "sapi":
             _speak_sapi_fallback(spoken_text)
+        elif not _speak_edge_neural(spoken_text, voice_id):
+            return False
         if not _SPEAK_STOP.is_set():
             time.sleep(0.20)
-    except Exception:
-        status("Speech output unavailable")
+        return not _SPEAK_STOP.is_set()
+    except Exception as exc:
+        logging.warning("Speech output stopped (%s). Text retained.", type(exc).__name__)
+        return False
     finally:
+        _SPOKEN_REPLY = ""
         busy.clear()

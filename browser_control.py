@@ -20,7 +20,7 @@ from approval import RequiredReview
 import re
 import time
 from typing import Callable
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote, urlsplit, parse_qs
 
 from observation import observe
 from tools_gwen import normalize
@@ -80,9 +80,82 @@ def is_sensitive_page(url: str, title: str = "") -> bool:
     return bool(_SENSITIVE_PAGE_RE.search(check))
 
 
+def video_position(text, recent_youtube=False):
+    """An ordinal on the current page is not a new search query."""
+    cmd = re.sub(r"^(?:(?:now|then|and|just|pls|plz) )+", "", normalize(text))
+    cmd = re.sub(r"\b(?:yt|you tube|youtub)\b", "youtube", cmd)
+    match = re.fullmatch(
+        r"(?:(play|open|watch|ply) )?(?:the )?(first|1st|frst|top|second|2nd|third|3rd|fourth|4th|fifth|5th)"
+        r" (youtube )?(video|vid|result|one)(?: (?:on|from|in) (?:the )?(youtube)(?:'s)?"
+        r"(?: (home ?page|home|feed|search results?))?)?", cmd)
+    if not match:
+        return None
+    verb, pos, prefix, noun, site, page = match.groups()
+    if not (prefix or site or (recent_youtube and verb)) or not verb and not page:
+        return None
+    positions = ("first 1st frst top", "second 2nd", "third 3rd", "fourth 4th", "fifth 5th")
+    index = next(i for i, words in enumerate(positions) if pos in words.split())
+    path = "/results" if noun == "result" or (page or "").startswith("search") else "/" if page else ""
+    return index, path
+
+
+def play_visible_video(bridge, index, path, cancel):
+    """Use the current page only. Never click arbitrary page text or an ad link."""
+    import vision
+    import windows_agent
+
+    def matches(tab):
+        url = urlsplit(tab.get("url") or "")
+        return (tab.get("active") is True and url.scheme == "https"
+                and url.netloc in {"www.youtube.com", "youtube.com", "m.youtube.com"}
+                and (url.path or "/") in ({path} if path else {"/", "/results"}))
+
+    tabs = [tab for tab in bridge.call("tabs") or [] if matches(tab)]
+    if len(tabs) != 1:
+        return False, "Bring one YouTube homepage or results tab to the front, then tell me which video to play."
+    binding = bind_tab(tabs[0])
+    check_target(bridge, binding)
+    windows = [w for w in vision.enumerate_windows() if w[2].casefold() == "chrome"
+               and w[1].startswith(binding.title) and not vision.is_private_window(w[1], w[2])]
+    if not binding.title or len(windows) != 1:
+        return False, "I couldn't identify one visible Chrome window for this YouTube page."
+    found = windows_agent.inspect_window(windows[0][0], cancel, youtube_page=binding.url)
+    ids = found.get("ids", []) if found.get("ok") else []
+    if not 0 <= index < len(ids) or not re.fullmatch(r"[\w-]{11}", ids[index], re.ASCII):
+        return False, "I couldn't verify that video on this page. Tell me its title or scroll it into view."
+    check_target(bridge, binding)
+    if cancel.is_set():
+        return False, "Stopped."
+    url = "https://www.youtube.com/watch?v=" + ids[index]
+    watch = bind_tab(bridge.call("open", {"url":url, "newTab":True, "wait":True}))
+    target = urlsplit(watch.url)
+    if (watch.origin != "https://www.youtube.com" or target.path != "/watch"
+            or parse_qs(target.query).get("v") != [ids[index]]):
+        return False, "The video destination changed. I couldn't verify playback."
+    check_target(bridge, watch)
+    state = wait_media_ready(bridge, watch.tab_id, cancel)
+    if not state or cancel.is_set():
+        return False, "The video opened but I couldn't verify the player."
+    check_target(bridge, watch)
+    if state.get("paused") is True:
+        if cancel.is_set():
+            return False, "Stopped."
+        def media(action):
+            check_target(bridge, watch)
+            return bridge.call("run", {"tabId":watch.tab_id,"fn":"media","args":{"action":action}}) or {}
+        media("play")
+        state = observe(lambda: media("status"), lambda s: s.get("ok") and s.get("paused") is False, cancel)
+    check_target(bridge, watch)
+    if state and state.get("ok") and state.get("paused") is False and not cancel.is_set():
+        return True, f"Playing video {index+1} on YouTube."
+    return False, "The video opened but playback didn't start."
+
+
 def route_play_first_video(text: str) -> dict | None:
     """Match 'open Chrome, search for <query> and play the first video' without colliding with existing routes."""
     cmd = normalize(text)
+    if video_position(text):
+        return None
     cmd = re.sub(r"^open chrome\s+search ", "open chrome, search ", cmd)
     cmd = re.sub(r"^play (?:the )?(?:first|top) (?:youtube )?(?:video|result) (?:about|for|on) (.+?)(?: on youtube)?$",
                  r"search youtube for \1 and play the first video", cmd) if "youtube" in cmd else cmd

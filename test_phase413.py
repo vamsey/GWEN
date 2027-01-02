@@ -55,7 +55,8 @@ class NativeLoop(TestCase):
         self.assertEqual(self.action.call_count,2)
         self.assertEqual(self.send.call_count,3)
         self.assertNotIn("response_format", self.body(0))
-        self.assertEqual({f["function"]["name"] for f in self.body(0)["tools"]},set(gr.available_tools()))
+        self.assertEqual({f["function"]["name"] for f in self.body(0)["tools"]},
+                         set(gr.available_tools()) - {"web_agent_browse"})
         self.assertNotIn("tools",self.body(1))
         self.assertNotIn("PRIVATE",str(self.body(2)))
         events = json.loads(self.body(2)["messages"][1]["content"])["observed_results"]
@@ -125,6 +126,15 @@ class NativeLoop(TestCase):
         self.assertIsNone(gr.reason_and_execute("How's it going?",**self.opts))
         self.assertNotIn("tools",self.body(1))
         self.assertIn("response_format",self.body(1))
+        self.action.assert_not_called()
+
+    def test_unrelated_bad_request_does_not_resend_prompt(self):
+        bad = Mock(status_code=400, text="Maximum context length exceeded")
+        bad.raise_for_status.side_effect = gr.requests.HTTPError(response=bad)
+        self.send.side_effect = [bad]
+        outcome = gr.reason_and_execute("open paint", **self.opts)
+        self.assertEqual(outcome.status, TaskStatus.FAILED)
+        self.send.assert_called_once()
         self.action.assert_not_called()
 
     def test_stuck_patterns(self):

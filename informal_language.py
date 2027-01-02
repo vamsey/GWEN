@@ -15,6 +15,8 @@ _WORDS = {
     "timmer":"timer", "minits":"minutes",
     "seet":"set", "mak":"make", "lil":"little", "littel":"little",
     "dont":"don't", "dnt":"don't", "clse":"close", "cls":"close",
+    "minimise":"minimize", "maximise":"maximize", "minimze":"minimize",
+    "maximze":"maximize", "swtch":"switch", "resotre":"restore", "aur":"and",
 }
 _APPS = {"sptfy":"spotify", "spotfy":"spotify", "spoti":"spotify", "chrm":"chrome",
          "chrme":"chrome", "ntpad":"notepad", "vsc":"vs code", "dscord":"discord"}
@@ -123,6 +125,99 @@ def _followup(cmd, memory):
     return _volume(target, "set", int(absolute[1]))
 
 
+def _everyday_sequence(cmd):
+    """Resolve complete, bounded clauses together. An unknown clause rejects the whole shortcut."""
+    parts = re.split(r" (?:and then|then|and|phir) (?!a half\b)", cmd)
+    if len(parts) > 6:
+        return None
+    steps, labels = [], []
+    previous = None
+    translated = False
+    for part in parts:
+        part = part.removeprefix("now ").removeprefix("please ")
+        if (steps and steps[-1]["args"].get("action") == "open"
+                and app(part, PLANNER_TARGETS)):
+            part = "open " + part
+        reverse = re.fullmatch(r"(.+?) (kholo|open karo|open chey|open cheyyi|minimize karo|maximize karo|mute karo|unmute karo)", part)
+        if reverse:
+            translated = True
+            verb = reverse[2].split()[0]
+            part = ("open" if verb == "kholo" else verb) + " " + reverse[1]
+        action = re.fullmatch(r"(open|launch|switch to|focus|minimize|maximize|restore|mute|unmute) (?:the )?(.+)", part)
+        if action:
+            verb, name = action.groups()
+            if verb in {"open", "launch"} and name in {"notepad for notes", "notepad for taking notes"}:
+                name = "notepad"
+                translated = True
+            audio = verb in {"mute", "unmute"}
+            choices = MIXER_APPS if audio else PLANNER_TARGETS
+            if name in {"it", "that window", "that app"}:
+                if not steps:
+                    return None
+                if previous not in choices:
+                    return Interpretation(question="Which app do you mean?")
+                target = previous
+            else:
+                target = app(name, choices)
+            if target is None:
+                return None
+            if audio:
+                step = _step("app_volume", action=verb, app=target)
+            elif verb in {"minimize", "maximize", "restore"}:
+                step = _step("window_action", action=verb, app=target)
+            else:
+                verb = "open" if verb in {"open", "launch"} else "focus"
+                step = _step("desktop_app", action=verb, app=target)
+            label = f"{verb} {target}"
+            previous = target
+        elif len(parts) > 1:
+            timer = re.fullmatch(r"(?:set|start) (?:a )?(?:timer for (.+)|(.+?) timer)", part)
+            volume = re.fullmatch(r"(?:set|put|make|turn) (?:the )?(.+?) (?:to |at )?([0-9]+|[a-z-]+(?: [a-z]+)?)\s*(?:%|percent)", part)
+            if timer and (seconds := slots.duration(timer[1] or timer[2])):
+                label = f"start a timer for {seconds} seconds"
+                step = _step("timer_start", seconds=seconds)
+                previous = None
+            elif volume and (number := slots.number(volume[2])) is not None:
+                name = volume[1].removesuffix(" volume")
+                target = ("system" if name in {"volume", "system", "master", "laptop"}
+                          else previous if name in {"it", "its"} else app(name, MIXER_APPS))
+                if target != "system" and target not in MIXER_APPS:
+                    return None
+                if number > 100:
+                    return Interpretation(question="Choose a volume from 0 to 100%.")
+                setting = _volume(target, "set", number)
+                label, step = setting.text, setting.steps[0]
+                previous = target
+            else:
+                return None
+        else:
+            return None
+        if step in steps:
+            return Interpretation(question="I heard the same action twice. Which steps should I run?")
+        labels.append(label)
+        steps.append(step)
+    if all(s["tool"] == "desktop_app" and s["args"]["action"] == "open" for s in steps) and not translated:
+        return None  # Existing launch and list handlers preserve their route contracts.
+    if len(steps) == 1 and not translated and steps[0]["tool"] != "window_action":
+        return None
+    return Interpretation(" then ".join(labels), tuple(steps))
+
+
+def control_idiom(text):
+    """Only whole sentences with a known app. No free-text arguments, paths or recipients."""
+    cmd = " ".join(text.casefold().replace("’", "'").strip(" .!?").split())
+    cmd = _PREFIX.sub("", cmd).removesuffix(" please")
+    check = re.fullmatch(r"(?:find out if|check if|tell me if|is) (.+?) (?:is )?(?:already |still )?(?:up|open|running)", cmd)
+    if check and (target := app(check[1], PLANNER_TARGETS)):
+        return Interpretation(f"check {target}", (_step("desktop_app", action="check", app=target),))
+    minimize = re.fullmatch(r"(?:put|send|move) (.+?) (?:down )?to (?:the )?task ?bar", cmd)
+    if minimize and minimize[1] in PLANNER_TARGETS:
+        return Interpretation(f"minimize {minimize[1]}", (_step("window_action", action="minimize", app=minimize[1]),))
+    unmute = re.fullmatch(r"remove (.+?)'s mute setting", cmd)
+    if unmute and unmute[1] in MIXER_APPS:
+        return _volume(unmute[1], "unmute")
+
+
 def interpret(text, memory=None):
     if not text or len(text) > 350 or not re.fullmatch(r"[a-zA-Z0-9 ’'%,.!?-]+", text):
         return None
@@ -147,6 +242,21 @@ def interpret(text, memory=None):
     follow = _followup(cmd, memory)
     if follow:
         return follow
+    # Anchor the whole request so a title, quoted instruction or exclusion cannot trigger a control.
+    if re.fullmatch(r"(?:find|check|show|tell me|what is|what's) (?:my |the )?(?:current )?"
+                    r"(?:speaker|system|laptop|master) (?:volume|percentage|volume level)", cmd):
+        return _volume("system", "get")
+    minimize = re.fullmatch(r"leave (.+?) (?:running |open )?but minimi[sz]ed", cmd)
+    if minimize and (target := app(minimize[1], PLANNER_TARGETS)):
+        return Interpretation(f"minimize {target}", (_step("window_action", action="minimize", app=target),))
+    unmute = re.fullmatch(r"(?:take (.+?) off mute|undo (?:the )?mute on (.+?)|(.+?) ko unmute karo)", cmd)
+    if unmute and (target := app(next(x for x in unmute.groups() if x), MIXER_APPS)):
+        return _volume(target, "unmute")
+    silence = re.fullmatch(r"(?:zero noise from (.+?) (?:please )?mute it|(.+?) ko mute karo)", cmd)
+    if silence and (target := app(silence[1] or silence[2], MIXER_APPS)):
+        return _volume(target, "mute")
+    if re.fullmatch(r"stop spotify (?:here|at this point|for now) so i can resume(?: later)?", cmd):
+        return Interpretation("pause spotify", (_step("media_control", action="pause", app="spotify"),))
     # Explicitly negated close plus a separate positive mute. No generic negation removal.
     m = re.fullmatch(r"(?:don't|do not) close ([a-z]+) (?:and |but )?(?:just )?(?:mute it|make it silent)", cmd)
     if m and (target := app(m[1], MIXER_APPS)):
@@ -164,6 +274,10 @@ def interpret(text, memory=None):
         if re.match(r"(?:don't|do not|never) (?:open|launch|close|mute|play|ply|start) ", cmd) and cmd != raw and not re.search(r"\b(?:and|but|instead|just)\b", cmd):
             return Interpretation(question="I won't perform that action.")
         return None
+
+    sequence = _everyday_sequence(cmd)
+    if sequence:
+        return sequence
 
     # Extract payload from the original text, never from repaired command tokens.
     plain = _PREFIX.sub("", raw)

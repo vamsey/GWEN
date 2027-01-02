@@ -16,6 +16,59 @@ class BrowserControlTests(unittest.TestCase):
         self.tab = {"id": 7, "url": "http://127.0.0.1:18080/page1", "title": "Page 1", "active": True}
         self.binding = bc.bind_tab(self.tab)
 
+    def test_visible_video_routes_use_context_and_mode(self):
+        targets = task_context.Targets()
+        aa = command_router.autonomous_agent
+        with patch.object(aa, "get_mode", return_value=aa.AgentMode.AGENT) as mode:
+            for text, expected in [
+                ("Play the first video on the YouTube", (0, "")),
+                ("First video on the YouTube homepage", (0, "/")),
+                ("Gwen, ply the 2nd vid on yt", (1, "")),
+                ("Open third result on YouTube", (2, "/results"))]:
+                route = command_router.classify(text, targets)
+                self.assertEqual((route.kind, route.payload), ("visible_video", expected))
+                self.assertIsNone(bc.route_play_first_video(text))
+            self.assertEqual(command_router.classify("play the first one", targets).kind, "clarify")
+            targets.record("youtube", True)
+            self.assertEqual(command_router.classify("play the first one", targets).kind, "visible_video")
+            mode.return_value = aa.AgentMode.OBSERVE
+            self.assertEqual(command_router.classify("play first video on youtube", targets).kind, "clarify")
+        for text in ["don't play the first video on YouTube", "play the first video on YouTube then send it",
+                     "how do I play the first video on YouTube"]:
+            self.assertIsNone(bc.video_position(text))
+
+    def test_play_ranked_video_and_verify(self):
+        home = dict(self.tab, url="https://www.youtube.com/", title="YouTube")
+        watch = dict(home, id=9, url="https://www.youtube.com/watch?v=Abc_2345678")
+        bridge = Mock()
+        tabs = [home]
+        def call(op, args=None):
+            if op == "tabs":
+                return tabs
+            if op == "open":
+                self.assertEqual(args["url"], watch["url"])
+                tabs[:] = [watch]
+                return watch
+            self.assertEqual(args["fn"], "media")
+            return {"ok": True, "paused": False}
+        bridge.call.side_effect = call
+        with patch("vision.enumerate_windows", return_value=[(15, "YouTube - Google Chrome", "chrome")]), \
+             patch("windows_agent.inspect_window", return_value={"ok":True, "ids":["12345678901","Abc_2345678"]}):
+            self.assertTrue(bc.play_visible_video(bridge, 1, "/", self.stop)[0])
+        self.assertEqual(sum(c.args[0]=="open" for c in bridge.call.call_args_list), 1)
+
+    def test_changed_page_or_ambiguous_window_never_opens_video(self):
+        home = dict(self.tab, url="https://www.youtube.com/", title="YouTube")
+        bridge = Mock()
+        bridge.call.return_value = [home, dict(home, id=8)]
+        self.assertFalse(bc.play_visible_video(bridge, 0, "", self.stop)[0])
+        bridge.call.side_effect = [[home], [home], [dict(home, url=home["url"]+"feed")]]
+        with patch("vision.enumerate_windows", return_value=[(15, "YouTube - Google Chrome", "chrome")]), \
+             patch("windows_agent.inspect_window", return_value={"ok":True, "ids":["12345678901"]}):
+            with self.assertRaises(bc.BrowserError):
+                bc.play_visible_video(bridge, 0, "", self.stop)
+        self.assertTrue(all(c.args[0]=="tabs" for c in bridge.call.call_args_list))
+
     def test_route_play_first_video(self):
         hits = [
             ("Gwen, open Chrome, search for Spring Boot tutorials and play the first video", "spring boot tutorials"),
